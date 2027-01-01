@@ -37,6 +37,11 @@ target-sub-type = "V57AP"
 [adt.root.strings]
 compatible = ["V57AP", "iPhone18,3", "AppleARM"]
 
+# AppleImage4 panics with any other name than sha1 and sha2-384, also without one. The record of fuxi-hanzi123-bilp in
+# UniXNU has this value from the device tree of V57AP, and the iPadOS profile of this build has the same.
+[adt.chosen.string]
+crypto-hash-method = "sha2-384"
+
 # AppleMobileFileIntegrity panics without this property or if it is not 4 bytes long. 1 runs platform code only.
 # UniXNU has 1 for the iPadOS of this build, and its record of fuxi-hanzi123-bilp booted V57AP past that panic with 1.
 # The same record says that the device tree of the phone itself stores 0.

@@ -171,10 +171,11 @@ class Target(unittest.TestCase):
         self.assertIn("QEMU", tool.SPAN[1])
 
     def test_policy(self):
-        """AppleMobileFileIntegrity needs 4 bytes in every tree. Only the virtual board may say that it is one."""
+        """AppleMobileFileIntegrity and AppleImage4 need these in every tree. Only the virtual board says it is one."""
         phone = boot_layout.read_adt(virtual.generate(BOARD_DTS, (1 << 32, 1 << 30)))
         for nodes in (phone, virtual.virtual()):
             self.assertEqual(nodes["/chosen"]["amfi-only-platform-code"], b"\1\0\0\0")
+            self.assertEqual(nodes["/chosen"]["crypto-hash-method"], b"sha2-384\0")
         self.assertNotIn("vmm-present", phone["/defaults"])
         for path in (ROOT / "board.toml", *(ROOT / "os-profiles").rglob("*.toml")):
             self.assertNotIn("vmm-present", path.read_text("utf8"))

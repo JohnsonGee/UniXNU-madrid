@@ -208,12 +208,13 @@ K4: 2 addresses without a counterpart, 4 references
 
 ## K5 需要准备的设备树属性
 
-AMFI 进入镜像后会读取设备树：
+AMFI 和它依赖的 AppleImage4 进入镜像后会读取设备树：
 
 - `/chosen` 的 `amfi-only-platform-code`，4 字节。缺少或长度不对时 AMFI 直接 panic：`AMFI: no amfi-only-platform-code device tree node!`。[系统配置](../os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)取 1，与 UniXNU 的 iPadOS 24A446 配置相同。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上用 1 越过了这处 panic，并称原厂设备树里存的是 0。根节点的 `model` 也必须有，系统配置已提供。
+- `/chosen` 的 `crypto-hash-method`，字符串。V57AP 的 AppleImage4（`0xfffffe0008fcae10`）只接受 `sha1` 和 `sha2-384`，没有该属性或是其他值时 panic：`non-sensical crypto hash method`。系统配置取 `sha2-384`。同一份 UniXNU 公开记录称 V57AP 原厂设备树就是这个值，iPadOS 配置也相同。本机没有原厂设备树文件，没有自行核对。
 - `/defaults` 的 `vmm-present`。AMFI 会等待 `ApplePMGRNub`，约 30 秒后以 `AMFI: No PMGR?` panic；声明为虚拟机时跳过。**它只由 K5 加在虚拟板上，不写进系统配置。** 真机如何处理要另行决定，因为用户态也会看到这个值。
 
-[测试](../tests/test_prelink.py)从手机和虚拟板生成的 Apple 设备树读回第一项，并确认手机的设备树没有第二项。
+[测试](../tests/test_prelink.py)从手机和虚拟板生成的 Apple 设备树读回前两项，并确认手机的设备树没有第三项。
 
 ## 合成测试
 
