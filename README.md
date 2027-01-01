@@ -17,23 +17,23 @@
 | 功能 | 已经做到 | 接下来 |
 | --- | --- | --- |
 | 供电、时钟、引脚 | 一张表管理 39 个硬件块的开关顺序，并和原厂设备树逐项核对 | 验证板级服务匹配和休眠 |
-| 双屏触控 | 两屏上电、十指报告、自动重启；模拟验证 HID 设备发布、拒收重试和重开 | 在内核中核对 IOHIDFamily 接口，用真机读数校准 |
+| 双屏触控 | 两屏上电、十指报告、自动重启；模拟验证 HID 设备发布、拒收重试和重开；[51 个跳板与 V57AP 的 IOHIDFamily 一致](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272) | 在内核中验证触点送达，用真机读数校准 |
 | 电池与充电 | 电量上报，原厂 40 个充电模块能在模拟器里跑完整的 100 W 快充 | 真机验证，默认关闭 |
 | 存储 | 控制器启动、接管固件的链路、只读请求 | 接进内核，挂载系统盘 |
 | USB、PCIe | 控制器启动流程 | 接 iOS 的驱动，装载 Wi-Fi 固件 |
 | 相机 | 四颗相机的上电顺序，RAW 图像接收 | 传感器设置，图像处理 |
 | 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
-| 构建输入 | [核对了 2,074 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 用真实 V57AP 组件复验，补齐两份信任缓存的摘要 |
+| 构建输入 | [核对了 2,074 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 复验其余 V57AP 组件，补齐两份信任缓存的摘要 |
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用合成布局[生成并回读 Apple 设备树](docs/boot-layout.md) | 确认 DRAM 范围、动态分配结果和帧缓冲 |
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断 | 在 QEMU 启动预链接的 XNU |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全 | 核对 V57AP 的 HID 接口，再预链接系统组件 |
+| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全 | [预链接系统组件](docs/prelink-check.md)，再[在 QEMU 启动](docs/virtual-board.md) |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
-下一步是 [K3：用 V57AP 24A446 的 IOHIDFamily 核对 51 个跳板](docs/hid-target.md)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
+下一步是 [K4：把内核和 V57AP 24A446 的系统组件预链接到一起](docs/prelink-check.md)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
 
 ## 安全
 

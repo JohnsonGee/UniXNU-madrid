@@ -172,16 +172,16 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 ## 在 macOS 运行机上启动
 
-内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传。** 以下步骤还没有在 macOS 上运行过。
+内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传。** [iokit.yml](../.github/workflows/iokit.yml) 已包含以下步骤，**还没有在 macOS 上运行过**。
 
-**建议把这个 job 改到 `macos-26`（Apple 芯片）。** 两种运行机都没有自带 QEMU、mtools、dtc 和 LLD 19：
+**这个 job 用 `macos-26`（Apple 芯片）。** 在 `macos-26-intel` 上只做到 K4。两种运行机都没有自带 QEMU、mtools、dtc 和 LLD 19：
 
 | 运行机 | 安装 |
 | --- | --- |
 | `macos-26` | Homebrew 对所需软件都有预编译包 |
 | `macos-26-intel` | Homebrew 没有 `qemu`、`mtools`、`llvm@19` 及多个依赖的 Intel 预编译包，要从源码编译。LLVM 可以改用官方的 `LLVM-19.1.7-macOS-X64.tar.xz`（1.5 GB），QEMU 仍要自己编译，耗时没有测过 |
 
-UniXNU 自己的 macOS 工作流也默认用 `macos-26` 构建内核。本仓库的内核在 Apple 芯片上还没有构建记录，切换前先手动运行一次。
+UniXNU 自己的 macOS 工作流也默认用 `macos-26` 构建内核。本仓库的内核在 Apple 芯片上还没有构建记录。
 
 ### 步骤
 

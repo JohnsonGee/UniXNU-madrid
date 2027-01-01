@@ -17,23 +17,23 @@ Updated 2027-01-02.
 | Feature | Verified on a host or in simulation | Next |
 | --- | --- | --- |
 | Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Verify board service matching and sleep |
-| Touch on both screens | Power, ten-finger reports, restart after errors; HID publication, retries and reopening with simulated IOKit | Check the kernel's IOHIDFamily interface, calibrate on a phone |
+| Touch on both screens | Power, ten-finger reports, restart after errors; HID publication, retries and reopening with simulated IOKit; [51 thunks match IOHIDFamily of V57AP](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272) | Verify in a kernel that contacts arrive, calibrate on a phone |
 | Battery and charging | Gauge readings. The 40 charging modules of the vendor complete a 100 W charge in an emulator | Verification on a phone |
 | Storage | Controller start, takeover of the firmware's link, read requests | Kernel, system volume |
 | USB, PCIe | Controller start | Drivers of iOS, Wi-Fi firmware |
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
 | Amplifiers, haptics | Power and identification | Setup and audio path |
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
-| Build inputs | [2,074 board properties](docs/stock-diff.md) matched; [hashes of the stock tree and 40 charging modules](docs/firmware-inputs.md) verified | Check actual V57AP components and pin both trust cache digests |
+| Build inputs | [2,074 board properties](docs/stock-diff.md) matched; [hashes of the stock tree and 40 charging modules](docs/firmware-inputs.md) verified | Check the other V57AP components and pin both trust cache digests |
 | Boot memory | [64 fixed reservations and 12 dynamic requests](docs/memory-map.md) identified; [Apple device tree generated and read back](docs/boot-layout.md) with a synthetic layout | Confirm DRAM banks, dynamic placements and framebuffer |
 | UEFI and DarwinBoot | Reproducible build; [menu and ARM64 guest handoff in QEMU](docs/testing.md) with memory, framebuffer, 16 KiB page and timer interrupt checks | Boot prelinked XNU in QEMU |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present | Check the V57AP HID interface, then prelink the system components |
+| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present | [Prelink the system components](docs/prelink-check.md), then [boot in QEMU](docs/virtual-board.md) |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The next step is [K3: check the 51 thunks against IOHIDFamily from V57AP 24A446](docs/hid-target.md). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
+The next step is [K4: prelink the kernel with the system components of V57AP 24A446](docs/prelink-check.md). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

@@ -195,10 +195,10 @@ class Target(unittest.TestCase):
             self.assertNotIn("vmm-present", path.read_text("utf8"))
 
     def test_workflow(self):
-        """The prelink follows the check of the native kernel, and no kernel or Apple file leaves the machine."""
+        """The prelink follows the check of the native kernel and comes before the start, and nothing leaves the machine."""
         text = (ROOT / ".github/workflows/iokit.yml").read_text("utf8")
         order = [text.index(part) for part in ("tools/link_kernel.py", "tools/hid_target.py", "tools/prelink.py",
-                                               "if: always()")]
+                                               "tools/kernel_boot.py", "if: always()")]
         self.assertEqual(order, sorted(order))
         self.assertFalse(re.findall(r"upload-artifact|actions/cache|--allow-missing", text))
 
