@@ -11,7 +11,7 @@ import tempfile
 import unittest
 import uuid
 
-from storage_fixture import PAGE, Device, Partition, Table, Unit, entry, header, load, protection, table
+from storage_fixture import PAGE, Device, Partition, Table, entry, header, load, protection, table
 
 (OK, READ, PROTECTION, HEADER, CHECKSUM, LAYOUT, ENTRY, OVERLAP, FULL, DIFFERS) = range(10)
 BLOCKS = 64
@@ -23,8 +23,7 @@ class PartitionTable(unittest.TestCase):
     def setUpClass(cls):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temp.cleanup)
-        cls.code = code = load(temp.name, ["PartitionTable"], ["mdr_table_read", "mdr_table_find"])
-        code.mdr_table_read.argtypes = [ctypes.c_void_p, ctypes.POINTER(Unit), ctypes.c_char_p, ctypes.POINTER(Table)]
+        cls.code = code = load(temp.name, [], ["mdr_table_find"])
         code.mdr_table_find.argtypes = [ctypes.POINTER(Table), ctypes.c_char_p]
         code.mdr_table_find.restype = ctypes.POINTER(Partition)
 

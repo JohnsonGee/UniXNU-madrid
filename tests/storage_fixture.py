@@ -7,6 +7,7 @@ The tables are written here from the UEFI specification, apart from the reader i
 """
 import ctypes
 from ctypes import POINTER, c_bool, c_uint, c_uint8, c_uint16, c_uint32, c_uint64
+import random
 import struct
 import uuid
 import zlib
@@ -34,15 +35,27 @@ class Table(ctypes.Structure):
                 ("entry", c_uint32)]
 
 
+class Extent(ctypes.Structure):
+    _fields_ = [("start", c_uint64), ("first", c_uint64), ("blocks", c_uint64)]
+
+
+class Disk(ctypes.Structure):
+    _fields_ = [("queue", ctypes.c_void_p), ("unit", Unit), ("blocks", c_uint64), ("extents", POINTER(Extent)),
+                ("count", c_uint32)]
+
+
 def load(out, sources, exports):
     """Compile sources of package/ with the fixture. The caller adds the types of its functions."""
-    paths = [*(PACKAGE / f"links/{name}.c" for name in ("StorageQueue", *sources)), ROOT / "tests/storage_fixture.c"]
+    names = ("StorageQueue", "PartitionTable", *sources)
+    paths = [*(PACKAGE / f"links/{name}.c" for name in names), ROOT / "tests/storage_fixture.c"]
     objects = compile_all(paths, ["-O2", *HOST_FLAGS], out)
-    code = ctypes.CDLL(str(shared_library(out, "storage", objects, ["test_storage", "mdr_queue_unit", *exports])))
+    exports = ["test_storage", "mdr_queue_unit", "mdr_table_read", *exports]
+    code = ctypes.CDLL(str(shared_library(out, "storage", objects, exports)))
     code.test_storage.argtypes = [Blocks, Read]
     code.test_storage.restype = ctypes.c_void_p
     code.mdr_queue_unit.argtypes = [ctypes.c_void_p, c_uint, POINTER(Unit)]
     code.mdr_queue_unit.restype = c_bool
+    code.mdr_table_read.argtypes = [ctypes.c_void_p, POINTER(Unit), ctypes.c_char_p, POINTER(Table)]
     return code
 
 
@@ -50,7 +63,8 @@ class Device:
     """Logical units by number, each a pair of its contents and the size of a block"""
 
     def __init__(self, code, units):
-        self.code, self.units, self.reads, self.fail_at = code, units, [], None
+        self.code, self.units, self.reads, self.fail_at, self.silent = code, units, [], None, None
+        self.missing = 0x525  # illegal request, no such unit
         self._calls = Blocks(self._blocks), Read(self._read)
         self.restart()
 
@@ -59,7 +73,10 @@ class Device:
         self.queue = self.code.test_storage(*self._calls)
 
     def _blocks(self, unit, block_bytes):
+        if unit == self.silent:
+            return 2**64 - 1
         if unit not in self.units:
+            block_bytes[0] = self.missing
             return 0
         data, size = self.units[unit]
         block_bytes[0] = size
@@ -117,4 +134,12 @@ def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, p
     put(blocks - 1 - span, listing)
     put(blocks - 1, header({**fields, "self": blocks - 1, "other": 1, "list": blocks - 1 - span, **(backup or {})},
                            block, size))
+    return data
+
+
+def contents(data, block, seed):
+    """Fill the blocks between both copies of a table of 128 entries with bytes of their own."""
+    span = PAGE // block
+    first, end = (2 + span) * block, len(data) - (span + 1) * block
+    data[first:end] = random.Random(seed).randbytes(end - first)
     return data

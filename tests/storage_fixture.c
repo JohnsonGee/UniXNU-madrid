@@ -5,7 +5,7 @@
 // function of the test. tests/storage_queue.cpp checks the requests themselves.
 #include "links/StorageQueue.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(TEST_PROGRAM)
 void *memset(void *to, int value, size_t n)
 {
     for (volatile uint8_t *p = to; n--;) *p++ = (uint8_t)value;
@@ -19,7 +19,8 @@ void *memcpy(void *to, const void *from, size_t n)
 }
 #endif
 
-// Blocks that the unit has, and the blocks of a read at out
+// Blocks that the unit has, and the blocks of a read at out. The device refuses to measure a unit with zero
+// blocks and gives the sense key and code in block_bytes as the reason. It does not answer for one with ~0.
 typedef uint64_t Blocks(unsigned unit, uint32_t *block_bytes);
 typedef bool Read(unsigned unit, uint64_t first, uint32_t blocks, uint8_t *out);
 
@@ -27,6 +28,7 @@ static Blocks *measure;
 static Read *fetch;
 static uint8_t descriptors[MDR_STORAGE_PAGE], data[MDR_STORAGE_PAGE];
 static struct MdrStorageQueue queue;
+static bool running;                      // the queue takes one request at a time
 
 static uint64_t get_be(const uint8_t *p, unsigned bytes)
 {
@@ -49,15 +51,23 @@ static bool submit(void *context, uint64_t generation, unsigned tag, uint32_t by
     const uint8_t *command = descriptors + MDR_QUEUE_COMMAND, *cdb = command + 16;
     uint8_t *answer = descriptors + MDR_QUEUE_RESPONSE;
     const unsigned unit = command[2];
-    if (generation != queue.generation) return false;
-    if (cdb[0] == 0x9e) {
-        uint32_t block_bytes = 0;
-        const uint64_t blocks = measure(unit, &block_bytes);
-        if (!blocks) return false;
+    if (generation != queue.generation || running) return false;
+    running = true;
+    uint32_t block_bytes = 0;
+    const uint64_t blocks = cdb[0] == 0x9e ? measure(unit, &block_bytes) : 1;
+    const bool answers = cdb[0] == 0x9e ? blocks != UINT64_MAX : cdb[0] == 0x88 &&
+                         fetch(unit, get_be(cdb + 2, 8), (uint32_t)get_be(cdb + 10, 4), data);
+    running = false;
+    if (!answers) return false;
+    if (!blocks) {
+        answer[7] = 2;
+        answer[33] = 18;
+        answer[34] = 0x70;
+        answer[36] = (uint8_t)(block_bytes >> 8);
+        answer[46] = (uint8_t)block_bytes;
+    } else if (cdb[0] == 0x9e) {
         put_be(data, blocks - 1, 8);
         put_be(data + 8, block_bytes, 4);
-    } else if (cdb[0] != 0x88 || !fetch(unit, get_be(cdb + 2, 8), (uint32_t)get_be(cdb + 10, 4), data)) {
-        return false;
     }
     (void)bytes;
     descriptors[32 * tag + 8] = 0;

@@ -25,7 +25,7 @@ Updated 2027-01-02. The port is at [M1, the kernel and its boot environment](doc
 | Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Verify board service matching and sleep |
 | Touch on both screens | Power, ten-finger reports, restart after errors; HID publication, retries and reopening with simulated IOKit; [51 thunks match IOHIDFamily of V57AP](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272) | Verify in a kernel that contacts arrive, calibrate on a phone |
 | Battery and charging | Gauge readings. The 40 charging modules of the vendor complete a 100 W charge in an emulator | Verification on a phone |
-| Storage | Controller start, takeover of the firmware's link, read requests, [partition tables](docs/storage.md) checked on made-up data | Read-only block device, system volume |
+| Storage | Controller start, takeover of the firmware's link, read requests, [partition tables and a read-only block device](docs/storage.md) checked on made-up data | Link the block device into the kernel, system volume |
 | USB, PCIe | Controller start | Drivers of iOS, Wi-Fi firmware |
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
 | Amplifiers, haptics | Power and identification | Setup and audio path |
