@@ -127,27 +127,32 @@ def image_at(data, at, kind):
     """Bound the load commands before Image walks them. Its entries dictionary folds duplicate names."""
     require(0 <= at <= len(data) - 32, "missing Mach-O header in KernelCache")
     magic, cpu, _, actual, count, size = struct.unpack_from("<6I", data, at)
-    require((magic, cpu, actual) == (0xfeedfacf, 0x100000c, kind), "wrong ARM64 fileset or kext header")
+    require((magic, cpu, actual) == (0xfeedfacf, 0x100000c, kind), "wrong ARM64 fileset or kext header: "
+            f"magic {magic:#x}, CPU {cpu:#x}, type {actual}, expected {0xfeedfacf:#x}, {0x100000c:#x}, {kind}")
     pos, end = at + 32, at + 32 + size
-    require(count <= size // 8 and end <= len(data), "invalid load command count or size")
+    require(count <= size // 8 and end <= len(data), "invalid load command count or size: "
+            f"{count} commands in {size} bytes, {len(data) - at - 32} bytes left in the file")
     names = set()
     for _ in range(count):
-        require(pos + 8 <= end, "truncated load command")
+        require(pos + 8 <= end, f"truncated load command: {end - pos} bytes left for 8")
         cmd, length = struct.unpack_from("<II", data, pos)
-        require(length >= 8 and length % 8 == 0 and pos + length <= end, "invalid load command size")
+        require(length >= 8 and length % 8 == 0 and pos + length <= end,
+                f"invalid load command size: {length}, {end - pos} bytes left")
         if cmd == LC_FILESET_ENTRY:
-            require(kind == MH_FILESET and length >= 32, "invalid fileset entry")
+            require(kind == MH_FILESET and length >= 32, f"invalid fileset entry: {length} bytes, file type {kind}")
             name_at, = struct.unpack_from("<I", data, pos + 24)
             stop = data.find(b"\0", pos + name_at, pos + length)
-            require(name_at >= 32 and stop > pos + name_at, "invalid fileset name")
+            require(name_at >= 32 and stop > pos + name_at,
+                    f"invalid fileset name: no text at {name_at} in an entry of {length} bytes")
             name = data[pos + name_at:stop]
             require(name not in names, "ambiguous fileset entry")
             names.add(name)
         elif cmd == LC_SEGMENT_64:
-            require(length >= 72 and length == 72 + 80 * struct.unpack_from("<I", data, pos + 64)[0],
-                    "invalid segment or section count")
+            sections, = struct.unpack_from("<I", data, pos + 64) if length >= 72 else (0,)
+            require(length == 72 + 80 * sections,
+                    f"invalid segment or section count: {sections} sections in a command of {length} bytes")
         pos += length
-    require(pos == end, "inconsistent load command size")
+    require(pos == end, f"inconsistent load command size: {end - pos} bytes after the last one")
     try:
         return Image(data, at)
     except (ValueError, IndexError, StopIteration, struct.error):
