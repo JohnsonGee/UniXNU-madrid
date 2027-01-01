@@ -22,6 +22,10 @@ TRIPLE = "arm64e-apple-ios27.0"
 KERNEL_FLAGS = ["-target", TRIPLE, "-Oz", "-mkernel", "-DMDR_KERNEL=1", "-ffreestanding", "-mgeneral-regs-only",
                 "-fno-common"]
 WARNINGS = ["-Wall", "-Wextra", "-Werror"]
+# The kernel driver may put Homebrew's LLVM ahead of the active Xcode toolchain.
+CLANG = ["xcrun", "--sdk", "iphoneos", "clang"] if sys.platform == "darwin" else ["clang"]
+NM = ["xcrun", "nm"] if sys.platform == "darwin" else ["llvm-nm"]
+AR = ["xcrun", "ar"] if sys.platform == "darwin" else ["llvm-ar"]
 
 
 def sibling(variable, name):
@@ -71,7 +75,7 @@ def compile_all(sources, flags, out, include=INCLUDE):
             options += ["-fno-exceptions", "-fno-rtti"]
         elif source.suffix == ".S":
             options = [flag for flag in flags if flag.startswith("--target=")] or flags[:2]
-        subprocess.run(["clang", *options, "-c", source, "-o", target], check=True)
+        subprocess.run([*CLANG, *options, "-c", source, "-o", target], check=True)
         return target
     with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         return list(pool.map(one, sources))
@@ -79,7 +83,7 @@ def compile_all(sources, flags, out, include=INCLUDE):
 
 def symbols(objects):
     """Names that the objects define and names that they only use."""
-    listing = subprocess.run(["llvm-nm", "-g", *objects], capture_output=True, text=True, check=True).stdout
+    listing = subprocess.run([*NM, "-g", *objects], capture_output=True, text=True, check=True).stdout
     defined, used = [], set()
     for line in listing.splitlines():
         words = line.split()
@@ -101,7 +105,7 @@ def archive(name, sources, flags, out, provided=PROVIDED):
         sys.exit(f"{name}: defined twice: {twice}, missing: {sorted(missing - provided)}")
     library = out / name
     library.unlink(missing_ok=True)
-    subprocess.run(["llvm-ar", "rcs", library, *objects], check=True)
+    subprocess.run([*AR, "rcs", library, *objects], check=True)
     print(f"{library}: {len(objects)} objects, {library.stat().st_size} bytes")
 
 

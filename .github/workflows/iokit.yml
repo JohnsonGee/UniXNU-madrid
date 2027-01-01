@@ -17,6 +17,7 @@ on:
       - 'tools/build.py'
       - 'tools/hid_bindings.py'
       - 'tools/iokit.py'
+      - 'tools/link_kernel.py'
       - 'tools/setup.py'
       - 'board.toml'
       - 'configs/**'
@@ -65,5 +66,5 @@ jobs:
             fi
           done
           python3 tools/setup.py
-      - name: Compile arm64e DEVELOPMENT objects and list symbols
-        run: python3 tools/iokit.py
+      - name: Build the arm64e DEVELOPMENT kernel and check the link map
+        run: python3 tools/link_kernel.py

@@ -11,6 +11,7 @@ import unittest
 
 from sequence import KERNEL_FLAGS, ROOT, compile_all, symbols
 import iokit
+import link_kernel as link
 
 
 class IOKit(unittest.TestCase):
@@ -36,6 +37,34 @@ class IOKit(unittest.TestCase):
             self.assertFalse(iokit.stopped_at_link("compile failed", files))
             self.assertFalse(iokit.stopped_at_link("fatal error: missing header\n" + failed, files))
             self.assertTrue(iokit.stopped_at_link(failed, files))
+
+    def test_native_plan(self):
+        with tempfile.TemporaryDirectory() as out:
+            args = ["-D", str(ROOT), "--out", out, "--local-module", f"soc:sm8975={iokit.SOC}"]
+            cli = iokit.cli
+            cli.cmd_defconfig(cli.Context(cli.parser().parse_args(["defconfig", "madrid_defconfig", *args])))
+            ctx = cli.Context(cli.parser().parse_args(["build", "kernel", "--skip-prelink", *args]))
+            cli.feeds.resolve(ctx)
+            plan = [entry for kind, entry in iokit.kernel.archive_plan(ctx) if kind == "script"]
+            self.assertIn("device:tools/build.py build/madrid", plan)
+            self.assertIn("device:tools/iokit.py --tree .", plan)
+            self.assertIn("build-libpthread-kernel.py", plan)
+            self.assertLess(plan.index("build-corecrypto-14.py"), plan.index("build-corecrypto-14.py --namespace"))
+            self.assertTrue(ctx.args.skip_prelink)
+            self.assertEqual(Path(ctx.board["kernel"]["prelink"]["kernel"]),
+                             iokit.OBJ / "mach.development.bcm2837.unstripped")
+            flags = iokit.kernel.xnu_env(ctx)["XNU_EXTRA_LD_ARCHIVES"].replace(str(ctx.tree), "tree")
+            expected = [*("-Wl,-force_load,tree/build/madrid/" + n for n in link.LIBRARIES),
+                        *("tree/build/madrid/" + n for n in link.OBJECTS), "-Wl,-map,tree/build/madrid/kernel.map"]
+            self.assertEqual(flags.split(), expected)
+
+    def test_link_map(self):
+        inputs = ["libmdr.a(board-Board.o)", "libmdr-charging.a[4](linux-LinuxRuntime.o)", *link.OBJECTS]
+        text = "# Object files:\n" + "".join(f"[{i:3}] /work/madrid/{n}\n" for i, n in enumerate(inputs, 1))
+        link.check_map(text + "# Sections:\n")
+        for missing in inputs:
+            with self.assertRaises(ValueError, msg=missing):
+                link.check_map(text.replace(missing, "unrelated.o") + f"# Dead Stripped Symbols:\n[  9] {missing}\n")
 
     def test_recipe(self):
         with tempfile.TemporaryDirectory() as out:
@@ -76,6 +105,13 @@ class IOKit(unittest.TestCase):
             "IOHIDBindings": dict(defined=list(thunks))
         }
         iokit.audit(entries)
+        defined = {s for entry in entries.values() for s in entry["defined"]} | {"_mdr_board_matches", "_linux_installed"}
+        self.assertEqual(set(link.check_symbols(entries, defined, set())), defined)
+        for name in defined:
+            with self.assertRaises(ValueError, msg=name):
+                link.check_symbols(entries, defined - {name}, set())
+        with self.assertRaises(ValueError):
+            link.check_symbols(entries, defined, {"_mdr_stream_open"})
         for obj, fields in entries.items():
             for field, names in fields.items():
                 for i in range(len(names)):

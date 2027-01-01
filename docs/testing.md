@@ -42,6 +42,12 @@ python3 tools/iokit.py
 
 [`b916caf` 的干净构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141/job/164670228207)使用 macOS 26.7.3（x86_64）、Xcode 26.6（17F113）、Apple clang 21.0.0 和 Python 3.13.17。`MdrPeripherals.o`、`MdrBattery.o`、`MdrDigitizer.o` 和 `IOHIDBindings.o` 分别为 26472、30136、25008 和 6840 字节，均通过 `arm64e-apple-ios27.0` 检查。首轮 XNU 在未链接外部库时报告未定义符号，这是 K2.1 生成编译记录的阶段。
 
+## 链接原生内核（K2）
+
+同一工作流使用 `python3 tools/link_kernel.py`，在准备好依赖后调用 `./unixnu defconfig madrid_defconfig` 和 `./unixnu build kernel --skip-prelink`。驱动在生成编译记录后调用 `tools/build.py` 和 `tools/iokit.py --tree .`，最终链接使用 `configs/madrid_defconfig` 指定的两个库和四个目标文件。
+
+检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、四个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
+
 ## 结果的含义
 
 | 说法 | 证明了什么 |
