@@ -8,7 +8,8 @@ usage: check.py [-j JOBS] [NAME ...]
 
 Without names it checks the source rules and the generated board data, builds the board code for the
 kernel and runs all tests. With names, such as "supply links", it runs only those test files. Tests that
-need the vendor's modules are skipped without MDR_MODULES and MDR_TREE, see docs/testing.md.
+need the vendor's modules are skipped without MDR_MODULES and MDR_TREE, and those that start the UEFI in
+QEMU without MDR_FIRMWARE, see docs/testing.md.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -23,11 +24,12 @@ import time
 from build import INCLUDE, PACKAGE, ROOT
 
 NOTICE = ("SPDX-License-Identifier: MPL-2.0", "Copyright (c) 20")
-SOURCES = (".c", ".cpp", ".h", ".inc", ".S", ".py", ".dts", ".dtsi", ".toml")
+SOURCES = (".c", ".cpp", ".h", ".inc", ".S", ".py", ".dts", ".dtsi", ".toml", ".dsc", ".fdf", ".inf")
 BINARIES = (".mbn", ".mdt", ".elf", ".img", ".ko", ".dtb", ".fw", ".bin", ".dmg", ".im4p", ".a", ".o")
 # A folder of package/ may include the folders that it is built on. Kits and UniXNU are open to all.
 BUILT_ON = {"board": set(), "power": {"board"}, "links": {"board", "power"}, "touch": {"board", "power"},
-            "charging": {"board", "power"}, "iokit": {"board", "power", "links", "touch", "charging"}}
+            "charging": {"board", "power"}, "uefi": set(),
+            "iokit": {"board", "power", "links", "touch", "charging"}}
 
 
 def source_rules():

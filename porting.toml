@@ -28,16 +28,16 @@ evidence = [
 
 [[area]]
 id = "firmware"
-status = "planned"
+status = "implemented"
 components = ["DarwinBoot"]
-paths = ["proprietary-files.txt", "package/uefi/**", "tools/preflight.*", "tests/test_preflight.py"]
-inputs = ["The framebuffer and memory map that the boot loader of OS4.0.37.0.XEOCNXM leaves, and a UEFI build for SM8975."]
-configuration = ["DarwinBoot is selected in board.toml. There is no [firmware] table yet."]
-procedure = ["Follow tasks B1 to B3 in docs/roadmap.md."]
-findings = ["No firmware was built for this board from this repository.", "A test on a phone starts from a record that tools/preflight.py accepts. It has to name the phone, the release, the slot, a tried backup, tried keys for fastboot and for a restart, the stock firmware and the one fastboot boot command that the owner allowed."]
+paths = ["proprietary-files.txt", "package/uefi/**", "tools/preflight.*", "tests/test_preflight.py", "tools/firmware.py", "tools/qemu.py", "tests/test_firmware.py"]
+inputs = ["The framebuffer and memory map that the boot loader of OS4.0.37.0.XEOCNXM leaves, and a UEFI platform for SM8975.", "For QEMU: EDK II at the commit in tools/firmware.py, clang, lld and LLVM 19, mtools and qemu-system-aarch64."]
+configuration = ["DarwinBoot is selected in board.toml. There is no [firmware] table yet.", "package/uefi/MadridPkg/MadridQemu.dsc is the platform for QEMU. It is started like the phone: a Linux image header, the device tree in x0 and a FAT volume as the initrd."]
+procedure = ["Run python3 tools/firmware.py --setup --twice, then python3 tools/check.py firmware with MDR_FIRMWARE set to the image. See docs/testing.md.", "Follow tasks B1 to B3 in docs/roadmap.md."]
+findings = ["The Mu_Basecore that UniXNU pins has no platform for QEMU, so this one uses EDK II of the same release. UniXNU and DarwinBoot are unchanged.", "UniXNURamDiskDxe reads a fixed mailbox at 0xa70ff000 before it looks at /chosen and does not check that the address is memory. A virtual machine with 1 GiB stops there with an exception, so it gets 2 GiB. A memory map for the phone has to keep that page readable.", "UniXNURamDiskDxe takes the range of the initrd as it is. HandoffLib checks and reserves it first and hides the device tree from that driver if the range is not in free memory.", "If the default entry does not exist, UniXNU counts down and starts the first entry. The first entry of a payload has to be harmless.", "An image is the same from any folder once __FILE__, the names of the .pdb files and their identifiers are fixed and SOURCE_DATE_EPOCH is the commit time of UniXNU.", "A test on a phone starts from a record that tools/preflight.py accepts. It has to name the phone, the release, the slot, a tried backup, tried keys for fastboot and for a restart, the stock firmware and the one fastboot boot command that the owner allowed."]
 completion = ["The firmware builds, shows its menu in QEMU and hands the kernel a memory map that keeps every reserved region."]
-limits = ["Only the check of the record is implemented. It cannot tell whether an answer is true. Whether the boot loader of the phone accepts fastboot boot is not known."]
-next_action = ["Describe the reserved memory in the device tree and build a UEFI that keeps the framebuffer of the boot loader."]
+limits = ["The firmware runs in QEMU only. It has no driver for SM8975, keeps no framebuffer of a boot loader and did not start a kernel. The check of the record cannot tell whether an answer is true. Whether the boot loader of the phone accepts fastboot boot is not known."]
+next_action = ["Hand the memory map and the framebuffer to a test program for ARM64 in QEMU (B1).", "Describe the reserved memory in the device tree and build a UEFI that keeps the framebuffer of the boot loader."]
 evidence = [
   { kind = "host", reference = "tests/test_preflight.py", result = "A complete made-up record passes. It is refused without any single one of its 22 fields, with a wrong answer, a wrong file or any other command.", command = "python3 tools/check.py preflight", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]

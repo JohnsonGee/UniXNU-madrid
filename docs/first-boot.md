@@ -58,4 +58,4 @@ python3 tools/boot_log.py serial.log --export public.log
 
 3. 公开时附上机型、系统版本、镜像的提交号、执行的命令和导出的日志。
 
-日志格式取自固定版本的 UniXNU 和 DarwinBoot 源码。目前只用合成日志测试过，等 K5 有了虚拟机日志再核对一次（任务 L0）。
+日志格式取自固定版本的 UniXNU 和 DarwinBoot 源码。`menu` 阶段和拒绝启动的报错已用 [QEMU 里的固件](testing.md)核对，其余阶段只用合成日志测试过，等 K5 有了虚拟机日志再核对一次（任务 L0）。

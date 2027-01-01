@@ -7,7 +7,7 @@
 
 ## 从哪里开始
 
-**当前优先做 K2.1 和 K3.2，再做 K2。** 板级代码已能生成两个静态库。外设服务调用了五个尚未实现的触控接口，所以编译目标文件和最终链接分开验收。B1.1、B2.1、S2.1 可以同时开始。
+**当前优先做 K2.1 和 K3.2，再做 K2。** 板级代码已能生成两个静态库。外设服务调用了五个尚未实现的触控接口，所以编译目标文件和最终链接分开验收。B1、B2.1、S2.1 可以同时开始。
 
 | 你熟悉的方向 | 可以先接的任务 | 入口和第一次检查 |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 | 构建、macOS | K2.1 在 Actions 编译内核目标文件 | [构建脚本](../tools/build.py) · [已有检查](../.github/workflows/check.yml) |
 | C++、IOKit | K3.2 实现双屏 HID 设备 | [接口](../package/iokit/Digitizer.h) · `python3 tools/check.py touch hid_bindings` |
 | 设备树、内存 | B2.1 分类保留区，找出缺少的运行时数据 | [导入规则](../tools/stock.toml) · `python3 tools/check.py board smmu` |
-| 固件、QEMU | B1.1 构建 UEFI 并显示菜单 | [系统配置](../board.toml) · [架构](architecture.md) |
+| 固件、QEMU | B1 让 UEFI 把内存和屏幕交给测试程序 | [固件](../package/uefi/MadridPkg) · [构建和运行](testing.md) · `python3 tools/check.py firmware` |
 | 存储、文件系统 | S2.1 用合成磁盘验证 GPT 读取 | [只读接口](../package/links/StorageQueue.h) · `python3 tools/check.py storage_queue` |
 | 图形、显示 | D1.1 双屏帧缓冲与模式校验，G1.1 GPU 接入模型 | [显示供电](power.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
 | 通信协议 | A1.1 在 GLINK 上实现 QRTR | [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py glink` |
@@ -63,8 +63,8 @@
 | F3 | 可接 | 核对本地构建所需的系统组件和固件 | F1 | 设备 / 主机 | 从版本配置和[文件清单](../proprietary-files.txt)列出来源、用途和校验结果；缺失、错版或损坏时指出受影响功能，公开产物不含原厂文件 |
 | B2.1 | 可接 | 清点 DRAM、固定和动态保留区 | F1 | 设备 / 主机 | 每段记录来源、用途与对齐；未知范围单列，检查 APPS SMMU 窗口与原厂设备树一致 |
 | B2 | 等待 | 生成启动内存图和 Apple 设备树 | B2.1 | 设备 / 主机 | 内核、帧缓冲、启动参数、固件和日志区无冲突；重叠、溢出、未确定的必要范围均阻止打包 |
-| B1.1 | 可接 | 构建 UEFI 和 DarwinBoot | — | 设备 / QEMU | 可重建固件，虚拟屏显示菜单；缺少启动项时能安全退出 |
-| B1 | 等待 | 验证 UEFI 向 ARM64 客体交接 | B1.1 | 设备 / QEMU | 测试程序读回内存描述和帧缓冲；验证 16 KiB 页表、计时器中断及坏参数拒绝 |
+| B1.1 | 已验 | [构建 UEFI 和 DarwinBoot](testing.md) | — | 设备 / QEMU | 两个目录构建出相同的镜像；`firmware` 在主屏大小的虚拟屏上显示并操作菜单；缺少启动项时关机，内核缺失或损坏时回到菜单 |
+| B1 | 可接 | 验证 UEFI 向 ARM64 客体交接 | B1.1 | 设备 / QEMU | 测试程序读回内存描述和帧缓冲；验证 16 KiB 页表、计时器中断及坏参数拒绝 |
 | K5 | 等待 | 用预链接的 XNU 启动虚拟板 | B1、B2、K4 | 设备 / QEMU | 同次日志显示 XNU 进入 IOKit、匹配 `madrid-peripherals` 且无崩溃；隔离虚拟设备，发布配置仍关闭 |
 
 ## M2 测试机临时启动

@@ -26,6 +26,32 @@ MDR_MODULES=/path/to/modules MDR_TREE=/path/to/merged.dtb python3 tools/check.py
 
 `MDR_MODULES` 是含 `.ko` 文件的目录，`MDR_TREE` 是合并后的设备树，版本必须是 `OS4.0.37.0.XEOCNXM`。
 
+## 在 QEMU 里启动固件（B1.1）
+
+[`package/uefi`](../package/uefi/MadridPkg) 为 QEMU 的 `virt` 虚拟机构建 UEFI，里面有固定版本的 UniXNU 和 DarwinBoot。启动方式模仿手机：Linux 镜像头、`x0` 里的设备树，再加一个当作 initrd 的 FAT 卷。需要 Linux（Windows 用 WSL）、clang、lld 和 LLVM 19、make、C++ 编译器、`uuid-dev`、`mtools` 和 `qemu-system-aarch64`：
+
+```sh
+python3 tools/setup.py                      # 已有 UniXNU 目录时，按提示补取 DarwinBoot
+python3 tools/firmware.py --setup --twice   # 取回固定版本的 EDK II，在两个目录各构建一次并比较
+MDR_FIRMWARE=build/uefi/MADRID_QEMU.fd python3 tools/check.py firmware
+python3 tools/qemu.py                       # 打开主屏大小的窗口，自己操作菜单
+```
+
+同样的源码和编译器得到同样的镜像，与目录无关。日期取自固定的 UniXNU 提交。
+
+测试检查这几件事：
+
+- 菜单按设备树里主屏的分辨率竖屏显示，按键能移动选中项，选「Power off」后虚拟机关机。
+- 内核文件缺失或损坏时，DarwinBoot 拒绝启动并回到菜单，不再倒计时，也不离开 UEFI。
+- 没有载荷、载荷损坏或配置无效时，没有东西可以启动，固件自己关机。
+- initrd 的地址不在空闲内存里时，固件忽略它。
+
+默认启动项的名字写错时，UniXNU 会改为启动第一项。所以第一项应该是不会造成损害的那一项。
+
+没有设置 `MDR_FIRMWARE` 时，`tools/check.py` 跳过这些测试。[Firmware](../.github/workflows/firmware.yml) 工作流在相关文件改动后重新构建并运行，菜单截图在它的附件里。
+
+这份固件只给虚拟机用。它使用 QEMU 的屏幕、键盘和计时器，不能装到手机上。
+
 ## 结果的含义
 
 | 说法 | 证明了什么 |

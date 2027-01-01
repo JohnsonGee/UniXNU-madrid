@@ -14,7 +14,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 UNIXNU = ("https://github.com/UniXNU/UniXNU", "1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb")
 # The parts of UniXNU that the checks need. ./unixnu fetches the others for a whole build.
-MODULES = ["drivers/QcomGeniSpi", "drivers/NativeIOA2Audio", "kits/ArmSmmu4K"]
+MODULES = ["drivers/DarwinBoot", "drivers/QcomGeniSpi", "drivers/NativeIOA2Audio", "kits/ArmSmmu4K"]
 
 
 def git(folder, *args):

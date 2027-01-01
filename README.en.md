@@ -24,9 +24,10 @@ Updated 2027-01-02.
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
 | Amplifiers, haptics | Power and identification | Setup and audio path |
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
+| UEFI and DarwinBoot | Reproducible build, [shows the boot menu in QEMU](docs/testing.md), switches off when there is nothing to start | Hand memory map and framebuffer to a test program |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel, firmware and boot image | Board configuration in place | Compile the IOKit services and link the kernel |
+| Kernel and boot image | Board configuration in place | Compile the IOKit services and link the kernel |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
