@@ -62,7 +62,7 @@ python3 tools/iokit.py
 ```sh
 python3 tools/setup.py                      # 已有 UniXNU 目录时，按提示补取 DarwinBoot
 python3 tools/firmware.py --setup --twice   # 取回固定版本的 EDK II，在两个目录各构建一次并比较
-MDR_FIRMWARE=build/uefi/MADRID_QEMU.fd python3 tools/check.py firmware
+MDR_FIRMWARE="$PWD/build/uefi/MADRID_QEMU.fd" python3 tools/check.py firmware
 python3 tools/qemu.py                       # 打开主屏大小的窗口，自己操作菜单
 ```
 
@@ -80,6 +80,20 @@ python3 tools/qemu.py                       # 打开主屏大小的窗口，自�
 没有设置 `MDR_FIRMWARE` 时，`tools/check.py` 跳过这些测试。[Firmware](../.github/workflows/firmware.yml) 工作流在相关文件改动后重新构建并运行，只有 `main` 分支上传菜单截图。
 
 这份固件只给虚拟机用。它使用 QEMU 的屏幕、键盘和计时器，不能装到手机上。
+
+## 向 ARM64 测试程序交接（B1）
+
+构建上一节的固件后，在仓库根目录运行：
+
+```sh
+MDR_FIRMWARE="$PWD/build/uefi/MADRID_QEMU.fd" python3 tests/test_handoff.py -v
+```
+
+[测试](../tests/test_handoff.py)用 clang 和 `ld.lld` 编译[独立客体](../tests/handoff)，把入口、一个 1 MiB 的映像段和 ARM64 线程状态写成 Mach-O，再将它与 [B2 编码器](boot-layout.md)生成的 Apple 设备树放入临时 FAT 卷。虚拟机用 `virt`、单核 `max`、GICv2、2 GiB 内存和 `ramfb`。这里需要能映射 16 KiB 页的 CPU 和有线性帧缓冲的显示设备。固件从空闲内存中选出连续的 256 MiB，退出启动服务后跳到客体入口。
+
+- 客体检查 EL1 状态、`x0` 传入的 `boot_args`、内存窗口、设备树位置和命令行。读取 DarwinBoot 画的绿色标记，在左上角写入 8 × 8 个蓝色像素。宿主从 QEMU 回读交接页、完整设备树和屏幕，逐项核对。
+- 串口必须依次出现 `B1: ENTRY`、`MEMORY`、`VIDEO`、`MMU 16K OK`、`TIMER IRQ OK` 和 `PASS`。截断的设备树须被 DarwinBoot 拒绝并回到菜单；多了后缀的命令行须被客体拒绝。
+- 没有 `MDR_FIRMWARE` 时检查客体编译和文件结构；装有 QEMU 时还直接加载一组合成参数，分别破坏设备树地址、步幅和命令行，确认客体拒绝。缺 `ld.lld` 时这两项跳过。即使通过完整交接，日志阶段仍是 `handoff`，XNU 启动和板级服务匹配由 K5 单独验证。
 
 ## 结果的含义
 

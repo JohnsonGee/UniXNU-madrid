@@ -6,6 +6,9 @@ on:
       - .github/workflows/firmware.yml
       - package/uefi/**
       - tests/test_firmware.py
+      - tests/test_handoff.py
+      - tests/handoff/**
+      - tools/boot_layout.py
       - tools/firmware.py
       - tools/qemu.py
       - tools/setup.py
@@ -31,6 +34,9 @@ jobs:
       - run: python3 tools/setup.py
       - run: python3 tools/firmware.py --setup --twice
       - run: python3 tools/check.py firmware
+        env:
+          MDR_FIRMWARE: ${{ github.workspace }}/build/uefi/MADRID_QEMU.fd
+      - run: python3 tests/test_handoff.py -v
         env:
           MDR_FIRMWARE: ${{ github.workspace }}/build/uefi/MADRID_QEMU.fd
       - run: python3 tools/qemu.py --picture menu.png

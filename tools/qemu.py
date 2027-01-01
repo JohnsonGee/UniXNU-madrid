@@ -60,7 +60,7 @@ def volume(folder, image, mebibytes=8):
     return image
 
 
-def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB):
+def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cpu="cortex-a72", gic=None):
     """The virtual machine. screen is a size for a screen like the one of the phone, or None for a plain framebuffer."""
     found = shutil.which("qemu-system-aarch64")
     if not found:
@@ -68,9 +68,10 @@ def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB):
     graphics = ["-device", "ramfb"]
     if screen:
         graphics = ["-device", f"virtio-gpu-device,xres={screen[0]},yres={screen[1]}"]
-    return [found, "-M", "virt", "-cpu", "cortex-a72", "-m", str(memory), "-nodefaults", "-no-reboot", "-nic", "none",
+    board = "virt" if gic is None else f"virt,gic-version={gic}"
+    return [found, "-M", board, "-cpu", cpu, "-m", str(memory), "-nodefaults", "-no-reboot", "-nic", "none",
             "-global", "virtio-mmio.force-legacy=false", *graphics, "-device", "virtio-keyboard-device",
-            "-kernel", str(firmware), *(["-initrd", str(initrd)] if initrd else []),
+            *(["-kernel", str(firmware)] if firmware is not None else []), *(["-initrd", str(initrd)] if initrd else []),
             *(["-dtb", str(tree)] if tree else [])]
 
 
