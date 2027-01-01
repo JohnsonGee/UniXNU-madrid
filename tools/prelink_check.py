@@ -248,6 +248,36 @@ def check_placement(cache, record, kernel):
                 f"{row.name}: address or size differs from the record")
 
 
+def check_left_out(cache, record, roots, reviewed):
+    """Compare the pointers into components that were left out with the reviewed ones, both with original addresses.
+
+    Only the original file says whose address a pointer has, so scripts/prelink_pairs.py puts them into the record. The
+    emitter does not change them. In the image they may lead to another component, to the kernel or to nothing.
+    """
+    found = record.get("left_out")
+    if found is None:
+        require(not any(name.startswith("!") for name in roots),
+                "record: does not say which pointers lead to an excluded component")
+        found = {}
+    try:
+        found = {number(site): number(target) for site, target in found.items()}
+        slide = number(record["collection_slide"]) if found else 0
+    except (LookupError, TypeError, ValueError, AttributeError):
+        raise Refused("record: invalid pointers to components that were left out") from None
+    for site, target in sorted(found.items() - reviewed.items()):
+        raise Refused(f"{site:#x}: points to {target:#x} in a component that was left out, and nobody reviewed that")
+    for site, target in sorted(reviewed.items() - found.items()):
+        raise Refused(f"{site:#x}: the reviewed pointer to {target:#x} is not in the record")
+    try:
+        pointers = cache.fixups() if found else {}
+    except (ValueError, IndexError, struct.error):
+        raise Refused(f"{COLLECTION}: unreadable pointers") from None
+    for site, target in found.items():
+        require(pointers.get(site + slide & MAX, (None,))[0] == target + slide & MAX,
+                f"{site:#x}: the image has another pointer than the record")
+    return [dict(site=hex(site), target=hex(target)) for site, target in sorted(found.items())]
+
+
 def entry_point(image, rows, owner):
     threads = [(at, length) for command, at, length in image.commands if command == LC_UNIXTHREAD]
     require(len(threads) == 1 and threads[0][1] == 288
@@ -279,8 +309,10 @@ def check_space(cache, rows, budget):
     return base, span, space
 
 
-def check(data, record, roots, budget=None, pins=None):
-    """Return the report. BUDGET is the limit of the loaded span and its source. Without it there is no verdict."""
+def check(data, record, roots, budget=None, pins=None, left_out=()):
+    """Return the report. BUDGET is the limit of the loaded span and its source. Without it there is no verdict.
+
+    LEFT_OUT has the rows of scripts/prelink_pairs.json about pointers into components that are not in the image."""
     check_stage(record)
     pins = pins or {}
     digest, inputs = check_bytes(record, data, pins)
@@ -290,6 +322,7 @@ def check(data, record, roots, budget=None, pins=None):
     rows, components, kernel = check_segments(cache)
     codeless = check_components(cache, record, roots)
     check_placement(cache, record, components[KERNEL])
+    dangling = check_left_out(cache, record, roots, {number(row["site"]): number(row["target"]) for row in left_out})
     entry = entry_point(kernel, components[KERNEL], KERNEL)
     require(entry_point(cache, rows, COLLECTION) == entry, f"{COLLECTION}: starts at another address than {KERNEL}")
     base, span, space = check_space(cache, rows, budget)
@@ -300,7 +333,7 @@ def check(data, record, roots, budget=None, pins=None):
             "segments": [row.extent() for row in rows],
             "components": [dict(id=name, va=hex(cache.entries[name][0]), fileoff=cache.entries[name][1],
                                 segments=[row.extent() for row in components[name]]) for name in sorted(components)],
-            "codeless_components": codeless}
+            "codeless_components": codeless, "left_out": dangling}
 
 
 def main():
@@ -313,6 +346,8 @@ def main():
                         help="bytes that the board leaves for the loaded kernel, and where that number comes from")
     for name in PINS:
         parser.add_argument("--" + name.replace("_", "-"), metavar="HEX", help="expected input of the emitter")
+    parser.add_argument("--pairs", type=Path, metavar="JSON",
+                        help="scripts/prelink_pairs.json, if the image may point to components that were left out")
     args = parser.parse_args()
     budget = None
     if args.max_span:
@@ -325,10 +360,11 @@ def main():
     try:
         data = args.image.read_bytes()
         record = json.loads((args.record or args.image.with_suffix(".json")).read_text("utf8"))
-    except (OSError, ValueError, RecursionError):
-        sys.exit("K4: cannot read the image or its JSON record")
+        left_out = json.loads(args.pairs.read_text("utf8"))["left_out"] if args.pairs else ()
+    except (OSError, ValueError, KeyError, RecursionError):
+        sys.exit("K4: cannot read the image, its JSON record or the reviewed pairs")
     try:
-        report = check(data, record, args.root, budget, {name: getattr(args, name) for name in PINS})
+        report = check(data, record, args.root, budget, {name: getattr(args, name) for name in PINS}, left_out)
     except ValueError as error:
         sys.exit(f"K4: {error}")
     print(json.dumps(report, indent=2))

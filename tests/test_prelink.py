@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from prelink_fixture import ALPHA, OLD_FUNCTION, P, native_kernel, prelink
+from prelink_fixture import ALPHA, OLD_FUNCTION, P, SITE, TARGET, native_kernel, prelink
 from build import ROOT, UNIXNU
 import boot_layout
 import prelink as tool
@@ -130,13 +130,30 @@ class Steps(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "the prelink failed"):
             self.run_unixnu(1)
         self.assertEqual(self.out, "")
-        self.assertEqual(self.run_unixnu(0), "")
+        self.assertEqual(self.run_unixnu(0), "K4: the reviewed pairs correct 0 of the kit\n")
+        record = self.failed.with_name("kernel.json")
+        record.write_text(json.dumps({"reviewed_pairs_corrected": ["0x10 changes from _a to _b"]}), "utf8")
+        self.assertEqual(self.run_unixnu(0).splitlines(),
+                         ["K4: the reviewed pairs correct 1 of the kit", "  0x10 changes from _a to _b"])
 
     def test_verify(self):
         self.assertFalse(self.prelinked())
         pins = json.loads(self.image.with_suffix(".json").read_text("utf8"))["inputs"]
         self.ctx.board["kernel"]["prelink"]["kernelcache_sha256"] = pins["kernelcache_sha256"]
         self.keep.mkdir()
+        # What scripts/prelink_pairs.py would add to the record, and the reviewed pointers of its table
+        record = json.loads(self.image.with_suffix(".json").read_text("utf8"))
+        row, record["left_out"] = {"site": hex(SITE), "target": hex(TARGET)}, {hex(SITE): hex(TARGET)}
+        self.image.with_suffix(".json").write_text(json.dumps(record), "utf8")
+        pairs = self.folder / "scripts/prelink_pairs.json"
+        pairs.parent.mkdir()
+        pairs.write_text(json.dumps({"left_out": []}), "utf8")
+        root = patch.object(tool, "ROOT", self.folder)
+        root.start()
+        self.addCleanup(root.stop)
+        with self.assertRaisesRegex(ValueError, "nobody reviewed that"):
+            tool.verify(self.ctx, pins["native_sha256"], self.keep)
+        pairs.write_text(json.dumps({"left_out": [row]}), "utf8")
         out, saved = self.quietly(tool.verify, self.ctx, pins["native_sha256"], self.keep)[1], self.keep / "report.json"
         report = json.loads(saved.read_text("utf8"))
         self.assertEqual(json.loads(out), report)

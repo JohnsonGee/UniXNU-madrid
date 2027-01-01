@@ -2,13 +2,14 @@
 
 K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[prelink_check.py](../tools/prelink_check.py) 回读这份镜像和发射器写的 JSON 记录，核对组件、地址、文件范围和剩余空间。格式以固定版本 UniXNU 的 `kits/XnuPrelink`（`emit_prelink.py`、`fileset_segmented.py`）和 `scripts/unixnu/kernel.py` 实际写出的内容为准。
 
-**还没有生成过真正的 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。正式预链接需要 macOS 构建的两个内核，已接入 Actions 但[还没有运行过](#正式运行)，[已知问题](#会让-k4-失败的问题)中有两项要靠它确认。
+**正式配置还没有生成过 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。[正式预链接](#正式运行)在 Actions 上运行过一次，当时没有[配对表](#配对表)，因 15 个地址没有对应项而停止。现在的配置在本机 Linux 上只差 [4 个接口](#未确认)。
 
 ## 本地运行
 
 ```sh
 python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
-  --root com.apple.iokit.IOHIDFamily \
+  --root com.apple.iokit.IOHIDFamily --root '!com.apple.driver.ApplePMGR' \
+  --pairs scripts/prelink_pairs.json \
   --max-span 503234560 "QEMU 虚拟板，512 MiB 窗口，没有其他随附文件" \
   --kernelcache-sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3 \
   --native-sha256 K2记录的摘要 > prelink.json
@@ -16,6 +17,7 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 
 - 镜像旁边要有同名的 `.json` 记录，也可以用 `--record` 指定。预链接失败时 UniXNU 会保留上一次的 `kernel.macho` 和 `kernel.json`，另写 `kernel.failed.json`；不要把失败记录改名使用。
 - `--root` 可重复，写法与 `[kernel.prelink]` 的 `roots` 相同，应传入完整列表。`!组件名` 表示该组件必须不在镜像里。
+- `--pairs` 给出[配对表](#配对表)，用其中的 `left_out` 核对指向[被去掉组件的指针](#为什么可以去掉-applepmgr)。没有这种指针时可以省略。
 - `--max-span` 给出本板允许内核占用的字节数和依据。上例是 QEMU 虚拟板的[上限](#加载跨度的上限)，不适用于手机。
 - `--kernelcache-sha256` 和 `--native-sha256` 核对发射器用了哪两个输入。省略时只在报告里列出记录值，正式验收必须都给。
 - 需要 Python 3.11 或更新版本、固定版本的 UniXNU 和 `kits/XnuPrelink`。工具不联网，不改动输入，不解压 IPSW。
@@ -42,6 +44,7 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 | `segments` | 集合根段的 `va`、`size`、`fileoff`、`filesize` |
 | `components` | 每个有代码的组件：标识符、头的位置和各段，字段同上 |
 | `codeless_components` | 只有属性表、没有可执行文件的组件，例如 KPI |
+| `left_out` | 指向被去掉组件的指针：原始文件中的位置和目标。都已审查过 |
 
 ## 通过条件
 
@@ -53,6 +56,7 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 6. `com.apple.kernel` 和每个 `--root` 都在。`__PRELINK_INFO`、记录里的 `closure` 和 fileset 条目相互一致，没有重复；每个组件依赖的组件也都在。
 7. 集合和内核的入口相同，位于可执行段中能从文件读到的部分。
 8. 空间不超过下表的每项上限。
+9. 留下的组件里，凡是指向被去掉组件的指针，位置和目标都与配对表的 `left_out` 逐项相同，多一个或少一个都拒绝。镜像里的值也要与记录一致。用 `!组件名` 去掉了组件、记录里却没有这份清单时拒绝。
 
 | `space` 中的名称 | 上限 | 依据 |
 | --- | --- | --- |
@@ -101,7 +105,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ## 组件选择
 
-`roots` 只写 `com.apple.iokit.IOHIDFamily`。发射器按 `OSBundleLibraries` 带入依赖，共 20 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 13 个有代码的组件。
+`roots` 写 `com.apple.iokit.IOHIDFamily`，并用 `!com.apple.driver.ApplePMGR` 去掉一项。发射器按 `OSBundleLibraries` 带入其余依赖，共 15 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 8 个有代码的组件。
 
 | 组件（省略 `com.apple.`） | 为什么在内 |
 | --- | --- |
@@ -109,16 +113,18 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `driver.AppleMobileFileIntegrity` | IOHIDFamily 的依赖。V57AP 内核缺少 AMFI 接口时会 panic |
 | `kext.CoreTrust`、`security.AppleImage4`、`security.Image4` | AMFI 的依赖。它们在模块入口登记接口，不需要匹配条件 |
 | `kec.corecrypto` | 上述组件的依赖。集合里有它时，`source-corecrypto14-bootstrap.patch` 只启动这一份，不启动源码版本 |
-| `driver.AppleARMPlatform`、`driver.ApplePMGR`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily`、`iokit.IOStorageFamily` | AMFI 的直接或间接依赖，只提供类和符号 |
+| `iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | AMFI 的直接或间接依赖，只提供类和符号 |
+| 去掉：`driver.ApplePMGR`，以及只由它带入的 `driver.AppleARMPlatform`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily`、`iokit.IOStorageFamily` | [本板用不到](#为什么可以去掉-applepmgr) |
 
-**依赖组件的匹配条件会被发射器删除**，只有 `roots` 中的组件保留。`AppleARMPlatform` 和 `ApplePMGR` 因此不会匹配本板的设备树。把它们写进 `roots` 会改变这一点。
+**依赖组件的匹配条件会被发射器删除**，只有 `roots` 中的组件保留。
 
 官方 iPadOS 24A446 配置的 31 项都在 V57AP 中。整个闭包是 39 项，31 项有代码。其余 30 项这样处理：
 
 | 候选项（省略 `com.apple.`） | 额外带入的依赖 | 处理 |
 | --- | --- | --- |
-| `driver.AppleMobileFileIntegrity`、`kext.CoreTrust`、`security.AppleImage4`、`kec.corecrypto`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily`、`iokit.IOStorageFamily` | 无 | 已作为依赖带入，不需要匹配条件 |
-| `driver.AppleARMPlatform`、`driver.ApplePMGR` | 无 | 只作依赖。它们驱动 Apple 硬件，不写进 `roots` |
+| `driver.AppleMobileFileIntegrity`、`kext.CoreTrust`、`security.AppleImage4`、`kec.corecrypto`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | 无 | 已作为依赖带入，不需要匹配条件 |
+| `iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily`、`iokit.IOStorageFamily` | 无 | 不选，留下的组件不需要 |
+| `driver.AppleARMPlatform`、`driver.ApplePMGR` | 无 | 不选，驱动 Apple 硬件 |
 | `driver.AppleARMWatchdogTimer`、`driver.AppleIISController`、`driver.IODARTFamily`、`driver.AppleM2ScalerCSCDriver` | 前三项无；最后一项需要 `IODARTFamily`、`IOSurface` | 不选，Apple 硬件的驱动 |
 | `iokit.IOHIDEventDriver` | 无，本身没有代码，只有匹配条件 | 不选。触控事件上报时再加 |
 | `security.sandbox`、`kext.AppleMatch`、`AppleFSCompression.AppleFSCompressionTypeZlib` | `sandbox` 需要 `AppleMatch` | 不选，用户态启动时再加 |
@@ -142,7 +148,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 | 字段 | 依据 |
 | --- | --- |
-| `tool` | `kernel.py` 的 `prelink()` 直接读取该键；官方 iPadOS 24A446 配置使用同一路径 |
+| `tool` | `kernel.py` 的 `prelink()` 直接运行该文件。这里先套用[配对表](#配对表)，再运行官方 iPadOS 24A446 配置使用的 `emit_prelink.py` |
 | `kernel` | 保持 `….unstripped`。`madrid_defconfig` 使用 `XNU_CRYPTO_BOOTSTRAP="source"`，构建脚本只对这个文件写入 corecrypto 校验值，并预先改好 `static_if` 指令。官方配置的 `….noctf` 对应 `"prelinked"`，不能照用 |
 | `kernelcache_sha256` | 见上文。它是解压后的切片，不同于系统配置里原始文件的摘要。[K3](hid-target.md) 解压时也会核对它，用真实文件运行后 51 项仍全部确认 |
 | `roots`、`early_security_init` | 见上一节 |
@@ -150,15 +156,137 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 不设置 `slide`（fileset 不使用）、`regression_policy`（只用于 `--allow-missing`）和 `kernelcache`（本机路径）。`--page-size 16384` 由 UniXNU 自动补上。
 
+## 配对表
+
+固定版本的配对器按机器码形状、字符串和虚表找对应项，结果随编译器变化：Actions 的 Apple clang 缺 15 个地址，[Linux](linux-kernel.md) 的上游 clang 缺 238 个。[prelink_pairs.json](../scripts/prelink_pairs.json) 是人工核对过的配对，按原始地址和符号名写，两边通用。
+
+[prelink_pairs.py](../scripts/prelink_pairs.py) 的参数与 `emit_prelink.py` 相同：
+
+1. 先原样运行配对器，结果照常存为 `kernel.map.json`。输入和配对器都没变时沿用上次的结果。
+2. 每次都重新核对配对表，补上缺的配对，并改正表里写明配错的项。
+3. 把结果用现成的 `--fileset-map` 交给没有改动的 `emit_prelink.py`。仍有缺口时照样失败。
+4. 在记录里加上 `reviewed_pairs_sha256`（表的摘要）、`reviewed_pairs_corrected`（改正了哪些自动配对）和 `left_out`（指向被去掉组件的指针）。
+
+不能把表写成 `kits/XnuPrelink/fixtures` 的格式交给配对器：它以审查过的配对为起点向外推，多了这些起点后，原来正确的自动配对会丢失或变错。
+
+**下列情况在生成镜像前就拒绝，并一次列出全部问题：**
+
+- `kernelcache` 的摘要与表不同。换系统版本后整张表失效，要重新核对。
+- 同一个原始地址出现两次，包括同时列为未确认。
+- 地址在 UniXNU 自带的配对表里出现过，不论是函数、数据还是单个指针的位置。自带的某一项有错时应先报告，不在这里覆盖。
+- 原始地址不是函数起点，或函数的字节与 `original_sha256` 不同。
+- 符号在原生内核里不存在，或有多个同名定义。
+- 类型不符：函数必须对应可执行段里的函数起点，数据必须对应同名段里的数据。
+- 两个原始地址指向同一个原生地址。唯一的例外是用 `copy_of` 写明它是另一项的副本。
+- **自动配对给出了别的结果，而表里没有写明。** 确实要改正时，在那一项的 `automatic` 里写出配错的符号，实际结果与它不符也拒绝。自动配对与表相同或没有结果，都算通过，所以同一张表可以用于两种编译器。
+- 自动配对把表中已有归属的原生地址给了表外的地址。只返回常量的空函数（`pure-leaf`）按行为配对，允许共用。
+
+表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`copy_of`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
+
+表里的 139 个符号在本机 Linux 编出的内核里都存在，而且都是外部符号，不是编译器生成的局部名字。Apple clang 的内核还没有核对过，缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+
+### 证据
+
+表中每一项都写明证据。代码比对用的是同一份公开源码编出的 RELEASE 参考内核，原生内核只用来确认符号存在。
+
+| 开头 | 含义 |
+| --- | --- |
+| `Read` | 逐条读过原厂函数或数据，写出它做什么，以及怎样与相似的函数区分 |
+| `Body` | 去掉 `bti`、`nop` 和指针校验序列后，与参考内核逐条相同的指令数。同一段代码有几个函数时会写明 |
+| `Calls`、`Data`、`Strings` | 两边都引用的函数、变量和字符串 |
+| `Signatures` | 调用虚函数时使用的签名区分值相同。区分值由函数的完整类型名算出 |
+| `Vtable` | 组件自己的子类在哪个槽位继承了它，槽位的区分值与公开的类声明一致 |
+| `Place` | 在内核中位于哪两个已知函数之间 |
+| `Imports` | 每个组件的导入表按符号名排序，前后的已知名字限定了它的名字范围。这一条不依赖代码比对 |
+
+`kernelcache` 没有符号，这些证据都来自本机的原始文件和 XNU 公开源码。UniXNU 为其他机型审查的地址属于别的系统文件，没有当作证据。
+
+### 改正的自动配对
+
+表里有 7 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
+
+| 原始地址 | 自动配对（Linux） | 正确的符号 | 不改的后果 |
+| --- | --- | --- | --- |
+| `0xfffffe0007df0ac8` | `_cons_ops_index` | `_PAGE_SHIFT_CONST` | IOHIDFamily 等组件算错页大小 |
+| `0xfffffe0007ef6d00` | `IORootParent` 的虚表 | `IOService` 的虚表 | 组件经这张虚表调用父类方法。`super::start` 会走到 `IORootParent::start`，把驱动直接挂到电源树的根上 |
+| `0xfffffe000b2f08f8` | `IORootParent::start` | `IOService::start` | 同上，用于直接调用它的组件 |
+| `0xfffffe000b2e03a8` | `IORootParent::copyProperty` | `IORegistryEntry::copyProperty` | 多跳转一次，结果相同 |
+| `0xfffffe0007ef7978`、`0xfffffe000b3cf508`、`0xfffffe000b3cf5d0` | 上面三项的另一半 | `IORootParent` 的虚表、`start`、`copyProperty` | 组件没有用到，写出来是为了不悄悄丢弃自动结果 |
+
+两张虚表的长度和签名区分值完全相同，配对器分不开。`0xfffffe0007ef7978` 的证据最直接：它与 `IOService` 的虚表只差 5 个槽位，正是原生内核里 `IORootParent` 重写的 5 个，而且它的 `getMetaClass()` 返回以 `IORootParent` 为名登记的类。
+
+这是 Linux 内核上的结果。Apple clang 的配对是否也有这些错误，要看下一次 Actions 日志里的 `K4: the reviewed pairs correct`。如果有表里没写明的冲突，那次运行会停下并全部列出。
+
+### 未确认
+
+Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项。它们列在表的 `unconfirmed` 里，**没有配对，也没有放桩函数，K4 因此仍会停在这 4 个缺口上**：
+
+| 原始地址 | TXM 选择子 | 调用点 | 之前判断什么 |
+| --- | ---: | --- | --- |
+| `0xfffffe000b1329e8` | 52 | `0xfffffe000a867084`，在 `Image4::start` 里，对每个 nonce 一次 | `AppleImage4` 是否读到了这个 nonce。读不到时还会改用 `ApBootNonce`。**不判断监视器** |
+| `0xfffffe000b132a60` | 53 | `0xfffffe000a86755c`，在用户客户端的一个方法里 | `AppleImage4` 是否成功更换了 nonce。**不判断监视器** |
+| `0xfffffe000b132acc` | 54 | `0xfffffe000a8677c0`，在 `Image4UserClient::objectLoad` 里 | `code_signing_configuration()` 给出的监视器类型，0 就跳过 |
+| `0xfffffe000b132aec` | 55 | `0xfffffe000a8677f0`，同上 | 同上 |
+
+前两个调用都不使用返回值。四个函数都把参数交给 TXM。
+
+- **只看监视器，只能证明后两处到不了。** 原生内核没有监视器，类型是 0。前两处在没有监视器时也会执行：公开源码的 `xnu_image4_copy_nonce()` 说明，没有监视器时 nonce 仍由 AppleImage4 管理，可以正常读到。
+- **在现在的组件选择下，四处都到不了，但原因不同。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用，选中的其他组件和内核里也没有这个类名，所以 `Image4::start` 不会运行，用户客户端也打不开。以后如果为用户态恢复匹配，前两处就会执行，而且第一处在启动时就会执行。
+
+要补齐 K4，需要先决定这 4 个函数在没有监视器时做什么。XNU 自己有两种做法，都在 `bsd/kern/code_signing/xnu.c`：不该走到的调用直接 panic（`xnu_image4_monitor_trap()`）；只是通知监视器的，记一条日志并返回 `ENOTSUP`（`xnu_image4_set_bnch_shadow()`、`xnu_image4_set_release_type()`）。按用途，54 和 55 属于前者，52 和 53 属于后者。
+
+2027-01-02 在本机用按此写成的试验补丁生成过一次完整镜像：K4 通过，没有缺口，8 个有代码的组件加内核，加载跨度 93,192,192 字节。**这只说明除这 4 个接口外配对已经齐了。** 补丁没有加入本仓库，镜像也没有启动过。
+
+### 还差什么
+
+配对表由三处配置启用：
+
+1. `board.toml` 的 `tool` 是 `scripts/prelink_pairs.py`。UniXNU 会把本仓库的 `scripts/` 复制进构建树。
+2. 系统配置的补丁系列选用 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`，同一版本的 iPadOS 配置也用它。它补上 Darwin 26 新增的内核接口，这些组件用到其中 8 个。它还更新了 AMFI 接口结构 `amfi_t`，并给 MAC 策略回调 `vnode_check_lookup_preflight` 加了一个参数。V57AP 的 AMFI 登记的是多一个函数的新结构，没有这个补丁，配对齐全也会调错函数。
+3. `roots` 有 `!com.apple.driver.ApplePMGR`。
+
+2027-01-02 用这组配置和 Linux 工具链从头运行 K2、K3 和 K4。K2、K3 通过。K4 改正了 7 个自动配对，停在上面 4 个未确认的地址上，没有别的缺口，也没有表里未写明的冲突：
+
+| 步骤 | 地址 | 引用 |
+| --- | ---: | ---: |
+| 只用自动配对 | 238 | 608 |
+| 排除 `ApplePMGR` | 141 | 299 |
+| 加上配对表 | 12 | 12 |
+| 加上 `darwin26-kpi.patch` | **4** | **4** |
+
+Actions 的 15 个地址中，8 个靠补丁（其中 2 个同时在配对表里），2 个靠配对表，1 个随 `AppleARMPlatform` 一起去掉，剩下同样的 4 个。**这是按清单推算的，还没有在 Actions 运行。**
+
+Linux 多出的 223 个不需要另想办法：96 个随 `ApplePMGR` 去掉，127 个已由同一张表解决。
+
+UniXNU 的 `darwin26-launch-constraint-kpi.patch` 现在不需要。它没有改变策略回调的参数，只加长了 `launch_constraint_data`，并增加 3 个读取函数。V57AP 的 AMFI 只导入 `_launch_constraint_data_get_launch_type`，读的是结构的第 0 字节，没有用到新增的函数。启动用户态、执行程序时再重新核对。
+
+### 为什么可以去掉 `ApplePMGR`
+
+IOHIDFamily 依赖 AMFI，AMFI 依赖 `ApplePMGR`，后者再带入 `AppleARMPlatform`、`IOStorageFamily`、`IOReportFamily` 和 `IOSlowAdaptiveClockingFamily`。留下的组件里只有 3 个指针指向这 5 个组件，都在 AMFI，都只由 `0xfffffe000922bfd0` 一个函数使用。代码里没有直接跳转或取址指向它们：
+
+| 指针的位置 | 目标 | 何时使用 |
+| --- | --- | --- |
+| `0xfffffe000812db78` | `0xfffffe0008142cc8`，数据 | `0xfffffe000922c174`：等待 `ApplePMGRNub` 结束后，类型转换之前。**没有等到服务也会读** |
+| `0xfffffe000812d450` | `0xfffffe00092dab04`，函数 | 类型转换成功之后 |
+| `0xfffffe000812d458` | `0xfffffe00092d8554`，函数 | 类型转换成功之后 |
+
+这个函数有三条路：
+
+- **设备树有 `/defaults` 的 `vmm-present`**：整段跳过，3 个指针都不使用。虚拟板走这条路，所以去掉 `ApplePMGR` 没有影响。
+- **设备树有 `/arm-io/soc-misc` 节点**：改为等待 `AppleSoCMisc` 服务，再调用它的 `getBPR` 和 `setBPR`，也不使用这 3 个指针。等不到或调用失败时 panic。
+- **两者都没有**：等待 `ApplePMGRNub` 约 30 秒。`ApplePMGR` 在时，类型转换失败并 panic。去掉后，那次读取得到的是别的内容，或者因地址没有映射而出错。两种情况都会停，但**报错可能不同**，不能说行为完全一样。
+
+**真机还需要另外的办法。** 手机的设备树现在没有前两项，会走第三条路。可以考虑的是提供 `soc-misc` 节点和自己的 `AppleSoCMisc` 服务，但它要锁定什么寄存器还没有查清。
+
+发射器原样保留这种指针，也不报告，还可能把原生内核放进腾出的空间，所以只看镜像分不出它们。`prelink_pairs.py` 按原始文件判断归属并写进记录，`prelink_check.py` 要求它们与配对表的 `left_out` 逐项相同。以后再去掉别的组件，要先把新出现的指针逐个核对后加进去。
+
 ## 会让 K4 失败的问题
 
-1. **`_unixnu_kernel_stack_shift`：已补上，还没有编译过。** 固定版本的配对表把 AMFI 的槽位 `0xfffffe000812db68` 绑到该符号，缺少时发射器报 `Reviewed site names a missing native symbol`。[补丁](../patches/xnu/kernel-stack-shift.patch)在 `stack_init()` 里按实际的栈对齐计算它，见[下文](#内核栈的位移)。
-2. **函数配对可能不完整，实际缺口未知。** 最小集合引用 1065 个内核目标，固定配对表已审查其中 109 个，其余依靠自动匹配。31 项方案是 1878 个和 223 个。官方 iPad 配置允许的缺口中，有 1 个缺失和 20 处替代落在最小集合的组件里。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上使用另一组组件和另一份内核，加参考内核后仍有 95 个目标未解决。**第一次正式运行很可能停在这里**，日志会列出[全部缺口](#配对缺口)。
-3. **原生内核的段可能放不下，尺寸未知。** 集合留给 `__DATA_CONST` 加 `__LASTDATA_CONST` 的空间是 1,627,752 字节，留给 `__TEXT_EXEC` 加 `__KLD` 的是 12,222,464 字节。两种组件集合的数值相同。`prelink.py` 会先打印原生内核各段的大小，放不下时由发射器拒绝。
+1. **`_unixnu_kernel_stack_shift`：已补上，并在 Actions 编译过。** 固定版本的配对表把 AMFI 的槽位 `0xfffffe000812db68` 绑到该符号，缺少时发射器报 `Reviewed site names a missing native symbol`。[补丁](../patches/xnu/kernel-stack-shift.patch)在 `stack_init()` 里按实际的栈对齐计算它，见[下文](#内核栈的位移)。
+2. **函数配对不完整。** 实际缺口和处理办法见[配对表](#配对表)。下面是运行之前的估计，保留作对照。最小集合引用 1065 个内核目标，固定配对表已审查其中 109 个，其余依靠自动匹配。31 项方案是 1878 个和 223 个。官方 iPad 配置允许的缺口中，有 1 个缺失和 20 处替代落在最小集合的组件里。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上使用另一组组件和另一份内核，加参考内核后仍有 95 个目标未解决。
+3. **原生内核的段要放得下：已确认。** Actions 的两组数值是 1,294,336 和 10,731,520 字节。集合留给 `__DATA_CONST` 加 `__LASTDATA_CONST` 的空间是 1,627,752 字节，留给 `__TEXT_EXEC` 加 `__KLD` 的是 12,222,464 字节。两种组件集合的数值相同。`prelink.py` 会先打印原生内核各段的大小，放不下时由发射器拒绝。
 
 **不要用 `--allow-missing` 绕过第 2 项。** 有缺口时应补配对，再重新运行。
-
-本机没有 K2 的原生内核，也没有 Xcode，不能生成 RELEASE 参考内核，所以没有运行过正式配对和预链接。
 
 ### 内核栈的位移
 
@@ -173,7 +301,7 @@ AMFI 用 `sp & ((1 << shift) - 1)` 计算内核栈还剩多少空间，不足 12
 
 ## 正式运行
 
-[iokit.yml](../.github/workflows/iokit.yml) 在 K2 链接和 [K3](hid-target.md) 核对之后运行下面的命令，**尚未在 Actions 运行过**：
+[iokit.yml](../.github/workflows/iokit.yml) 在 K2 链接和 [K3](hid-target.md) 核对之后运行下面的命令：
 
 ```sh
 python3 tools/prelink.py "$RUNNER_TEMP/k4"
@@ -184,13 +312,13 @@ python3 tools/prelink.py "$RUNNER_TEMP/k4"
 1. 把 K2 的 `kernel.macho` 和 `kernel.json` 另存到参数给出的目录，因为预链接会覆盖它们，并确认构建树里还是同一个内核。
 2. 确认 `_unixnu_kernel_stack_shift` 只有一个定义，打印各段大小。
 3. 运行 UniXNU 的 `build-fileset-release-reference.py --lto` 生成 RELEASE 参考内核。它只用来配对，不会启动。版本和页大小取自系统配置和 `madrid_defconfig`。
-4. 运行 `unixnu build prelink`，不重新编译内核。UniXNU 按系统配置里的地址只取 `KernelCache`，解压后核对摘要。
+4. 运行 `unixnu build prelink`，不重新编译内核，成功后列出[改正了哪些自动配对](#改正的自动配对)。UniXNU 按系统配置里的地址只取 `KernelCache`，解压后核对摘要。
 5. 用 `prelink_check.py` 的同一套检查回读，组件和两个输入的摘要取自 `board.toml` 与第 1 步，上限用虚拟板的值。通过后把报告写到 `$RUNNER_TEMP/k4/report.json`，没有通过就没有这个文件。
 
 成功后 K4 的产物是 `build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho` 和同名 `.json`，原生内核和报告在 `$RUNNER_TEMP/k4`。K5 只读取报告里的 `result`、`sha256`、`bytes`、`span`、`virtual_base` 和 `components` 的 `id`，这些字段的名称和含义不能随意改。K5 的启动步骤接在这一步之后、清理之前。
 
 - 内核、`kernelcache`、`kernel.map.json` 和参考内核都留在运行机上，不上传，也不放进缓存。最后一步不论成败都删除它们。
-- 参考内核要完整编译一次 XNU，并至少链接两次，耗时未测过。K2 所在的 job 用了约 19 分钟。现在 K4 的上限是 210 分钟，整个 job 是 300 分钟，取得实际时间后再收紧。
+- 参考内核要完整编译一次 XNU，并至少链接两次，在 `macos-26-intel` 上连同配对约 18 分钟。
 
 ### 配对缺口
 
@@ -204,7 +332,7 @@ K4: 2 addresses without a counterpart, 4 references
   0xfffffe000a000420  com.apple.driver.AppleMobileFileIntegrity 1
 ```
 
-先是每个组件的引用次数，再按地址列出谁引用了它。地址已换算回原始 `kernelcache`，与配对表的 `original` 是同一种地址，可以直接查找和补充。UniXNU 自己的 `kernel.failed.json` 记录的是移动后的地址，要减去其中的 `collection_slide`。低 12 位全为 0 的地址可能是一个页，而不是函数：发射器找不到完整的取址指令时只记录页地址。
+先是每个组件的引用次数，再按地址列出谁引用了它。地址已换算回原始 `kernelcache`，与配对表的 `original` 是同一种地址，可以直接查找，核对后补进[配对表](#配对表)。UniXNU 自己的 `kernel.failed.json` 记录的是移动后的地址，要减去其中的 `collection_slide`。低 12 位全为 0 的地址可能是一个页，而不是函数：发射器找不到完整的取址指令时只记录页地址。
 
 ## K5 需要准备的设备树属性
 
@@ -224,6 +352,8 @@ python3 tools/check.py prelink_check
 
 [样本](../tests/prelink_fixture.py)用代码自造一个原生内核和一个组件集合，再运行固定版本的 `emit_prelink.py` 生成镜像和记录，因此格式由发射器决定。`native-only` 记录同样由 UniXNU 的 `stage_native()` 写出。[测试](../tests/test_prelink_check.py)逐项破坏镜像或记录，并重新计算长度和摘要，让每个反例只剩一处错误；另外随机破坏头部 1000 次，确认结果只有通过或明确拒绝。
 
-2027-01-02 在 Linux、Python 3.13.5 上，47 项测试通过。其中两项核对 `board.toml` 在两种模式下交给 UniXNU 的参数，不检查镜像。把工具里的判断、复合条件的每个分项和边界比较逐一改坏，共 118 处，115 处使测试失败。其余 3 处不改变结果：两处是对齐检查之后不可能出现的地址边界，一处是已由长度相等覆盖的比较。
+2027-01-02 在 Linux、Python 3.13.5 上，49 项测试通过。其中两项核对 `board.toml` 在两种模式下交给 UniXNU 的参数，不检查镜像。把工具里的判断、复合条件的每个分项和边界比较逐一改坏，共 118 处（不含第 9 条，见下文），115 处使测试失败。其余 3 处不改变结果：两处是对齐检查之后不可能出现的地址边界，一处是已由长度相等覆盖的比较。
 
 [prelink.py](../tools/prelink.py) 的步骤由 [test_prelink.py](../tests/test_prelink.py) 用同一个样本测试，包括由固定版本发射器写出的不完整配对记录。参考内核的编译和 UniXNU 的命令在测试中被替换，没有真正运行。
+
+[配对表的测试](../tests/test_prelink_pairs.py)用同一个样本运行 `prelink_pairs.py` 和没有改动的发射器，逐项确认[上面的拒绝条件](#配对表)，并核对真实配对表的格式。样本里有一个指针指向被去掉的组件，用来测试第 9 条。把这两部分的判断逐一改坏 53 处，全部使测试失败。配对本身是否正确不由测试证明，依据是表里的证据。

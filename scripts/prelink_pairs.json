@@ -1,0 +1,992 @@
+{
+  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. \"left_out\" has the pointers that components in the image have into ApplePMGR, which is not in it. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
+  "inputs": {
+    "kernelcache_sha256": "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3",
+    "entry": "com.apple.kernel"
+  },
+  "kernel_uuid": "a5a62616-fa9c-337e-9c97-41bb2d427c63",
+  "functions": [
+    {
+      "original": "0xfffffe000ab84524",
+      "original_size": 52,
+      "original_sha256": "964bde8ab9402cea559d37b4392e351f2ce9065ecd5d9339d68ed93421373201",
+      "native_symbol": "_clock_get_uptime",
+      "evidence": "Read: adds the offset of the time base to the counter of the hardware in a loop that restarts if the offset changed, and stores the sum at x0. Place: between _mach_continuous_time and _continuoustime_to_absolutetime. Imports, sorted by name: in 60 of 60 components after _clock_get_system_microtime and before _clock_interval_to_deadline."
+    },
+    {
+      "original": "0xfffffe000ab84564",
+      "original_size": 24,
+      "original_sha256": "8cdd2b8f385ae633cb496c42836ff7e6669a326a21b84b6059347053d270abe3",
+      "native_symbol": "_continuoustime_to_absolutetime",
+      "evidence": "Read: x0 minus the sleep offset that ab8457c adds, but UMAX stays UMAX. Place: between _clock_get_uptime and _absolutetime_to_continuoustime. Imports, sorted by name: in 11 of 11 components after _clock_interval_to_deadline and before _copyout."
+    },
+    {
+      "original": "0xfffffe000ab8457c",
+      "original_size": 20,
+      "original_sha256": "e77b490491cd40658cea65e66275994cec41ce6121050a2f3588b4721c8b4168",
+      "native_symbol": "_absolutetime_to_continuoustime",
+      "evidence": "Read: x0 plus the sleep offset that ab84564 subtracts. Imports, sorted by name: in 9 of 9 components after __os_log_internal and before _absolutetime_to_microtime."
+    },
+    {
+      "original": "0xfffffe000abdd13c",
+      "original_size": 12,
+      "original_sha256": "7a6e19c0a1c733f7f867d31e962d8f3f2e21ef8a9e9e005fb467c251d1eb12fd",
+      "native_symbol": "_lck_mtx_gate_open",
+      "evidence": "Read: hands the gate in x1 to _gate_open, as lck_rw_gate_open does too; the function for rw locks is a separate one, and the component uses it with the gate that it closes with lck_mtx_gate_close. Calls: _gate_open. Place: between _lck_mtx_gate_close and _lck_mtx_gate_steal. Imports, sorted by name: in 1 of 1 components after _lck_mtx_gate_close and before _lck_mtx_gate_try_close."
+    },
+    {
+      "original": "0xfffffe000abdd158",
+      "original_size": 12,
+      "original_sha256": "58da13a6911110ea740bff1c5aba0abdd70ee92c705568c03685d35cbacf8c18",
+      "native_symbol": "_lck_mtx_gate_steal",
+      "evidence": "Read: hands the gate in x1 to _gate_steal; stands between the other lck_mtx_gate functions of locks.c. Calls: _gate_steal. Place: between _lck_mtx_gate_open and _lck_mtx_gate_wait. Imports, sorted by name: in 1 of 1 components after _lck_mtx_gate_close and before _lck_mtx_gate_try_close."
+    },
+    {
+      "original": "0xfffffe000abdd164",
+      "original_size": 712,
+      "original_sha256": "63f8518c4ebb8e01d1b6516c2424e6292fb385ff053fa74d731ebf7b53b1382e",
+      "native_symbol": "_lck_mtx_gate_wait",
+      "evidence": "Read: moves the arguments of lck_mtx_gate_wait, tests the spin and unlock bits of lck_sleep_action and calls _gate_wait. Calls: _gate_wait. Data: __NSConcreteStackBlock. Imports, sorted by name: in 1 of 1 components after _lck_mtx_gate_try_close and before _lck_mtx_lock."
+    },
+    {
+      "original": "0xfffffe000ac2a224",
+      "original_size": 12,
+      "original_sha256": "fc6f7c0c2557b2070883206fc4291d2d57d292153d374f211ba35b96c4fa8b16",
+      "native_symbol": "_thread_call_allocate_with_priority",
+      "evidence": "Read: sets the options in w3 to 0 and continues in thread_call_allocate_with_options. Place: between _thread_call_func_cancel and _thread_call_allocate_with_options. Imports, sorted by name: in 9 of 9 components after _thread_call_allocate_with_options and before _thread_call_cancel."
+    },
+    {
+      "original": "0xfffffe000ac47d08",
+      "original_size": 20,
+      "original_sha256": "7d1c24e9e7f2ab11b0893e163dbe55b604c4af4c94a354bab8d18332f295fb74",
+      "native_symbol": "_zalloc_flags",
+      "evidence": "Read: passes zone_or_view and flags on to zalloc_ext after loading the statistics of the zone. Calls: _zalloc_ext. Place: between _zalloc_noblock and _zalloc_ro. Imports, sorted by name: in 3 of 3 components after _vsnprintf and before _zalloc_ro."
+    },
+    {
+      "original": "0xfffffe000ad5ff50",
+      "original_size": 24,
+      "original_sha256": "df429fcb0c4933f9a3853fb32c25df0489c369b2c166e58808a46b6bc3dd4e46",
+      "native_symbol": "_clock_timebase_info",
+      "evidence": "Read: copies the 8 bytes at offset 8 of RTClockData to x0, which is the whole body of clock_timebase_info. Body: 4 of 5 instructions are those of the reference build of the same source. Imports, sorted by name: in 11 of 11 components after _clock_interval_to_deadline and before _cpu_event_register_callback."
+    },
+    {
+      "original": "0xfffffe000ad603a0",
+      "original_size": 64,
+      "original_sha256": "f81328568a6e5a245e5ca0675cf6d9083b2ced7b01fe8ec9c4a558d83d7e7dd1",
+      "native_symbol": "_absolutetime_to_nanoseconds",
+      "evidence": "Body: 15 of 15 instructions are those of the reference build of the same source. Data: _RTClockData. Imports, sorted by name: in 114 of 115 components after _absolutetime_to_microtime and before _add_fsevent."
+    },
+    {
+      "original": "0xfffffe000ad603e0",
+      "original_size": 92,
+      "original_sha256": "99f4fcf64969e166731bdbd9ec6b35dc2fad56e0c0a4af856c6bdd761bd363a1",
+      "native_symbol": "_nanoseconds_to_absolutetime",
+      "evidence": "Body: 22 of 22 instructions are those of the reference build of the same source. Data: _RTClockData. Signatures: the same discriminators in its calls, 0x44. Place: between _absolutetime_to_nanoseconds and _thread_state64_to_saved_state. Imports, sorted by name: in 42 of 42 components after _msleep and before _nanotime."
+    },
+    {
+      "original": "0xfffffe000ad84b70",
+      "original_size": 72,
+      "original_sha256": "672d0c941eb4fa50f415f1b3c3d5a27553c031a40ab3c02037a1fb1e1a79de3c",
+      "native_symbol": "_memchr",
+      "evidence": "Read: compares x2 bytes at x0 with w1 and returns the address of the first match or 0. Body: 12 of 17 instructions are those of the reference build of the same source. Place: between _strsep and _url_decode. Imports, sorted by name: in 3 of 3 components after _mach_msg_send_from_kernel_proper and before _memcmp."
+    },
+    {
+      "original": "0xfffffe000adb5c8c",
+      "original_size": 16,
+      "original_sha256": "28722c00e4307a8e059d852c60527aa0c47e75dd3ff81eb6d8b17391484879a9",
+      "native_symbol": "_vnode_ref",
+      "evidence": "Read: sets the second and third argument to 0 and continues in vnode_ref_ext, which is the whole body of vnode_ref. Calls: _vnode_ref_ext. Place: between _vfs_getvfs_with_vfsops and _vflush. Imports, sorted by name: in 6 of 6 components after _vnode_recycle and before _vnode_rele."
+    },
+    {
+      "original": "0xfffffe000ade788c",
+      "original_size": 112,
+      "original_sha256": "2f5c4427de37067587ed259a3d2db0c8868df4f4d3e08fb5f5c5892e66ce4e55",
+      "native_symbol": "_vfs_context_create",
+      "evidence": "Body: 21 of 28 instructions are those of the reference build of the same source. Calls: _current_thread_ro, _kalloc_type_impl_internal, _kauth_cred_ref. Place: between _vfs_context_cwd and _vfs_context_create_with_proc. Imports, sorted by name: in 9 of 9 components after _vfs_context_bind and before _vfs_context_current."
+    },
+    {
+      "original": "0xfffffe000ade7d1c",
+      "original_size": 40,
+      "original_sha256": "f2870d72e5b1d279b0dbc96d0906f4fae80c28f6b8693a5ae036c2cf9bb37cf1",
+      "native_symbol": "_vnode_mount",
+      "evidence": "Read: returns v_mount of the vnode, authenticated with the discriminator of that field. Body: 9 of 9 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xd6ef. Imports, sorted by name: in 6 of 6 components after _vnode_lookup and before _vnode_open."
+    },
+    {
+      "original": "0xfffffe000b0b7d2c",
+      "original_size": 380,
+      "original_sha256": "a4b04dfa24be17d48d75f873d1f77fb4840ac27a6d20dbb247025840a38c993a",
+      "native_symbol": "_csvnode_invalidate_flags",
+      "evidence": "Body: 87 of 95 instructions are those of the reference build of the same source. Calls: _lck_mtx_lock_contended, _lck_mtx_unlock_contended, _zalloc_ro_mut. Signatures: the same discriminators in its calls, 0x22de, 0xaa50. Place: between _csblob_get_platform_binary and _csblob_get_flags. Imports, sorted by name: in 1 of 1 components after _csvnode_get_blob and before _current_proc."
+    },
+    {
+      "original": "0xfffffe000b0b7ff4",
+      "original_size": 24,
+      "original_sha256": "55fc722c4e7aeef40a42998c29c096e4531cf112df3d45b004ff42983b6c817b",
+      "native_symbol": "_csblob_get_cdhash_with_length",
+      "evidence": "Read: returns cs_blob + 0x58, the cdhash, and stores the length from +0x98 as one byte at x1 unless x1 is 0; native body in darwin26-kpi.patch. Place: between _csblob_get_identity and _csblob_get_signer_type. Imports, sorted by name: in 1 of 1 components after _csblob_get_base_offset and before _csblob_get_code_directory."
+    },
+    {
+      "original": "0xfffffe000b0b800c",
+      "original_size": 12,
+      "original_sha256": "6093fdd3d959ebd2e704ba0b530470ceee27b3b2f81d673ccc8cdddeed17b8da",
+      "native_symbol": "_csblob_get_signer_type",
+      "evidence": "Read: returns the 32 bits at +0x24 of the cs_blob, csb_signer_type; the getters before and after it are those of ubc_subr.c. Place: between _csblob_get_cdhash_with_length and _csblob_set_validation_category. Imports, sorted by name: in 1 of 1 components after _csblob_get_platform_binary and before _csblob_get_size."
+    },
+    {
+      "original": "0xfffffe000b0b8cc4",
+      "original_size": 84,
+      "original_sha256": "f1e10d856cfa23a303dbbf332a8824c3734ba3ba474ae2c9f6ccf08be3afc56e",
+      "native_symbol": "_csfg_get_csblob",
+      "evidence": "Body: 20 of 20 instructions are those of the reference build of the same source. Calls: _ubc_cs_blob_get. Signatures: the same discriminators in its calls, 0x853c, 0x11b5. Place: between _csfg_get_teamid and _csfg_get_identity. Imports, sorted by name: in 1 of 1 components after _csblob_set_validation_category and before _csfg_get_teamid."
+    },
+    {
+      "original": "0xfffffe000b0bc800",
+      "original_size": 68,
+      "original_sha256": "a3da2d5d99d9ad804d9107ad5eea2fa5d3afdfd258b0eb48f526e792b9344122",
+      "native_symbol": "_fg_get_vnode",
+      "evidence": "Body: 16 of 16 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x853c, 0x11b5. Place: between _dupfdopen and _fp_get_pipe_id. Imports, sorted by name: in 2 of 2 components after _extended_research_mode_state and before _file_drop."
+    },
+    {
+      "original": "0xfffffe000b0f4bf4",
+      "original_size": 56,
+      "original_sha256": "0aa34d29dcc3fee7d8fb709b5112bb6d9d935ce33b53189c01e052babda90524",
+      "native_symbol": "_proc_isinitproc",
+      "evidence": "Read: compares the process with initproc and, without one, its pid with 1. Body: 13 of 13 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x706f. Place: between _proc_is64bit_data and _proc_setpidversion. Imports, sorted by name: in 3 of 3 components after _proc_is_translated and before _proc_issetugid."
+    },
+    {
+      "original": "0xfffffe000b1591ec",
+      "original_size": 24,
+      "original_sha256": "d494aa8df1ab4f4539e349c1ceac4cb27af68fada457840c8684505ebcf982e1",
+      "native_symbol": "_cs_blob_reset_cache",
+      "evidence": "Read: adds 2 to cs_blob_generation_count in one atomic step, which is the whole body of cs_blob_reset_cache. Body: 5 of 5 instructions are those of the reference build of the same source. Place: between _ubc_cs_blob_revalidate and _cs_validate_range. Imports, sorted by name: in 1 of 1 components after _copyoutstr and before _cs_entitlement_flags."
+    },
+    {
+      "original": "0xfffffe000b26529c",
+      "original_size": 536,
+      "original_sha256": "29c26bfa97c8ca91173fed1ffe228315e1fa7f383d177533fe5f95afb3af21b0",
+      "native_symbol": "__ZN11OSMetaClassD2Ev",
+      "copy_of": "0xfffffe000b2660a0",
+      "evidence": "Body: all 134 instructions, references and calls are those of the destructor at b2660a0. Only the function before it calls this copy. The native kernel has one."
+    },
+    {
+      "original": "0xfffffe000b265694",
+      "original_size": 44,
+      "original_sha256": "3971e56900712fa76cce868f1185032e7962503cdd820fbef04fb9e07fec3312",
+      "native_symbol": "__ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvE",
+      "evidence": "Body: 10 of 10 instructions are those of the reference build of the same source. Place: between __ZN11OSMetaClassC2EPKcPKS_j and __ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass. Imports, sorted by name: in 115 of 115 components after __ZN15OSMetaClassBase6InvokeE5IORPC and before __ZN16IORangeAllocator9withRangeEyyjj."
+    },
+    {
+      "original": "0xfffffe000b2656c0",
+      "original_size": 100,
+      "original_sha256": "4e6d735e5f2c18daff61dfa0264a8f9df1286f675800b9ecb4be9c13b2a2e8f4",
+      "native_symbol": "__ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass",
+      "evidence": "Body: 24 of 24 instructions are those of the reference build of the same source. Place: between __ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvE and __ZNK15OSMetaClassBase8metaCastEPK11OSMetaClass. Imports, sorted by name: in 279 of 279 components after __ZN15IOStateReporterD2Ev and before __ZN15OSMetaClassBase13checkTypeInstEPKS_S1_."
+    },
+    {
+      "original": "0xfffffe000b2660a0",
+      "original_size": 536,
+      "original_sha256": "a62234e5e08a8d9fc0f5d2145f695e658523f5e86c4a44088c70f1bfadbb54df",
+      "native_symbol": "__ZN11OSMetaClassD2Ev",
+      "evidence": "Read: destructor of OSMetaClass: takes the class out of the list of its superclass and out of sAllClassesDict under its lock. Body: 120 of 134 instructions are those of the reference build of the same source, as are those of __ZN9OSBoolean9MetaClassD1Ev. Calls: _kfree_type_impl, _lck_mtx_lock_contended, _lck_mtx_unlock_contended, _memcpy. Signatures: the same discriminators in its calls, 0x9a44, 0x68d2, 0xe68c. Place: between __ZN11OSMetaClassC2EPKcPKS_jPP4zoneS1_19zone_create_flags_t and __ZNK11OSMetaClass12getClassNameEv. Imports, sorted by name: in 285 of 285 components after __ZN11OSMetaClassC2EPKcPKS_jPP4zoneS1_19zone_create_flags_t and before __ZN11OSSerialize10setIndexedEb."
+    },
+    {
+      "original": "0xfffffe000b268ad0",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN8OSObjectD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from OSObject. Place: between __ZN8OSObject9MetaClassC1Ev and __ZN8OSObjectdlEPvm. Imports, sorted by name: in 106 of 106 components after __ZN8OSObject9_DispatchEPS_5IORPC and before __ZN8OSObjectdlEPvm."
+    },
+    {
+      "original": "0xfffffe000b268cdc",
+      "original_size": 44,
+      "original_sha256": "9681083bfe2a1db74993136f6b1c08fab20ce5ace2f85edbe61e05defcec2d28",
+      "native_symbol": "__ZN8OSObjectC2EPK11OSMetaClass",
+      "evidence": "Read: sets the vtable of OSObject and a retain count of 1, as all four constructors of the class do; the component calls it with a metaclass in x1. Body: 9 of 10 instructions are those of the reference build of the same source, as are those of __ZN8OSObjectC2Ev. Place: between _OSObject_typed_operator_delete and __ZNK7OSArray20getNextIndexOfObjectEPK15OSMetaClassBasej. Imports, sorted by name: in 106 of 106 components after __ZN8OSObject9_DispatchEPS_5IORPC and before __ZN8OSObjectdlEPvm."
+    },
+    {
+      "original": "0xfffffe000b26ac2c",
+      "original_size": 180,
+      "original_sha256": "1cad0a898dc3fb300c05fb3811cacdb81f41124249418da15ad2192360e2322f",
+      "native_symbol": "__ZN7OSArray11withObjectsEPPK8OSObjectjj",
+      "evidence": "Body: 45 of 45 instructions are those of the reference build of the same source. Data: __ZN7OSArray10gMetaClassE. Signatures: the same discriminators in its calls, 0x4ec. Place: between __ZN7OSArray12withCapacityEj and __ZN7OSArray9withArrayEPKS_j. Imports, sorted by name: in 21 of 21 components after __ZN6OSData9withBytesEPKvj and before __ZN7OSArray12withCapacityEj."
+    },
+    {
+      "original": "0xfffffe000b26ace0",
+      "original_size": 172,
+      "original_sha256": "137a1388a78dd81ee0ceac2af74bfe37b521e81b97d1024dfdd5c3b3bbb47fd6",
+      "native_symbol": "__ZN7OSArray9withArrayEPKS_j",
+      "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Data: __ZN7OSArray10gMetaClassE. Signatures: the same discriminators in its calls, 0x8442. Place: between __ZN7OSArray11withObjectsEPPK8OSObjectjj and __ZN7OSArray9setObjectERK11OSSharedPtrIK15OSMetaClassBaseE. Imports, sorted by name: in 17 of 17 components after __ZN7OSArray12withCapacityEj and before __ZN8IOMapper19copyMapperForDeviceEP9IOService."
+    },
+    {
+      "original": "0xfffffe000b26ad8c",
+      "original_size": 56,
+      "original_sha256": "4ecc4331bb043940e04edcb1de18d9062c596ed90cee4b1aa609a91a63d06848",
+      "native_symbol": "__ZN7OSArray9setObjectERK11OSSharedPtrIK15OSMetaClassBaseE",
+      "evidence": "Read: appends at index count, and the value comes from the OSSharedPtr at x1. Body: 10 of 13 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x354b. Place: between __ZN7OSArray9withArrayEPKS_j and __ZNK9OSBoolean9isEqualToEPKS_. Imports, sorted by name: in 24 of 24 components after __ZN7OSArray12withCapacityEj and before __ZN8IOMapper19copyMapperForDeviceEP9IOService."
+    },
+    {
+      "original": "0xfffffe000b26ba84",
+      "original_size": 132,
+      "original_sha256": "37320ae998d9d2c340122f9ae97c18cf8d852018505f046844d0812eb43a5de7",
+      "native_symbol": "__ZN12OSCollection14copyCollectionEP12OSDictionary",
+      "evidence": "Body: 28 of 33 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x5837, 0x2e4a. Vtable: 1 of 1 component classes have it in slot 25, discriminator 0x1e, like __ZTV12OSCollection. Place: between __ZN9OSBoolean11withBooleanEb and __ZN12OSCollection10setOptionsEjjPv. Imports, sorted by name: in 1 of 1 components after __ZN12IOUserClient23releaseNotificationPortEP8ipc_port and before __ZN12OSCollection4initEv."
+    },
+    {
+      "original": "0xfffffe000b26bb08",
+      "original_size": 36,
+      "original_sha256": "dd5f7600ddf82ea0cdb68653dcc3bf49cac543b953e7d15ef9bf40de44f51236",
+      "native_symbol": "__ZN12OSCollection10setOptionsEjjPv",
+      "evidence": "Body: 8 of 8 instructions are those of the reference build of the same source. Vtable: 1 of 1 component classes have it in slot 24, discriminator 0xb410, like __ZTV12OSCollection. Place: between __ZN12OSCollection14copyCollectionEP12OSDictionary and __ZN12OSCollection4initEv. Imports, sorted by name: in 1 of 1 components after __ZN12IOUserClient23releaseNotificationPortEP8ipc_port and before __ZN12OSCollection4initEv."
+    },
+    {
+      "original": "0xfffffe000b26c048",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN12OSCollectionD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from OSCollection. Place: between __ZN12OSCollectionC2EPK11OSMetaClass and __ZN12OSCollection9MetaClassC2Ev. Imports, sorted by name: in 2 of 2 components after __ZN12OSCollectionC2EPK11OSMetaClass and before __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE."
+    },
+    {
+      "original": "0xfffffe000b26c2e8",
+      "original_size": 244,
+      "original_sha256": "9b002eee599f2f848f686885805744719e3e296212fbabc1b60baf6d326bd1e4",
+      "native_symbol": "__ZN12OSCollection14iterateObjectsEU13block_pointerFbP8OSObjectE",
+      "evidence": "Read: calls the function at offset 16 of x1, so the callback is a block and not a function with a context. Body: 59 of 61 instructions are those of the reference build of the same source. Calls: ___stack_chk_fail. Signatures: the same discriminators in its calls, 0x4923, 0xf28f. Place: between __ZN12OSCollection11haveUpdatedEv and __ZN20OSCollectionIterator18initWithCollectionEPK12OSCollection. Imports, sorted by name: in 23 of 23 components after __ZN12IOUserClientC2EPK11OSMetaClass and before __ZN12OSCollection4initEv."
+    },
+    {
+      "original": "0xfffffe000b26eb64",
+      "original_size": 156,
+      "original_sha256": "d2578341ce936a939d6036e4f96b4717b7edf0ad345cd380f79eba3d58113be0",
+      "native_symbol": "__ZN6OSData12withCapacityEj",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN6OSData10gMetaClassE. Signatures: the same discriminators in its calls, 0xd405. Place: between __ZN6OSDataC2Ev and __ZN6OSData9withBytesEPKvj. Imports, sorted by name: in 37 of 37 components after __ZN5OSSetD2Ev and before __ZN6OSData15withBytesNoCopyEPvj."
+    },
+    {
+      "original": "0xfffffe000b271c64",
+      "original_size": 156,
+      "original_sha256": "fbeae5144fc4dfd3c59c3bc1589843ebf5c8273d962d9a393ec050f4860ed478",
+      "native_symbol": "__ZN12OSDictionary12withCapacityEj",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE. Signatures: the same discriminators in its calls, 0x9c02. Place: between __ZN12OSDictionarynwEm and __ZN12OSDictionary11withObjectsEPPK8OSObjectPPK8OSSymboljj. Imports, sorted by name: in 138 of 138 components after __ZN12OSCollectionC2EPK11OSMetaClass and before __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE."
+    },
+    {
+      "original": "0xfffffe000b271d00",
+      "original_size": 196,
+      "original_sha256": "2907b43e234e577971d73c731a6652a5f665fcac4a927c3b09f38f418005a0a7",
+      "native_symbol": "__ZN12OSDictionary11withObjectsEPPK8OSObjectPPK8OSSymboljj",
+      "evidence": "Body: 49 of 49 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE. Signatures: the same discriminators in its calls, 0x161b. Place: between __ZN12OSDictionary12withCapacityEj and __ZN12OSDictionary11withObjectsEPPK8OSObjectPPK8OSStringjj. Imports, sorted by name: in 9 of 9 components after __ZN12OSCollectionC2EPK11OSMetaClass and before __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE."
+    },
+    {
+      "original": "0xfffffe000b271dc4",
+      "original_size": 196,
+      "original_sha256": "ac6cf964b3a5e1e6e82306473236d90fd88098d80aa0d52aa21c755092888cdc",
+      "native_symbol": "__ZN12OSDictionary11withObjectsEPPK8OSObjectPPK8OSStringjj",
+      "evidence": "Body: 49 of 49 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE. Signatures: the same discriminators in its calls, 0x1f1. Place: between __ZN12OSDictionary11withObjectsEPPK8OSObjectPPK8OSSymboljj and __ZN12OSDictionary14withDictionaryEPKS_j. Imports, sorted by name: in 15 of 15 components after __ZN12IOUserClientC2EPK11OSMetaClass and before __ZN12OSDictionarynwEm."
+    },
+    {
+      "original": "0xfffffe000b271e88",
+      "original_size": 172,
+      "original_sha256": "7bf19c6ccb84f948271aa3a9d76a45b92046261634bbb3da8816df373bc0e97c",
+      "native_symbol": "__ZN12OSDictionary14withDictionaryEPKS_j",
+      "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE. Signatures: the same discriminators in its calls, 0xf45c. Place: between __ZN12OSDictionary11withObjectsEPPK8OSObjectPPK8OSStringjj and __ZN12OSDictionary9setObjectEPKcRK11OSSharedPtrIK15OSMetaClassBaseE. Imports, sorted by name: in 35 of 35 components after __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE and before __ZN12OSDictionarynwEm."
+    },
+    {
+      "original": "0xfffffe000b271f98",
+      "original_size": 56,
+      "original_sha256": "852b4cd7a1780f34944b80ee731a7bfde49c036075f0087303857b9fe98c4677",
+      "native_symbol": "__ZN12OSDictionary9setObjectEPKcRK11OSSharedPtrIK15OSMetaClassBaseE",
+      "evidence": "Read: loads the value from the OSSharedPtr at x2 and continues in setObject(const char *, const OSMetaClassBase *). Signatures: the same discriminators in its calls, 0xc323. Place: between __ZN12OSDictionary14withDictionaryEPKS_j and __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE. Imports, sorted by name: in 24 of 24 components after __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE and before __ZN13IOCommandGateC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b29bf38",
+      "original_size": 40,
+      "original_sha256": "f72d28a1f5e0dafaab8c9712baf3d4a69864038701d89774d22dce5403c60903",
+      "native_symbol": "__ZNK8OSNumber11doubleValueEv",
+      "evidence": "Body: 9 of 9 instructions are those of the reference build of the same source. Place: between __ZN8OSNumber9withFloatEf and __ZNK12OSOrderedSet9isEqualToEPKS_. Imports, sorted by name: in 4 of 4 components after __ZNK15OSMetaClassBase8metaCastEPKc and before ___stack_chk_fail."
+    },
+    {
+      "original": "0xfffffe000b29fe64",
+      "original_size": 156,
+      "original_sha256": "944c1ff15cbd89631c504cbdb6d0f86a09f86fb0a44616bf6c946941c4cf0905",
+      "native_symbol": "__ZN11OSSerialize12withCapacityEj",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN11OSSerialize10gMetaClassE. Signatures: the same discriminators in its calls, 0x8653. Place: between __ZN11OSSerializeC2Ev and __ZN12OSSerializer9MetaClassC1Ev. Imports, sorted by name: in 16 of 16 components after __ZN11OSSerialize10setIndexedEb and before __ZN12IODMACommand9readBytesEyPvy."
+    },
+    {
+      "original": "0xfffffe000b2a016c",
+      "original_size": 176,
+      "original_sha256": "e9db201fb58d92f128e4dc9995f5e835b906a314d51bf176f93c6c8a98ca748c",
+      "native_symbol": "__ZN12OSSerializer9forTargetEPvPFbS0_S0_P11OSSerializeES0_",
+      "evidence": "Body: 44 of 44 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x4a6a. Place: between __ZN12OSSerializernwEm and __ZNK5OSSet9isEqualToEPKS_. Imports, sorted by name: in 24 of 24 components after __ZN12OSOrderedSetC2EPK11OSMetaClass and before __ZN13IOCommandPoolC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b2a1bf0",
+      "original_size": 156,
+      "original_sha256": "1233600349aae03f2cbb59e914148ce96f9e6e99b3a9d935d88f43c051820a0b",
+      "native_symbol": "__ZN5OSSet12withCapacityEj",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN5OSSet10gMetaClassE. Signatures: the same discriminators in its calls, 0x1ded. Place: between __ZN5OSSetnwEm and __ZN5OSSet7withSetEPKS_j. Imports, sorted by name: in 73 of 73 components after __ZN5IOCPUD2Ev and before __ZN5OSSetC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b2a1dec",
+      "original_size": 172,
+      "original_sha256": "85cf952373129bb074422f5bbe619e5e0316ea7821a22cc006366f000914b0a8",
+      "native_symbol": "__ZN5OSSet7withSetEPKS_j",
+      "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Data: __ZN5OSSet10gMetaClassE. Signatures: the same discriminators in its calls, 0xb327. Place: between __ZN5OSSet12withCapacityEj and __ZNK8OSString9isEqualToEPK6OSData. Imports, sorted by name: in 9 of 9 components after __ZN25IOGeneralMemoryDescriptor12setOwnershipEP4taskij and before __ZN5OSSetC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b2a311c",
+      "original_size": 156,
+      "original_sha256": "1308bba65ef31ff934440567b3106d14aa7a563bd14364f6ba1988207d0d00ac",
+      "native_symbol": "__ZN8OSString10withStringEPKS_",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN8OSString10gMetaClassE. Signatures: the same discriminators in its calls, 0x8a2f. Place: between __ZN8OSString22initWithStringOfLengthEPKcm and __ZN8OSString11withCStringEPKc. Imports, sorted by name: in 18 of 18 components after __ZN8OSObject9_DispatchEPS_5IORPC and before __ZN8OSString11withCStringEPKc."
+    },
+    {
+      "original": "0xfffffe000b2a3254",
+      "original_size": 156,
+      "original_sha256": "8dc558b99670e414070803d8fa345185fc09bd81ed2af2c99b05d7899b9f2a6a",
+      "native_symbol": "__ZN8OSString17withCStringNoCopyEPKc",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN8OSString10gMetaClassE. Signatures: the same discriminators in its calls, 0xa6ed. Place: between __ZN8OSString11withCStringEPKc and __ZN8OSString11withCStringEPKcm. Imports, sorted by name: in 34 of 34 components after __ZN8OSString11withCStringEPKcm and before __ZN8OSSymbol10withStringEPK8OSString."
+    },
+    {
+      "original": "0xfffffe000b2a9ab8",
+      "original_size": 360,
+      "original_sha256": "0306eb498001d4c20f643c6426068e1e173ce20cae3f50bcdadd91f2b1db795b",
+      "native_symbol": "__ZN11OSSerialize18binaryWithCapacityEjPFPK15OSMetaClassBasePvPS_P12OSCollectionPK8OSSymbolS2_ES3_",
+      "evidence": "Read: refuses a capacity below 4, sets up an OSSerialize with the editor and its reference, marks it as binary and writes the signature 0xd3; Darwin 27 has an array of 16 more. Data: __ZN11OSSerialize10gMetaClassE. Place: between __Z16OSUnserializeXMLPKcmPP8OSString and __ZN11OSSerialize10setIndexedEb. Imports, sorted by name: in 10 of 10 components after __ZN11OSSerialize10setIndexedEb and before __ZN12IODMACommandC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b2bdf60",
+      "original_size": 328,
+      "original_sha256": "9b4a6238cd13dbcba68fd8c765b5e287b1c2639322be260dbdb84625ce09a87b",
+      "native_symbol": "_SHA1Init",
+      "evidence": "Body: 60 of 82 instructions are those of the reference build of the same source. Calls: ___bzero, ___stack_chk_fail, _memcpy. Data: _g_crypto_funcs. Place: between _SHA512_Final and _SHA1Update. Imports, sorted by name: in 7 of 7 components after _SHA1Final and before _SHA384_Final."
+    },
+    {
+      "original": "0xfffffe000b2be0a8",
+      "original_size": 512,
+      "original_sha256": "8b51607e2619b915f124e534c002cd161f2c6d4b3b03d8d1d277d878ee2b9d2c",
+      "native_symbol": "_SHA1Update",
+      "evidence": "Body: 91 of 128 instructions are those of the reference build of the same source. Calls: ___bzero, ___stack_chk_fail, _memcpy. Data: _g_crypto_funcs. Place: between _SHA1Init and _SHA1Final. Imports, sorted by name: in 7 of 7 components after _SHA1Final and before _SHA384_Final."
+    },
+    {
+      "original": "0xfffffe000b2bf704",
+      "original_size": 68,
+      "original_sha256": "23f7242e4a1f32ce709f81aefd4206a62a13b196411146b52f41690414149126",
+      "native_symbol": "_image4_v2_interface_register",
+      "evidence": "Read: panics with \"libImage4_V2 interface already set\" (image4_v2.c) if it ran before, else keeps the interface; native body in darwin26-kpi.patch. Place: between _image4_dlxk_link and _amfi_interface_register. Imports, sorted by name: in 1 of 1 components after _copyout and before _lck_grp_alloc_init."
+    },
+    {
+      "original": "0xfffffe000b2c0ed0",
+      "original_size": 44,
+      "original_sha256": "57b34000fcaa338833f404b732edf52bcc8ba360bb0c8d0c40ff5bb727a3d98a",
+      "native_symbol": "__ZN8OSActionC2EPK11OSMetaClass",
+      "evidence": "Read: sets the vtable of OSAction and a retain count of 1; the component calls it with a metaclass in x1. Body: 9 of 10 instructions are those of the reference build of the same source, as are those of __ZN9OSBooleanC2EPK11OSMetaClass. Place: between __GLOBAL__sub_I_OSAction.iig.cpp and __ZN8OSActionD2Ev. Imports, sorted by name: in 3 of 3 components after __ZN8OSAction9_DispatchEPS_5IORPC and before __ZN8OSNumber10withNumberEyj."
+    },
+    {
+      "original": "0xfffffe000b2c0efc",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN8OSActionD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from OSAction. Place: between __ZN8OSActionC2EPK11OSMetaClass and __ZN8OSAction9_DispatchEPS_5IORPC. Imports, sorted by name: in 3 of 3 components after __ZN8OSAction9_DispatchEPS_5IORPC and before __ZN8OSNumber10withNumberEyj."
+    },
+    {
+      "original": "0xfffffe000b2c3a64",
+      "original_size": 272,
+      "original_sha256": "921312e4d3fe6b15cb168df51e5bb83afab5b673b46f8a148981e9342aadef6a",
+      "native_symbol": "__ZN9IOService20SetProperties_InvokeE5IORPCP15OSMetaClassBasePFiS2_P12OSDictionaryE",
+      "evidence": "Body: 59 of 68 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE. Place: between __ZN9IOService21SearchProperty_InvokeE5IORPCP15OSMetaClassBasePFiS2_PKcS4_yPP8OSObjectE and __ZN9IOService20SetPowerState_InvokeE5IORPCP15OSMetaClassBasePFiS2_jE. Imports, sorted by name: in 2 of 2 components after __ZN9IOService19powerOverrideOnPrivEv and before __ZN9IOService20powerOverrideOffPrivEv."
+    },
+    {
+      "original": "0xfffffe000b2e03a8",
+      "original_size": 296,
+      "original_sha256": "2613ade45158536b0b3c0414ae917cf2f8e900b07fb163d6d9ce0031c88ad5e9",
+      "native_symbol": "__ZNK15IORegistryEntry12copyPropertyEPKc",
+      "automatic": "__ZNK12IORootParent12copyPropertyEPKc",
+      "evidence": "Read: takes the lock of the registry entry, calls getProperty(const char *) and retains the result; that of IORootParent, b3cf5d0, is one jump to this one. Body: 69 of 74 instructions are those of the reference build of the same source. Calls: _lck_mtx_lock_contended, _lck_mtx_unlock_contended. Signatures: the same discriminators in its calls, 0x37a5, 0x2e4a. Vtable: 110 of 110 component classes have it in slot 41, discriminator 0x5a20, like __ZTV13IOUserService. Place: between __ZNK15IORegistryEntry24dictionaryWithPropertiesEv and __ZNK15IORegistryEntry12copyPropertyEPK8OSString."
+    },
+    {
+      "original": "0xfffffe000b2f08f8",
+      "original_size": 212,
+      "original_sha256": "a73f298376342caedeef7f6ea2ddc920bd12ea2f39fabaa2f2b7a3f69ddec43a",
+      "native_symbol": "__ZN9IOService5startEPS_",
+      "automatic": "__ZN12IORootParent5startEP9IOService",
+      "evidence": "Read: asks the MAC policy, logs \"%s (%s): FAILED MAC check in ::start()\" and returns whether it may start; that of IORootParent, b3cf508, calls it and then joins the power plane. Vtable: 28 of 28 component classes have it in slot 86, discriminator 0x3c68, like __ZTV17IOPowerConnection. Place: between __ZN9IOService4stopEPS_ and __ZN9IOService5probeEPS_Pi. Imports, sorted by name: in 2 of 2 components after __ZN9IOService5StartEPS_PFiP15OSMetaClassBase5IORPCE and before __ZN9IOService9_DispatchEPS_5IORPC."
+    },
+    {
+      "original": "0xfffffe000b2feb28",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN9IOServiceD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOService. Place: between __ZN9IOServiceC1EPK11OSMetaClass and __ZN9IOServicedlEPvm. Imports, sorted by name: in 179 of 179 components after __ZN9IOServiceC2EPK11OSMetaClass and before __ZN9OSBoolean11withBooleanEb."
+    },
+    {
+      "original": "0xfffffe000b2ffac0",
+      "original_size": 60,
+      "original_sha256": "d2926f85cc1c50dfcee64f6835c60e37a868a779bcd4d0d1f533246909159d01",
+      "native_symbol": "__ZNK9IOService10isInactiveEv",
+      "evidence": "Body: 12 of 15 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xc90d. Place: between __ZN10IONotifierdlEPvm and _IOSetCoreAnalyticsSendEventProc. Imports, sorted by name: in 97 of 97 components after __ZNK15OSMetaClassBase8metaCastEPKc and before __ZNK9IOService19serializePropertiesEP11OSSerialize."
+    },
+    {
+      "original": "0xfffffe000b2ffafc",
+      "original_size": 44,
+      "original_sha256": "73d3eb741e44c50a85115f120e7eb1f457da06a6b9f509ef09cd2a2f2e02fbc6",
+      "native_symbol": "_IOSetCoreAnalyticsSendEventProc",
+      "evidence": "Body: 9 of 10 instructions are those of the reference build of the same source. Place: between __ZNK9IOService10isInactiveEv and __ZN9IOService10initializeEv. Imports, sorted by name: in 1 of 1 components after _IOMallocTypeImpl and before _OSObject_typed_operator_delete."
+    },
+    {
+      "original": "0xfffffe000b30181c",
+      "original_size": 16,
+      "original_sha256": "c057c9856358a9c12385c922742da5e07bdbf4310609a3a805a93beeba63ef8b",
+      "native_symbol": "__ZN9IOService11getPlatformEv",
+      "evidence": "Read: returns one variable, and that variable is the one which IOService::setPlatform writes. Imports, sorted by name: in 21 of 21 components after __ZN9IOService11Stop_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E and before __ZN9IOService12Start_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E."
+    },
+    {
+      "original": "0xfffffe000b303778",
+      "original_size": 240,
+      "original_sha256": "dc5748066b1a0606d53f2d77fcb4936c295f38dff2ab9c561033799f7439ce5d",
+      "native_symbol": "__ZN9IOService15publishResourceEPKcP8OSObject",
+      "evidence": "Body: 52 of 60 instructions are those of the reference build of the same source. Calls: __ZN8OSSymbol11withCStringEPKc. Data: _gIOServiceKey. Signatures: the same discriminators in its calls, 0x4578, 0x7d59. Place: between ____ZN11IOServicePH12checkPMReadyEv_block_invoke and __ZN9IOService16resourceMatchingEPK8OSStringP12OSDictionary. Imports, sorted by name: in 14 of 14 components after __ZN9IOService15publishResourceEPK8OSSymbolP8OSObject and before __ZN9IOService15serviceMatchingEPKcP12OSDictionary."
+    },
+    {
+      "original": "0xfffffe000b304ef8",
+      "original_size": 40,
+      "original_sha256": "423f8b8112d37ab13d92f1193cb4c8c7ebdb0adc9fc26f12fcef26fed5c65077",
+      "native_symbol": "__ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryiU13block_pointerFbPS_P10IONotifierE",
+      "evidence": "Body: 9 of 9 instructions are those of the reference build of the same source. Calls: __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryPFbPvS5_PS_P10IONotifierES5_S5_i. Place: between __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryPFbPvS5_PS_P10IONotifierES5_S5_i and __ZN9IOService22waitForMatchingServiceEP12OSDictionaryy. Imports, sorted by name: in 16 of 16 components after __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryPFbPvS5_PS_P10IONotifierES5_S5_i and before __ZN9IOService24acknowledgeSetPowerStateEv."
+    },
+    {
+      "original": "0xfffffe000b304f20",
+      "original_size": 12,
+      "original_sha256": "949d1dd9429b71577e53a562743d4056d773829df129836cd625fa757b1df485",
+      "native_symbol": "__ZN9IOService22waitForMatchingServiceEP12OSDictionaryy",
+      "evidence": "Read: sets the token to 0 and continues in waitForMatchingServiceWithToken, which is the whole body. Calls: __ZN9IOService31waitForMatchingServiceWithTokenEP12OSDictionaryyP24IOUserServerCheckInToken. Place: between __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryiU13block_pointerFbPS_P10IONotifierE and __ZN9IOService15serviceMatchingEPK8OSStringP12OSDictionary. Imports, sorted by name: in 90 of 90 components after __ZN9IOService22acknowledgePowerChangeEPS_ and before __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryPFbPvS5_PS_P10IONotifierES5_S5_i."
+    },
+    {
+      "original": "0xfffffe000b305530",
+      "original_size": 260,
+      "original_sha256": "f62dd7d3ca60657a06f720317755c8f73c9704510792ce6de9b32fa4ba63434d",
+      "native_symbol": "__ZN9IOService12nameMatchingEPKcP12OSDictionary",
+      "evidence": "Read: makes an OSSymbol of the C string in x0 and stores it for gIONameMatchKey in the dictionary in x1 or in a new one. Body: 65 of 65 instructions are those of the reference build of the same source. Calls: __ZN8OSSymbol11withCStringEPKc. Data: __ZN12OSDictionary10gMetaClassE. Signatures: the same discriminators in its calls, 0x8d9e, 0x9c02. Imports, sorted by name: in 46 of 46 components after __ZN9IOService12Start_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E and before __ZN9IOService12requestProbeEj."
+    },
+    {
+      "original": "0xfffffe000b305e90",
+      "original_size": 344,
+      "original_sha256": "a63535223f786d50fe510d74681d8fac21c6387b6c0515889c4fadc95f8a5d4b",
+      "native_symbol": "__ZN9IOService23registryEntryIDMatchingEyP12OSDictionary",
+      "evidence": "Body: 86 of 86 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE, __ZN8OSNumber10gMetaClassE. Signatures: the same discriminators in its calls, 0xe9cb, 0x8d9e, 0x9c02. Place: between __ZN9IOService16propertyMatchingEPK8OSSymbolPK8OSObjectP12OSDictionary and __ZN9IOService12passiveMatchEP12OSDictionaryb. Imports, sorted by name: in 18 of 18 components after __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryPFbPvS5_PS_P10IONotifierES5_S5_i and before __ZN9IOService24acknowledgeSetPowerStateEv."
+    },
+    {
+      "original": "0xfffffe000b32f230",
+      "original_size": 304,
+      "original_sha256": "bb62e0429583663c2ed801c50db9d931540a36dcbef4c9023dedfca68867380d",
+      "native_symbol": "__ZN10IOWorkLoop19workLoopWithOptionsEj",
+      "evidence": "Body: 75 of 76 instructions are those of the reference build of the same source. Calls: _kalloc_ext, _kalloc_type_impl. Data: _KHEAP_DEFAULT, __ZN10IOWorkLoop10gMetaClassE, _debug_ivars_size. Signatures: the same discriminators in its calls, 0x4a6a. Place: between __ZN10IOWorkLoop8workLoopEv and __ZN10IOWorkLoop14runActionBlockEU13block_pointerFivE. Imports, sorted by name: in 2 of 2 components after _SHA1Final and before __ZN11OSMetaClassC2EPKcPKS_j."
+    },
+    {
+      "original": "0xfffffe000b32fd2c",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN13IOEventSourceD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOEventSource. Place: between __ZN13IOEventSourceC1EPK11OSMetaClass and __ZN13IOEventSourcedlEPvm. Imports, sorted by name: in 30 of 30 components after __ZN13IOEventSourceC2EPK11OSMetaClass and before __ZN14IODeviceMemory9withRangeEyy."
+    },
+    {
+      "original": "0xfffffe000b32fe68",
+      "original_size": 48,
+      "original_sha256": "f5fbbbcb875bdd46fb9bcf6055594f5a78cd110c15926b1e22905a7567aafd96",
+      "native_symbol": "__ZN13IOEventSource19signalWorkAvailableEv",
+      "evidence": "Body: 8 of 11 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xedeb. Place: between __ZN13IOEventSourcenwEm and __ZN13IOEventSource8openGateEv. Imports, sorted by name: in 29 of 29 components after __ZN13IOCommandPoolD2Ev and before __ZN13IOEventSourceC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b32fe98",
+      "original_size": 48,
+      "original_sha256": "b6c15e222ca5e80e69c7d768df2d4d1dbaedce98c0dcd2dc5c07a9f3dfa7ec1d",
+      "native_symbol": "__ZN13IOEventSource8openGateEv",
+      "evidence": "Body: 8 of 11 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1ba6. Place: between __ZN13IOEventSource19signalWorkAvailableEv and __ZN13IOEventSource9closeGateEv. Imports, sorted by name: in 23 of 23 components after __ZN13IOCommandPoolD2Ev and before __ZN13IOEventSourceC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b32fec8",
+      "original_size": 48,
+      "original_sha256": "a7042fe5b7282abf79f42e87c3d3288de9a06d9a40fb9210f46115b2c0a069d3",
+      "native_symbol": "__ZN13IOEventSource9closeGateEv",
+      "evidence": "Body: 8 of 11 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x3946. Imports, sorted by name: in 23 of 23 components after __ZN13IOCommandPoolD2Ev and before __ZN13IOEventSourceC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b33132c",
+      "original_size": 196,
+      "original_sha256": "7b460e692f69f964fab8d801822a773169ff3cfbbcaf51ed00da5ec3b965c50e",
+      "native_symbol": "__ZN22IOInterruptEventSource20interruptEventSourceEP8OSObjectPFvS1_PS_iEP9IOServicei",
+      "evidence": "Body: 49 of 49 instructions are those of the reference build of the same source. Data: __ZN22IOInterruptEventSource10gMetaClassE. Signatures: the same discriminators in its calls, 0x8e8e. Imports, sorted by name: in 65 of 65 components after __ZN21IOSubMemoryDescriptorD2Ev and before __ZN22IOInterruptEventSourceC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b3327dc",
+      "original_size": 172,
+      "original_sha256": "51ae2b055158372225cd1cbb9e115b16303726b7c56363fef21c6e84bcbf3063",
+      "native_symbol": "__ZN13IOCommandGate11commandGateEP8OSObjectPFiS1_PvS2_S2_S2_E",
+      "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Data: __ZN13IOCommandGate10gMetaClassE. Signatures: the same discriminators in its calls, 0x3d45. Place: between __ZN13IOCommandGatenwEm and __ZN13IOCommandGate14runActionBlockEU13block_pointerFivE. Imports, sorted by name: in 139 of 139 components after __ZN12OSOrderedSetC2EPK11OSMetaClass and before __ZN13IOCommandGateC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b332888",
+      "original_size": 80,
+      "original_sha256": "0d3be09ba4a73f14e479136ef48e1c62156352977f8dba445fdd4b8217170ab5",
+      "native_symbol": "__ZN13IOCommandGate14runActionBlockEU13block_pointerFivE",
+      "evidence": "Body: 17 of 19 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xf9ff. Place: between __ZN13IOCommandGate11commandGateEP8OSObjectPFiS1_PvS2_S2_S2_E and __ZN9IOCommand4initEv. Imports, sorted by name: in 57 of 57 components after __ZN12OSOrderedSetC2EPK11OSMetaClass and before __ZN13IOCommandGateC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b332f3c",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN9IOCommandD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOCommand. Place: between __ZN9IOCommandC1EPK11OSMetaClass and __ZN9IOCommanddlEPvm. Imports, sorted by name: in 20 of 20 components after __ZN9IOCommandC2EPK11OSMetaClass and before __ZN9IOService10Stop_asyncEPS_PFiP15OSMetaClassBase5IORPCE."
+    },
+    {
+      "original": "0xfffffe000b333f08",
+      "original_size": 156,
+      "original_sha256": "c707b635d0f664779ecce4c6d265262de6e0eaee4f04b9e97aec9b40a0e5e5fb",
+      "native_symbol": "__ZN13IOCommandPool12withWorkLoopEP10IOWorkLoop",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN13IOCommandPool10gMetaClassE. Signatures: the same discriminators in its calls, 0x93e9. Place: between __ZN13IOCommandPoolnwEm and __ZN16IODMAEventSource4initEP8OSObjectP9IOServicePFvS1_PS_P12IODMACommandiyyES8_j. Imports, sorted by name: in 24 of 24 components after __ZN13IOCommandGateC2EPK11OSMetaClass and before __ZN13IOCommandPoolC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b337780",
+      "original_size": 296,
+      "original_sha256": "2f170d8bdf65e4f0831822531d50a9199f27cab02a8c7e84ac0c05b6b1a04541",
+      "native_symbol": "__ZN18IOTimerEventSource16timerEventSourceEjP8OSObjectPFvS1_PS_E",
+      "evidence": "Body: 70 of 74 instructions are those of the reference build of the same source. Calls: _kalloc_ext, _kalloc_type_impl. Data: _KHEAP_DEFAULT, __ZN18IOTimerEventSource10gMetaClassE, _debug_ivars_size. Signatures: the same discriminators in its calls, 0x5f4. Place: between __ZN18IOTimerEventSourceC2Ev and __ZN18IOTimerEventSource16timerEventSourceEjP8OSObjectU13block_pointerFvPS_E. Imports, sorted by name: in 20 of 20 components after __ZN18IOMemoryDescriptorD2Ev and before __ZN18IOTimerEventSource16timerEventSourceEjP8OSObjectU13block_pointerFvPS_E."
+    },
+    {
+      "original": "0xfffffe000b337a00",
+      "original_size": 284,
+      "original_sha256": "b139339690381494574ac5ecd2c6627f835b00bbb8ab337936c83689348c7a75",
+      "native_symbol": "__ZN18IOTimerEventSource16timerEventSourceEP8OSObjectPFvS1_PS_E",
+      "evidence": "Body: 67 of 71 instructions are those of the reference build of the same source. Calls: _kalloc_ext, _kalloc_type_impl. Data: _KHEAP_DEFAULT, __ZN18IOTimerEventSource10gMetaClassE, _debug_ivars_size. Signatures: the same discriminators in its calls, 0x5f4. Place: between __ZN18IOTimerEventSource16timerEventSourceEjP8OSObjectU13block_pointerFvPS_E and __ZN24IOBufferMemoryDescriptor11appendBytesEPKvm. Imports, sorted by name: in 99 of 99 components after __ZN18IORegistryIterator11iterateOverEPK15IORegistryPlanej and before __ZN18IOTimerEventSource16timerEventSourceEjP8OSObjectU13block_pointerFvPS_E."
+    },
+    {
+      "original": "0xfffffe000b338d38",
+      "original_size": 180,
+      "original_sha256": "99a5eae0185c7aacaaf8acf19f7f8674340ab10751c62c9e880f758ffc253618",
+      "native_symbol": "__ZN24IOBufferMemoryDescriptorD2Ev",
+      "evidence": "Read: sets the vtable of IOGeneralMemoryDescriptor, releases _reserved->dp, sets that of IOMemoryDescriptor and releases its mapping, as the destructors of the superclasses of IOBufferMemoryDescriptor do. Body: 37 of 45 instructions are those of the reference build of the same source, as are those of __ZN27IOGuardPageMemoryDescriptorD2Ev. Place: between __ZN24IOBufferMemoryDescriptorC1EPK11OSMetaClass and __ZN24IOBufferMemoryDescriptordlEPvm. Imports, sorted by name: in 5 of 5 components after __ZN24IOBufferMemoryDescriptorC2EPK11OSMetaClass and before __ZN24IOProviderPropertyMergerC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b3393dc",
+      "original_size": 200,
+      "original_sha256": "794dcbb7b4879a6b860a6ed082ac6127967c381525a42a532642307faafacbf0",
+      "native_symbol": "__ZN24IOBufferMemoryDescriptor11withOptionsEjmm",
+      "evidence": "Body: 47 of 50 instructions are those of the reference build of the same source. Data: __ZN24IOBufferMemoryDescriptor10gMetaClassE, _kernel_task. Signatures: the same discriminators in its calls, 0x1c03. Imports, sorted by name: in 48 of 48 components after __ZN21IOSubMemoryDescriptor12withSubRangeEP18IOMemoryDescriptoryyj and before __ZN24IOBufferMemoryDescriptor9withBytesEPKvmjb."
+    },
+    {
+      "original": "0xfffffe000b3394a4",
+      "original_size": 212,
+      "original_sha256": "4bfbedbfb6f2beaef0f9cc401c238de41e9ea869c4f453649bbe429d8e9d8edc",
+      "native_symbol": "__ZN24IOBufferMemoryDescriptor12withCapacityEmjb",
+      "evidence": "Body: 48 of 53 instructions are those of the reference build of the same source. Data: __ZN24IOBufferMemoryDescriptor10gMetaClassE, _kernel_task. Signatures: the same discriminators in its calls, 0x1c03. Place: between __ZN24IOBufferMemoryDescriptor11withOptionsEjmm and __ZN24IOBufferMemoryDescriptor9withBytesEPKvmjb. Imports, sorted by name: in 53 of 53 components after __ZN21IOSubMemoryDescriptorD2Ev and before __ZN24IOBufferMemoryDescriptor9withBytesEPKvmjb."
+    },
+    {
+      "original": "0xfffffe000b34da3c",
+      "original_size": 208,
+      "original_sha256": "c162e1379cfe5ed01b7cb2f1edcc5afc0d3ac38e50ebbf2f8e667a6663431a07",
+      "native_symbol": "__ZN18IOMemoryDescriptor16withAddressRangeEyyjP4task",
+      "evidence": "Body: 52 of 52 instructions are those of the reference build of the same source. Data: __ZN25IOGeneralMemoryDescriptor10gMetaClassE. Signatures: the same discriminators in its calls, 0xfe46. Place: between __ZN18IOMemoryDescriptor11withAddressEPvyj and __ZN18IOMemoryDescriptor9withVNodeEP5vnodeyyj. Imports, sorted by name: in 38 of 38 components after __ZN18IOMemoryDescriptor15getDescriptorIDEv and before __ZN18IOMemoryDescriptor19createMappingInTaskEP4taskyjyy."
+    },
+    {
+      "original": "0xfffffe000b34f4c4",
+      "original_size": 56,
+      "original_sha256": "bcb800b9ff3b167d75cc60a9b98c1a3bca39595b83ea44dfea8af99374139e7b",
+      "native_symbol": "__ZN18IOMemoryDescriptor18getPhysicalAddressEv",
+      "evidence": "Body: 10 of 13 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x649a. Place: between __ZN18IOMemoryDescriptor10initializeEv and __ZN23IOMultiMemoryDescriptor5doMapEP7_vm_mapPyjyy. Imports, sorted by name: in 27 of 27 components after __ZN18IOMemoryDescriptor15getDescriptorIDEv and before __ZN18IOMemoryDescriptor19createMappingInTaskEP4taskyjyy."
+    },
+    {
+      "original": "0xfffffe000b374354",
+      "original_size": 84,
+      "original_sha256": "e7a0ebbc768f5f6683093e8d9df7d31de5337af643ae975cab61d654b353a88b",
+      "native_symbol": "__ZN12IOUserClient24getTargetAndTrapForIndexEPP9IOServicej",
+      "evidence": "Body: 18 of 21 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xea23. Vtable: 22 of 22 component classes have it in slot 185, discriminator 0x2bcb, like __ZTV12IOUserClient."
+    },
+    {
+      "original": "0xfffffe000b3743b4",
+      "original_size": 84,
+      "original_sha256": "a60033ab4c55199af20ddeccdb119c9681df46ed2ecf4b70021c5450f7b79432",
+      "native_symbol": "__ZN12IOUserClient31getAsyncTargetAndMethodForIndexEPP9IOServicej",
+      "evidence": "Body: 18 of 21 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xb50c. Vtable: 22 of 22 component classes have it in slot 183, discriminator 0xbc5e, like __ZTV12IOUserClient. Place: between __ZN12IOUserClient24getTargetAndTrapForIndexEPP9IOServicej and __ZN12IOUserClient26getTargetAndMethodForIndexEPP9IOServicej."
+    },
+    {
+      "original": "0xfffffe000b374408",
+      "original_size": 84,
+      "original_sha256": "e16932a4832fb0831041cdccb338aae21313fa6da11aa85f0c85bc66c5d4769d",
+      "native_symbol": "__ZN12IOUserClient26getTargetAndMethodForIndexEPP9IOServicej",
+      "evidence": "Read: calls getExternalMethodForIndex through its slot and stores the object of the method at x1; the function of RootDomainUserClient with the same body is in another vtable. Body: 18 of 21 instructions are those of the reference build of the same source, as are those of __ZN20RootDomainUserClient26getTargetAndMethodForIndexEPP9IOServicej. Signatures: the same discriminators in its calls, 0x3565. Vtable: 22 of 22 component classes have it in slot 182, discriminator 0xbdaa, like __ZTV12IOUserClient. Place: between __ZN12IOUserClient31getAsyncTargetAndMethodForIndexEPP9IOServicej and __ZN12IOUserClient20exportObjectToClientEP4taskP8OSObjectPS3_."
+    },
+    {
+      "original": "0xfffffe000b374524",
+      "original_size": 88,
+      "original_sha256": "b1c43321c37da309a7fd95520e0469fc3d1c36166af24189bccbc36ed92616e6",
+      "native_symbol": "__ZN12IOUserClient10clientDiedEv",
+      "evidence": "Body: 16 of 21 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x18b8. Vtable: 18 of 18 component classes have it in slot 173, discriminator 0xea14, like __ZTV12IOUserClient."
+    },
+    {
+      "original": "0xfffffe000b37458c",
+      "original_size": 284,
+      "original_sha256": "36ee951a9b9089ad005d04c61612666db08d1558da71057cedaa7a0c00f57d0d",
+      "native_symbol": "__ZN12IOUserClient12initWithTaskEP4taskPvj",
+      "evidence": "Read: init with a task: starts with IOService::init without properties and reserves the lock; only the slot tells it from the two init functions with the same body. Body: 67 of 71 instructions are those of the reference build of the same source, as are those of __ZN12IOUserClient4initEv. Calls: _IORWLockInlineInit, __ZN9IOService4initEP12OSDictionary, _kalloc_type_impl, _os_ref_panic_retain. Data: _IOLockGroup. Signatures: the same discriminators in its calls, 0xc6b2, 0x8a43. Vtable: 16 of 16 component classes have it in slot 171, discriminator 0x5cf5, like __ZTV12IOUserClient. Place: between __ZN12IOUserClient10clientDiedEv and __ZN12IOUserClient12initWithTaskEP4taskPvjP12OSDictionary."
+    },
+    {
+      "original": "0xfffffe000b3746a8",
+      "original_size": 128,
+      "original_sha256": "b5a60d0d1d5f68e570c787854ec3d3ac11130a567834711e0eebea7320eb5c02",
+      "native_symbol": "__ZN12IOUserClient12initWithTaskEP4taskPvjP12OSDictionary",
+      "evidence": "Body: 29 of 32 instructions are those of the reference build of the same source. Calls: __ZN9IOService4initEP12OSDictionary. Signatures: the same discriminators in its calls, 0x5cf5. Vtable: 8 of 8 component classes have it in slot 170, discriminator 0xbde5, like __ZTV16IOUserClient2022. Place: between __ZN12IOUserClient12initWithTaskEP4taskPvj and __ZN12IOUserClient24registerNotificationPortEP8ipc_portjy."
+    },
+    {
+      "original": "0xfffffe000b374728",
+      "original_size": 52,
+      "original_sha256": "fd10113c92737a49b5d27ffb47b84720ffea5d6a06582df71e905fc2f35adc61",
+      "native_symbol": "__ZN12IOUserClient24registerNotificationPortEP8ipc_portjy",
+      "evidence": "Read: calls the function of the same name with a 32-bit reference through its slot, discriminator 0xbcef. Signatures: the same discriminators in its calls, 0xbcef. Vtable: 20 of 20 component classes have it in slot 169, discriminator 0xa03f, like __ZTV12IOUserClient. Place: between __ZN12IOUserClient12initWithTaskEP4taskPvjP12OSDictionary and __ZN12IOUserClient14externalMethodEjP25IOExternalMethodArgumentsP24IOExternalMethodDispatchP8OSObjectPv."
+    },
+    {
+      "original": "0xfffffe000b376e34",
+      "original_size": 280,
+      "original_sha256": "b7091fd0321ea7f52d14b1236a122e4e72812b59c13ecbfcbcabe0e22a666c93",
+      "native_symbol": "__ZN12IOUserClient4initEP12OSDictionary",
+      "evidence": "Read: init with properties: starts with IOService::init with x1 and reserves the lock; only the slot tells it from the two init functions with the same body. Body: 66 of 70 instructions are those of the reference build of the same source, as are those of __ZN12IOUserClient4initEv. Calls: _IORWLockInlineInit, __ZN9IOService4initEP12OSDictionary, _kalloc_type_impl, _os_ref_panic_retain. Data: _IOLockGroup. Signatures: the same discriminators in its calls, 0xc6b2, 0x8a43. Vtable: 21 of 21 component classes have it in slot 21, discriminator 0x43aa, like __ZTV12IOUserClient. Place: between _shim_io_connect_method_structureI_structureO and __ZN12IOUserClient4freeEv."
+    },
+    {
+      "original": "0xfffffe000b376f4c",
+      "original_size": 228,
+      "original_sha256": "6088653e3245eedc4d7d94082148d2fc641ef3f0c318eeac8da661e4618573b8",
+      "native_symbol": "__ZN12IOUserClient4freeEv",
+      "evidence": "Body: 55 of 57 instructions are those of the reference build of the same source. Calls: __ZN9IOService4freeEv, _kfree_type_impl, _lck_mtx_destroy, _lck_rw_destroy. Data: _IOLockGroup. Vtable: 15 of 15 component classes have it in slot 14, discriminator 0xedc5, like __ZTV12IOUserClient. Place: between __ZN12IOUserClient4initEP12OSDictionary and __ZN12IOUserClient4initEv."
+    },
+    {
+      "original": "0xfffffe000b377030",
+      "original_size": 284,
+      "original_sha256": "26a0c2c5b145914f2fb6b6cfee2d7027ffd2c5ddce643071d8314ac2c33ee531",
+      "native_symbol": "__ZN12IOUserClient4initEv",
+      "evidence": "Read: init without properties: starts with IOService::init and reserves the lock; only the slot tells it from the two init functions with the same body. Body: 67 of 71 instructions are those of the reference build of the same source, as are those of __ZN12IOUserClient12initWithTaskEP4taskPvj. Calls: _IORWLockInlineInit, __ZN9IOService4initEP12OSDictionary, _kalloc_type_impl, _os_ref_panic_retain. Data: _IOLockGroup. Signatures: the same discriminators in its calls, 0xc6b2, 0x8a43. Vtable: 22 of 22 component classes have it in slot 13, discriminator 0x4a6a, like __ZTV12IOUserClient."
+    },
+    {
+      "original": "0xfffffe000b379178",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN12IOUserClientD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOUserClient. Place: between __ZN12IOUserClientC1EPK11OSMetaClass and __ZN12IOUserClientdlEPvm. Imports, sorted by name: in 87 of 87 components after __ZN12IOUserClientC2EPK11OSMetaClass and before __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE."
+    },
+    {
+      "original": "0xfffffe000b37a848",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN16IOUserClient2022D2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOUserClient2022. Place: between __ZN16IOUserClient2022C2EPK11OSMetaClass and __ZN16IOUserClient20229MetaClassC2Ev. Imports, sorted by name: in 35 of 35 components after __ZN16IOUserClient2022C2EPK11OSMetaClass and before __ZN17IONVRAMControllerC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b38519c",
+      "original_size": 40,
+      "original_sha256": "247a79fd9eb1b52b06bd451173f749827cdd0f4b12002143de3522d255537c0d",
+      "native_symbol": "__ZN11IODataQueue19setNotificationPortEP8ipc_port",
+      "evidence": "Read: stores the port in the message of the queue at the offset that the class of Darwin 27 uses. Vtable: 2 of 2 component classes have it in slot 19, discriminator 0xfa04, like __ZTV17IOSharedDataQueue. Place: between __ZN16IOKitDiagnostics11diagnosticsEv and __ZN11IODataQueue15initWithEntriesEjj."
+    },
+    {
+      "original": "0xfffffe000b385358",
+      "original_size": 100,
+      "original_sha256": "ae93084571dca69c0026dd8be0d29fb9ccb5858f950ddd6aba59c58731be461e",
+      "native_symbol": "__ZN11IODataQueue15initWithEntriesEjj",
+      "evidence": "Body: 18 of 24 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xa44d. Vtable: 4 of 4 component classes have it in slot 17, discriminator 0x9436, like __ZTV17IOSharedDataQueue. Place: between __ZN11IODataQueue19setNotificationPortEP8ipc_port and __ZN11IODataQueue16initWithCapacityEj."
+    },
+    {
+      "original": "0xfffffe000b385f4c",
+      "original_size": 372,
+      "original_sha256": "4b9ea88616a2b8ab3460e38d00a2ef0e069d35ddb1d76b54af9176095597e96f",
+      "native_symbol": "__ZN17IOSharedDataQueue7dequeueEPvPj",
+      "evidence": "Body: 76 of 92 instructions are those of the reference build of the same source. Calls: _memcpy. Vtable: 4 of 4 component classes have it in slot 22, discriminator 0x290a, like __ZTV17IOSharedDataQueue. Place: between __ZN11IODataQueueC1Ev and __ZN17IOSharedDataQueue4peekEv."
+    },
+    {
+      "original": "0xfffffe000b3860c0",
+      "original_size": 140,
+      "original_sha256": "380fc7a7b0e0a3cbfc93bf4881cbf4c1a1db0878b863ac7ca4b9094a7f148856",
+      "native_symbol": "__ZN17IOSharedDataQueue4peekEv",
+      "evidence": "Body: 29 of 34 instructions are those of the reference build of the same source. Vtable: 4 of 4 component classes have it in slot 21, discriminator 0xde46, like __ZTV17IOSharedDataQueue. Place: between __ZN17IOSharedDataQueue7dequeueEPvPj and __ZN17IOSharedDataQueue19getMemoryDescriptorEv."
+    },
+    {
+      "original": "0xfffffe000b38614c",
+      "original_size": 56,
+      "original_sha256": "4377f492cf64eb640ad6da80ef04e2e7fdbba6d73c6f16d8e48da9edcccc97ba",
+      "native_symbol": "__ZN17IOSharedDataQueue19getMemoryDescriptorEv",
+      "evidence": "Body: 13 of 13 instructions are those of the reference build of the same source. Calls: __ZN18IOMemoryDescriptor11withAddressEPvyj. Vtable: 1 of 1 component classes have it in slot 20, discriminator 0x176e, like __ZTV17IOSharedDataQueue. Place: between __ZN17IOSharedDataQueue4peekEv and __ZN17IOSharedDataQueue7enqueueEPvj."
+    },
+    {
+      "original": "0xfffffe000b386184",
+      "original_size": 444,
+      "original_sha256": "9a1bb7d30d571b575434ee681355df07cb56dbbf2b4384e91c0c2fbed659ceb0",
+      "native_symbol": "__ZN17IOSharedDataQueue7enqueueEPvj",
+      "evidence": "Body: 91 of 111 instructions are those of the reference build of the same source. Calls: _memcpy. Vtable: 2 of 2 component classes have it in slot 18, discriminator 0x911c, like __ZTV17IOSharedDataQueue. Place: between __ZN17IOSharedDataQueue19getMemoryDescriptorEv and __ZN17IOSharedDataQueue16initWithCapacityEj."
+    },
+    {
+      "original": "0xfffffe000b386b98",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN17IOSharedDataQueueD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOSharedDataQueue. Place: between __ZN17IOSharedDataQueueC1EPK11OSMetaClass and __ZN17IOSharedDataQueuedlEPvm. Imports, sorted by name: in 5 of 5 components after __ZN17IOSharedDataQueueC2EPK11OSMetaClass and before __ZN18IOMemoryDescriptor11withAddressEPvyj."
+    },
+    {
+      "original": "0xfffffe000b386d64",
+      "original_size": 156,
+      "original_sha256": "806a2ee4d15d0031f52d4407ae512893a718296973304fb96c5b12f90e70120c",
+      "native_symbol": "__ZN17IOSharedDataQueue12withCapacityEj",
+      "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN17IOSharedDataQueue10gMetaClassE. Signatures: the same discriminators in its calls, 0xa44d. Place: between __ZN17IOSharedDataQueueC2Ev and __ZN17IOSharedDataQueue12setQueueSizeEj. Imports, sorted by name: in 11 of 11 components after __ZN16IOUserClient2022C2EPK11OSMetaClass and before __ZN18IOMemoryDescriptor11withAddressEPvyj."
+    },
+    {
+      "original": "0xfffffe000b3872ac",
+      "original_size": 164,
+      "original_sha256": "f1e14c3720e3466e46fce0d263866696530232b3418a38b361499656f21251a7",
+      "native_symbol": "_IOCircularDataQueueDestroy",
+      "evidence": "Body: 38 of 40 instructions are those of the reference build of the same source. Calls: _kfree_ext. Signatures: the same discriminators in its calls, 0x65d0. Place: between _IOCircularDataQueueCreateWithEntries and _IOCircularDataQueueCopyMemoryDescriptor. Imports, sorted by name: in 1 of 1 components after _IOCircularDataQueueCreateWithEntries and before _IOCircularDataQueueEnqueue."
+    },
+    {
+      "original": "0xfffffe000b38ae18",
+      "original_size": 592,
+      "original_sha256": "073a2894ec9ed25ad63636f80f6eac6b83ce22cca2318ca52ca26c4f78536c54",
+      "native_symbol": "__ZN10IOReporter19configureAllReportsEP5OSSetP19IOReportChannelListjPvS4_",
+      "evidence": "Body: 113 of 148 instructions are those of the reference build of the same source. Calls: _lck_mtx_lock_contended. Data: __ZN20OSCollectionIterator10gMetaClassE. Place: between __ZN10IOReporterC2Ev and __ZN10IOReporter15configureReportEP19IOReportChannelListjPvS2_. Imports, sorted by name: in 34 of 34 components after __ZN10IOReporter16updateAllReportsEP5OSSetP19IOReportChannelListjPvS4_ and before __ZN10IOWorkLoop14runActionBlockEU13block_pointerFivE."
+    },
+    {
+      "original": "0xfffffe000b38c7e0",
+      "original_size": 180,
+      "original_sha256": "6ba1fda64d7c5fa061c2d1e4ca58dfcd5fd4912c79234d06a903777e57fd7b52",
+      "native_symbol": "__ZN16IOSimpleReporter4withEP9IOServicety",
+      "evidence": "Body: 45 of 45 instructions are those of the reference build of the same source. Data: __ZN16IOSimpleReporter10gMetaClassE. Signatures: the same discriminators in its calls, 0x3fb7. Place: between __ZN16IOSimpleReporterC2Ev and __ZN16IOSimpleReporter8setValueEyx. Imports, sorted by name: in 34 of 34 components after __ZN16IORangeAllocator9withRangeEyyjj and before __ZN16IOSimpleReporter8getValueEy."
+    },
+    {
+      "original": "0xfffffe000b38c984",
+      "original_size": 248,
+      "original_sha256": "f53ee1edddc930569f6629657650459562c7e6598cffd81344fff57ebe78e505",
+      "native_symbol": "__ZN16IOSimpleReporter14incrementValueEyx",
+      "evidence": "Read: the 62 instructions are those of incrementValue; setValue stores another field and has 60. Body: 62 of 62 instructions are those of the reference build of the same source, as are those of __ZN16IOSimpleReporter8setValueEyx. Calls: __ZN10IOReporter12lockReporterEv, _hw_lock_unlock, _ml_set_interrupts_enabled_with_debug. Signatures: the same discriminators in its calls, 0x55fd, 0x735d, 0xea10. Place: between __ZN16IOSimpleReporter8setValueEyx and __ZN16IOSimpleReporter8getValueEy. Imports, sorted by name: in 19 of 19 components after __ZN16IORangeAllocator9withRangeEyyjj and before __ZN16IOSimpleReporter8getValueEy."
+    },
+    {
+      "original": "0xfffffe000b391378",
+      "original_size": 300,
+      "original_sha256": "1e666b964556cd62ea4ec9ffb13dbf55d99b3d94ec9c5277714f1da88a7160c0",
+      "native_symbol": "__ZN14IOReportLegend4withEP7OSArray",
+      "evidence": "Body: 75 of 75 instructions are those of the reference build of the same source. Data: __ZN7OSArray10gMetaClassE. Signatures: the same discriminators in its calls, 0x8442. Place: between __ZN14IOReportLegendC2Ev and __ZN14IOReportLegend9getLegendEv. Imports, sorted by name: in 15 of 15 components after __ZN14IOPMrootDomain27registerPMSettingControllerEPPK8OSSymbolPFiP8OSObjectS2_S5_mES5_mPS5_ and before __ZN14IOReportLegend9getLegendEv."
+    },
+    {
+      "original": "0xfffffe000b39159c",
+      "original_size": 696,
+      "original_sha256": "6c0406952c14b604c2c706c466f7834b4b764804ef55dfdf5e323d3c45c88bff",
+      "native_symbol": "__ZN14IOReportLegend17addReporterLegendEP9IOServiceP10IOReporterPKcS5_",
+      "evidence": "Body: 171 of 174 instructions are those of the reference build of the same source. Calls: __ZN14IOReportLegend14addLegendEntryEP12OSDictionaryPKcS3_. Data: __ZN7OSArray10gMetaClassE. Strings: \"IOReportLegend\", \"IOReportLegendPublic\". Signatures: the same discriminators in its calls, 0x5a20, 0x8442, 0xff53, 0x122e. Place: between __ZN14IOReportLegend9getLegendEv and __ZN14IOReportLegend14addLegendEntryEP12OSDictionaryPKcS3_. Imports, sorted by name: in 29 of 29 components after __ZN14IOPMrootDomain27registerPMSettingControllerEPPK8OSSymbolPFiP8OSObjectS2_S5_mES5_mPS5_ and before __ZN14IOReportLegend9getLegendEv."
+    },
+    {
+      "original": "0xfffffe000b391b04",
+      "original_size": 140,
+      "original_sha256": "0851217d205f7ab04cc3ec8c947b3dd163209093fe89945edef8062d11e468a8",
+      "native_symbol": "__ZN14IOReportLegend17addReporterLegendEP10IOReporterPKcS3_",
+      "evidence": "Body: 35 of 35 instructions are those of the reference build of the same source. Calls: __ZN14IOReportLegend14addLegendEntryEP12OSDictionaryPKcS3_. Imports, sorted by name: in 14 of 14 components after __ZN14IOPMrootDomain27registerPMSettingControllerEPPK8OSSymbolPFiP8OSObjectS2_S5_mES5_mPS5_ and before __ZN14IOReportLegend9getLegendEv."
+    },
+    {
+      "original": "0xfffffe000b3aed18",
+      "original_size": 172,
+      "original_sha256": "b8db80ef06dd1ec71870d340f5fb395a8d1ca935cefcd1d5bf69d925d4ecae82",
+      "native_symbol": "__ZN24IOProviderPropertyMerger11setPropertyEPK8OSSymbolP8OSObject",
+      "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Calls: __ZN15IORegistryEntry11setPropertyEPK8OSSymbolP8OSObject. Strings: \"IOProviderMergeProperties\", \"IOProviderParentMergeProperties\". Signatures: the same discriminators in its calls, 0x3f20. Vtable: 1 of 1 component classes have it in slot 23, discriminator 0x4578, like __ZTV24IOProviderPropertyMerger. Place: between __ZN11IOEventLink4freeEv and __ZN24IOProviderPropertyMerger4initEP12OSDictionary."
+    },
+    {
+      "original": "0xfffffe000b3aedcc",
+      "original_size": 388,
+      "original_sha256": "01a0f86dd68d90d78a4f86af82b00650e7b3ce268fb36f727579060a59f3eee6",
+      "native_symbol": "__ZN24IOProviderPropertyMerger4initEP12OSDictionary",
+      "evidence": "Body: 83 of 97 instructions are those of the reference build of the same source. Calls: __ZN9IOService4initEP12OSDictionary. Data: __ZN12OSDictionary10gMetaClassE. Strings: \"IOProviderMergeProperties\", \"IOProviderParentMergeProperties\". Signatures: the same discriminators in its calls, 0x2e3b, 0x9a44. Vtable: 1 of 1 component classes have it in slot 21, discriminator 0x43aa, like __ZTV24IOProviderPropertyMerger. Place: between __ZN24IOProviderPropertyMerger11setPropertyEPK8OSSymbolP8OSObject and __ZN24IOProviderPropertyMergerD0Ev."
+    },
+    {
+      "original": "0xfffffe000b3af598",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN24IOProviderPropertyMergerD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOProviderPropertyMerger. Place: between __ZN24IOProviderPropertyMergerC1EPK11OSMetaClass and __ZN24IOProviderPropertyMergerdlEPvm. Imports, sorted by name: in 4 of 4 components after __ZN24IOProviderPropertyMergerC2EPK11OSMetaClass and before __ZN5OSSetC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b3cf508",
+      "original_size": 200,
+      "original_sha256": "5ae813cf307f1a412cbccd360e882848fe5d91f5cf30b94ae46f46136cc3d9f2",
+      "native_symbol": "__ZN12IORootParent5startEP9IOService",
+      "automatic": "__ZN9IOService5startEPS_",
+      "evidence": "Read: calls IOService::start, b2f08f8, and then joins the power plane. Vtable: slot 86 of the vtable of IORootParent, 7ef7978, as in the native kernel. The automatic pair was that of IOService, whose vtable has the same discriminators."
+    },
+    {
+      "original": "0xfffffe000b3cf5d0",
+      "original_size": 8,
+      "original_sha256": "6a44cadd40645ce6a4d41a21e9a5b78e4a40c5cf41621d14a4887581fdc40587",
+      "native_symbol": "__ZNK12IORootParent12copyPropertyEPKc",
+      "automatic": "__ZNK15IORegistryEntry12copyPropertyEPKc",
+      "evidence": "Read: one jump to IORegistryEntry::copyProperty, b2e03a8. Vtable: slot 41 of the vtable of IORootParent, 7ef7978, as in the native kernel. The automatic pair was that of IOService, whose vtable has the same discriminators."
+    },
+    {
+      "original": "0xfffffe000b3ecff0",
+      "original_size": 44,
+      "original_sha256": "8576f24cf7e178495f682001e52c4e31fc6eb9f77685c1ce0a5f07a452563e0c",
+      "native_symbol": "_PE_enter_debugger",
+      "evidence": "Read: returns unless the bit DB_NMI of the debug boot argument is set and then enters DebuggerWithContext with x0 as the message; Debugger has no such test. Calls: _DebuggerWithContext. Place: between _pe_init_debug and _PE_i_can_has_kernel_configuration. Imports, sorted by name: in 5 of 5 components after _PEHaltRestart and before _PE_i_can_has_debugger."
+    },
+    {
+      "original": "0xfffffe000b43664c",
+      "original_size": 16,
+      "original_sha256": "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434",
+      "native_symbol": "_kernel_image4_storage_data",
+      "evidence": "Read: panics with \"unsupported AppleImage4 interface\" (txm.c), which is the whole body of the TXM variant; only kernel_image4_storage_data leads there. Place: between _sysctl_mib_startup and _lockdown_mode_init. Imports, sorted by name: in 1 of 1 components after _kernel_image4_monitor_trap and before _kernel_thread_start."
+    },
+    {
+      "original": "0xfffffe000b43e300",
+      "original_size": 84,
+      "original_sha256": "8345a617274c609fda0d0f914d1c4056d106b5251f3152cb992449bc5004adca",
+      "native_symbol": "_memset_s",
+      "evidence": "Body: 20 of 21 instructions are those of the reference build of the same source. Calls: _memset. Imports, sorted by name: in 14 of 14 components after _memmove and before _microtime."
+    },
+    {
+      "original": "0xfffffe000b43f330",
+      "original_size": 168,
+      "original_sha256": "39b88939af73a485c4cbee95f92c93bcf1d2e97e27d3cca6704c52a25b76f9a1",
+      "native_symbol": "_memset",
+      "evidence": "Read: fills x2 bytes at x0 with w1 and returns x0; memset and secure_memset are one function in both kernels. Body: 42 of 42 instructions are those of the reference build of the same source. Place: between ___bzero and __ZN12KLDBootstrap21readStartupExtensionsEv. Imports, sorted by name: in 35 of 35 components after _memmove and before _microtime."
+    },
+    {
+      "original": "0xfffffe000b44e100",
+      "original_size": 28,
+      "original_sha256": "0de4954fd322a2eab0761e9d7d752d1bf705ccbbee494300c680afbc95d83d1f",
+      "native_symbol": "_SecureDTGetProperty",
+      "evidence": "Read: loads the start of the device tree, its end and the length, and continues in the search for a property; the component gives it the entry from b44e330, \"osenvironment\" and two addresses for the value and its size. Imports, sorted by name: in 10 of 10 components after _SHA384_Update and before _SecureDTIterateEntries."
+    },
+    {
+      "original": "0xfffffe000b44e330",
+      "original_size": 664,
+      "original_sha256": "dda88f6650d33da4371388ff6b4ff1e8b5ca7a5d8aae895377d5a6e0c95d87e5",
+      "native_symbol": "_SecureDTLookupEntry",
+      "evidence": "Read: walks the path in x1 from the entry in x0 or from the root and compares the \"name\" property; AMFI calls it with 0 and \"/chosen\". Calls: _panic, _strcmp. Strings: \"device_tree.c\", \"name\". Imports, sorted by name: in 9 of 9 components after _SecureDTIterateEntries and before _VNOP_IOCTL."
+    }
+  ],
+  "data": [
+    {
+      "original": "0xfffffe0007df0ac8",
+      "native_symbol": "_PAGE_SHIFT_CONST",
+      "automatic": "_cons_ops_index",
+      "evidence": "Read: IOHIDFamily shifts 1 by this value to get the size of a page, and the kit of UniXNU calls it PAGE_SHIFT_CONST where it reviews the slot of AppleMobileFileIntegrity. The automatic pair was a variable of the console driver. Imports, sorted by name: in 60 of 60 components after _NDR_record and before __ZN10IOReporter9metaClassE."
+    },
+    {
+      "original": "0xfffffe0007eb5a98",
+      "native_symbol": "__ZTV15OSMetaClassBase",
+      "evidence": "Read: vtable with 13 slots whose discriminators are those of OSMetaClassBase. Imports, sorted by name: in 10 of 10 components after __ZTV13IOEventSource and before __ZTV16IOSimpleReporter."
+    },
+    {
+      "original": "0xfffffe0007ebb228",
+      "native_symbol": "__ZN9IOCommand9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass registered as \"IOCommand\", followed by that of its superclass OSObject. Imports, sorted by name: in 2 of 2 components after __ZN9IOCommand10gMetaClassE and before __ZN9IOService10gMetaClassE."
+    },
+    {
+      "original": "0xfffffe0007ec7e18",
+      "native_symbol": "__ZN8OSAction9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass registered as \"OSAction\". Imports, sorted by name: in 5 of 5 components after __ZN8OSAction10gMetaClassE and before __ZN8OSNumber9metaClassE."
+    },
+    {
+      "original": "0xfffffe0007ef2890",
+      "native_symbol": "__ZN9IODTNVRAM9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass registered as \"IODTNVRAM\". Imports, sorted by name: in 3 of 3 components after __ZN8OSString9metaClassE and before __ZN9IOService10gMetaClassE."
+    },
+    {
+      "original": "0xfffffe0007ef2f28",
+      "native_symbol": "__ZTV16IOUserClient2022",
+      "evidence": "Read: vtable with 187 slots whose discriminators are those of IOUserClient2022; the constructor of that class writes it. Imports, sorted by name: in 34 of 34 components after __ZTV13IOEventSource and before __ZTV17IOSharedDataQueue."
+    },
+    {
+      "original": "0xfffffe0007ef6d00",
+      "native_symbol": "__ZTV9IOService",
+      "automatic": "__ZTV12IORootParent",
+      "evidence": "Read: vtable of 168 slots whose start() is b2f08f8 and not that of IORootParent; in the sorted imports it follows __ZTV8OSObject and __ZTV12IOUserClient, so its name sorts after them, and __ZTV12IORootParent would not. Imports, sorted by name: in 176 of 176 components after __ZTV8OSString and before ___stack_chk_guard."
+    },
+    {
+      "original": "0xfffffe0007ef7260",
+      "native_symbol": "__ZN9OSBoolean9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass registered as \"OSBoolean\". Imports, sorted by name: in 90 of 90 components after __ZN9IOService9metaClassE and before __ZTV10IOWorkLoop."
+    },
+    {
+      "original": "0xfffffe0007ef72a0",
+      "native_symbol": "__ZN8OSSymbol9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass registered as \"OSSymbol\". Imports, sorted by name: in 42 of 42 components after __ZN8OSString9metaClassE and before __ZN9IOCommand10gMetaClassE."
+    },
+    {
+      "original": "0xfffffe0007ef74a8",
+      "native_symbol": "__ZN24IOBufferMemoryDescriptor9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass registered as \"IOBufferMemoryDescriptor\". Imports, sorted by name: in 30 of 30 components after __ZN24IOBufferMemoryDescriptor10gMetaClassE and before __ZN24IOProviderPropertyMerger10gMetaClassE."
+    },
+    {
+      "original": "0xfffffe0007ef75d8",
+      "native_symbol": "__ZTV8OSObject",
+      "evidence": "Read: vtable with 15 slots that the four constructors of OSObject write. Imports, sorted by name: in 97 of 97 components after __ZTV5OSSet and before ___stack_chk_guard."
+    },
+    {
+      "original": "0xfffffe0007ef7978",
+      "native_symbol": "__ZTV12IORootParent",
+      "automatic": "__ZTV9IOService",
+      "evidence": "Read: vtable of 168 slots that differs from the vtable of IOService, 7ef6d00, in slots 0, 1, 7, 41 and 86 only, which are those that the native __ZTV12IORootParent and __ZTV9IOService differ in. Its getMetaClass(), b3cf5d8, returns the object that b3dd018 registers with the name \"IORootParent\". The automatic pair was that of IOService, whose vtable has the same discriminators."
+    },
+    {
+      "original": "0xfffffe0007ef80c0",
+      "native_symbol": "_kOSBooleanTrue",
+      "evidence": "Read: constant that holds the address of gOSBooleanTrue. Imports, sorted by name: in 144 of 144 components after _kOSBooleanFalse and before _kdebug_enable."
+    },
+    {
+      "original": "0xfffffe000b7b2448",
+      "native_symbol": "_gIOPublishNotification",
+      "evidence": "Read: IOService::initialize stores the OSSymbol \"IOServicePublish\" here. Imports, sorted by name: in 34 of 34 components after _gIOProviderClassKey and before _gIOServicePlane."
+    },
+    {
+      "original": "0xfffffe000b7b2450",
+      "native_symbol": "_gIOFirstPublishNotification",
+      "evidence": "Read: IOService::initialize stores the OSSymbol \"IOServiceFirstPublish\" here. Imports, sorted by name: in 27 of 27 components after _gIODTPlane and before _gIOGeneralInterest."
+    },
+    {
+      "original": "0xfffffe000b7b2458",
+      "native_symbol": "_gIOFirstMatchNotification",
+      "evidence": "Read: IOService::initialize stores the OSSymbol \"IOServiceFirstMatch\" here. Imports, sorted by name: in 40 of 40 components after _gIODTPlane and before _gIOGeneralInterest."
+    },
+    {
+      "original": "0xfffffe000b7b33a0",
+      "native_symbol": "__NSConcreteStackBlock",
+      "evidence": "Read: isa of 114 blocks on the stack, among them those of lck_mtx_gate_wait. Imports, sorted by name: in 114 of 114 components after _NDR_record and before __ZN10IOReporter9metaClassE."
+    },
+    {
+      "original": "0xfffffe000b7b34a8",
+      "native_symbol": "__NSConcreteGlobalBlock",
+      "evidence": "Read: isa of 217 constant blocks, signed with the discriminator 0x6ae1 that the blocks of the native kernel have for __NSConcreteGlobalBlock."
+    }
+  ],
+  "left_out": [
+    {
+      "site": "0xfffffe000812d450",
+      "target": "0xfffffe00092dab04",
+      "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. The call at 922c184 is behind the cast of the service, which panics first if there is none."
+    },
+    {
+      "site": "0xfffffe000812d458",
+      "target": "0xfffffe00092d8554",
+      "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. The call at 922c190 is behind the cast of the service, which panics first if there is none."
+    },
+    {
+      "site": "0xfffffe000812db78",
+      "target": "0xfffffe0008142cc8",
+      "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. 922c174 reads the class to cast to from there before the cast, also if there is no service. Without ApplePMGR that reads something else or faults."
+    }
+  ],
+  "unconfirmed": [
+    {
+      "original": "0xfffffe000b1329e8",
+      "note": "Hands selector 52 and three arguments to the TXM monitor. Image4 calls it for every nonce when it starts and ignores the result. The public txm_image4_set_nonce has two arguments and another selector. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
+    },
+    {
+      "original": "0xfffffe000b132a60",
+      "note": "Hands selector 53 and one argument to the TXM monitor. Image4 calls it from a method of its user client and ignores the result. The public txm_image4_roll_nonce has one argument and another selector. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
+    },
+    {
+      "original": "0xfffffe000b132acc",
+      "note": "Hands selector 54 and four arguments to the TXM monitor. Image4 calls it near \"Diavlo Root CA\", and only if code_signing_configuration names a monitor. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
+    },
+    {
+      "original": "0xfffffe000b132aec",
+      "note": "Hands selector 55 and two arguments to the TXM monitor. Image4 calls it near \"local policy\", and only if code_signing_configuration names a monitor. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
+    }
+  ]
+}

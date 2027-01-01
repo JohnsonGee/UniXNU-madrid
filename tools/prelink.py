@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import sys
 
-from build import UNIXNU, unixnu_options
+from build import ROOT, UNIXNU, unixnu_options
 import hid_bindings as hid
 import host
 import iokit
@@ -85,6 +85,9 @@ def emit(ctx):
     if failed.is_file():
         print("\n".join(gaps(json.loads(failed.read_text("utf8")))), flush=True)
     require(not done.returncode, "the prelink failed")
+    # UniXNU shows what scripts/prelink_pairs.py prints only after a failure.
+    corrected = json.loads(failed.with_name("kernel.json").read_text("utf8")).get("reviewed_pairs_corrected", ())
+    print("\n  ".join([f"K4: the reviewed pairs correct {len(corrected)} of the kit", *corrected]), flush=True)
 
 
 def verify(ctx, native, keep):
@@ -92,7 +95,8 @@ def verify(ctx, native, keep):
     image, spec = ctx.work / "kernel/kernel.macho", ctx.board["kernel"]["prelink"]
     record = json.loads(image.with_suffix(".json").read_text("utf8"))
     pins = {"kernelcache_sha256": spec["kernelcache_sha256"], "native_sha256": native}
-    report = json.dumps(prelink_check.check(image.read_bytes(), record, spec["roots"], SPAN, pins), indent=2)
+    left_out = json.loads((ROOT / "scripts/prelink_pairs.json").read_text("utf8"))["left_out"]
+    report = json.dumps(prelink_check.check(image.read_bytes(), record, spec["roots"], SPAN, pins, left_out), indent=2)
     (keep / "report.json").write_text(report + "\n", "utf8")
     print(report)
 

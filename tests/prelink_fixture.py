@@ -20,13 +20,19 @@ KIT = UNIXNU / "kits/XnuPrelink"
 sys.path.insert(0, str(KIT))
 try:
     from fileset_match import MATCHER_VERSION, matcher_signature
+    from kc_image import Image
 finally:
     sys.path.pop(0)
 
 P = 0x4000
 CACHE, NATIVE = 0xfffffe0007004000, 0xfffffff007004000
 ALPHA, BETA, GAMMA, KPI = (f"org.example.{name}" for name in ("alpha", "beta.", "gamma", "kpi.."))
-OLD_FUNCTION, NEW_FUNCTION = CACHE + 15 * P, NATIVE + 4 * P + 0x10
+OLD_FUNCTION, NEW_FUNCTION = CACHE + 15 * P, NATIVE + 4 * P + 0x10   # one more function follows 16 bytes later
+OLD_DATA = CACHE + 24 * P
+SITE, TARGET = CACHE + 23 * P + 0x20, CACHE + 13 * P + 0x2040   # a pointer of alpha into beta
+# Of the native kernel: number of the section and address
+SYMBOLS = {"_function": (3, NEW_FUNCTION), "_second": (3, NEW_FUNCTION + 0x10), "_inside": (3, NEW_FUNCTION + 4),
+           "_constant": (1, NATIVE + P), "_data": (4, NATIVE + 8 * P)}
 
 
 def segment(name, base, offset, size, prot=1, sections=(), stored=None):
@@ -41,6 +47,14 @@ def segment(name, base, offset, size, prot=1, sections=(), stored=None):
 def header(kind, commands):
     body = b"".join(commands)
     return pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, len(commands), len(body), 0, 0) + body
+
+
+def uleb(value):
+    data = bytearray()
+    while value >= 0x80:
+        data.append(value & 0x7f | 0x80)
+        value >>= 7
+    return bytes((*data, value))
 
 
 def thread(pc):
@@ -67,9 +81,14 @@ def native_kernel():
             ("__DATA", 8 * P, P, 3, [("__data", 0, 0x100, 0)]), ("__PRELINK_DATA", 9 * P, 0, 3),
             ("__LINKINFO", 9 * P, P, 1), ("__LINKEDIT", 10 * P, P, 1)]
     commands = [segment(row[0], NATIVE, *row[1:]) for row in rows]
-    # Split-segment information without a single relocation
-    commands += [thread(NATIVE + 4 * P), pack("<4I", 0x1e, 16, 10 * P, 8)]
-    put(image, (0, header(2, commands)), (4 * P, b"\x1f\x20\x03\xd5" * 64), (10 * P, b"\x7f"))
+    names = b"\0" + b"".join(name.encode() + b"\0" for name in SYMBOLS)
+    symbols = b"".join(pack("<I2BHQ", names.index(name.encode() + b"\0"), 0xf, section, 0, address)
+                       for name, (section, address) in SYMBOLS.items())
+    # Split-segment information without a single relocation, function starts and symbols
+    commands += [thread(NATIVE + 4 * P), pack("<4I", 0x1e, 16, 10 * P, 8), pack("<4I", 0x26, 16, 10 * P + 8, 8),
+                 pack("<6I", 2, 24, 10 * P + 16, len(SYMBOLS), 10 * P + 0x400, len(names))]
+    put(image, (0, header(2, commands)), (4 * P, b"\x1f\x20\x03\xd5" * 64), (10 * P, b"\x7f"),
+        (10 * P + 8, uleb(NEW_FUNCTION - NATIVE) + uleb(0x10)), (10 * P + 16, symbols), (10 * P + 0x400, names))
     return bytes(image)
 
 
@@ -90,7 +109,8 @@ def collection():
             segment("__TEXT_EXEC", CACHE, code, 0x1000, 5, [("__text", 0, 0x100, 0x80000400)]),
             segment("__DATA", CACHE, data, 0x1000, 3, [("__data", 0, 0x1000, 0)]), link])))
     old = [segment("__TEXT", CACHE, 2 * P, P), segment("__DATA_CONST", CACHE, 8 * P, 3 * P, 3),
-           segment("__TEXT_EXEC", CACHE, 14 * P, 8 * P, 5), segment("__DATA", CACHE, 24 * P, 2 * P, 3), link]
+           segment("__TEXT_EXEC", CACHE, 14 * P, 8 * P, 5), segment("__DATA", CACHE, 24 * P, 2 * P, 3), link,
+           pack("<4I", 0x26, 16, 26 * P + 64, 8)]
     libraries = {ALPHA: {GAMMA: "1", KPI: "1"}, GAMMA: {KPI: "1"}, BETA: {KPI: "1"}}
     info = [{"CFBundleIdentifier": name, "OSBundleLibraries": libraries[name],
              "_PrelinkExecutableLoadAddr": CACHE + text - (1 << 64)} for name, text, *_ in kexts]
@@ -101,7 +121,10 @@ def collection():
     call = 0x94000000 | (OLD_FUNCTION - CACHE - 13 * P) // 4   # alpha calls a function of the old kernel
     put(image, (0, header(12, commands)), (2 * P, header(2, old)), (13 * P, pack("<I", call)),
         (22 * P, plistlib.dumps({"_PrelinkInfoDictionary": info}) + b"\0"),
-        (26 * P, pack("<9I", 0, 28, 28, 28, 0, 1, 0, 1, 0)))
+        # One chain in __DATA, with one pointer
+        (SITE - CACHE, pack("<Q", TARGET - CACHE)),
+        (26 * P, pack("<9I", 0, 28, 28, 28, 0, 1, 0, 1, 8) + pack("<I2HQI2H", 24, P, 8, 23 * P, 0, 1, SITE % P)),
+        (26 * P + 64, uleb(OLD_FUNCTION - CACHE - 2 * P) + uleb(0x10)))
     return bytes(image)
 
 
