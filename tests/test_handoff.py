@@ -12,8 +12,8 @@ import unittest
 from test_firmware import CONFIG, FIRMWARE, MENU, REFUSED, Machine, volume
 from boot_layout import PAGE, Region, generate_adt, read_adt, up
 from boot_log import boots
+from kernel_boot import adt as virtual_adt
 from qemu import MEMORY_MIB
-from test_virtual_board import adt as virtual_adt
 
 SOURCE = Path(__file__).resolve().with_name("handoff")
 VM, SPAN, WINDOW = 0xfffffff000000000, 1 << 20, 256 << 20
@@ -124,7 +124,7 @@ class Handoff(unittest.TestCase):
 
     def test_handoff_gicv3(self):
         """The machine and the device tree that XNU will get, see docs/virtual-board.md."""
-        self.handoff(3, virtual_adt())
+        self.handoff(3, virtual_adt(window=WINDOW))
 
     def handoff(self, gic, tree):
         with self.machine(tree=tree, gic=gic) as machine:

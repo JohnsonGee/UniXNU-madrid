@@ -8,12 +8,14 @@ usage: firmware.py [OUTPUT] [--setup] [--twice]
 
 Writes MADRID_QEMU.fd to OUTPUT, which is build/uefi by default. --setup fetches the pinned EDK II next to this
 repository first. --twice builds again in another folder and fails if the image differs or names a folder of this
-computer. Needs Linux, clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h.
+computer. Needs clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h. Known to work on Linux. The
+parts for macOS, where Homebrew has lld in a folder of its own, did not run there yet.
 """
 import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -35,15 +37,28 @@ class Failed(Exception):
     pass
 
 
-def compiler():
-    """The folder of clang, which has to hold the other tools of the same version."""
-    clang = shutil.which("clang")
-    if not clang:
-        raise Failed("clang is not in PATH")
-    folder = Path(clang).resolve().parent
-    if missing := [name for name in TOOLS if not (folder / name).exists()]:
-        raise Failed(f"{folder} has no {', '.join(missing)}")
+def compiler(out):
+    """Link the tools of one LLVM into a folder, because EDK II looks for all of them in one place. The clang that
+    belongs to llvm-lib is taken: the first one in PATH can be that of Xcode."""
+    found = {name: shutil.which(name) for name in TOOLS[1:]}
+    if missing := [name for name, path in found.items() if not path]:
+        raise Failed(f"{', '.join(missing)} is not in PATH")
+    found["clang"] = Path(found["llvm-lib"]).resolve().parent / "clang"
+    if not found["clang"].exists():
+        raise Failed(f"{found['clang']} is missing")
+    folder = out / "llvm"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for name, path in found.items():
+        (folder / name).symlink_to(path)
+    releases = {name: re.search(r"\d+\.\d+\.\d+", version(folder / name)) for name in ("clang", "lld-link")}
+    if len({release and release[0] for release in releases.values()}) != 1:
+        raise Failed(f"clang and lld-link are not of one release: {[version(folder / name) for name in releases]}")
     return folder
+
+
+def version(program):
+    return (subprocess.run([program, "--version"], capture_output=True, text=True).stdout.splitlines() or [""])[0]
 
 
 def sources():
@@ -66,7 +81,9 @@ def build(out):
     jobs = str(os.cpu_count() or 1)
     out.mkdir(parents=True, exist_ok=True)
     if not (tools / "Source/C/bin/GenFw").exists():
-        if (done := subprocess.run(["make", "-C", tools / "Source/C", "-j", jobs], **run)).returncode:
+        # These run only on this computer. EDK II turns warnings into errors, and Xcode's clang is newer than it.
+        relaxed = ["EXTRA_OPTFLAGS=-Wno-error"] if sys.platform == "darwin" else []
+        if (done := subprocess.run(["make", "-C", tools / "Source/C", "-j", jobs, *relaxed], **run)).returncode:
             raise Failed(f"{done.stdout[-3000:]}\nthe tools of EDK II do not build")
     shutil.rmtree(out / "Build", ignore_errors=True)
     (out / "Conf").mkdir(exist_ok=True)
@@ -74,7 +91,7 @@ def build(out):
         shutil.copyfile(tools / f"Conf/{name}.template", out / f"Conf/{name}.txt")
     environment = {
         **os.environ, "WORKSPACE": str(out), "CONF_PATH": str(out / "Conf"), "EDK_TOOLS_PATH": str(tools),
-        "PACKAGES_PATH": os.pathsep.join(map(str, folders)), "CLANG_BIN": f"{compiler()}/",
+        "PACKAGES_PATH": os.pathsep.join(map(str, folders)), "CLANG_BIN": f"{compiler(out)}/",
         "PATH": os.pathsep.join([str(tools / "BinWrappers/PosixLike"), os.environ["PATH"]]),
         "PYTHON_COMMAND": sys.executable, "PYTHONDONTWRITEBYTECODE": "1",
         # The date in the first line of the log. The pin of UniXNU is the same for everybody.
@@ -121,8 +138,7 @@ def main():
             print("a second build in another folder gave the same image")
     except (Failed, subprocess.CalledProcessError, OSError) as error:
         sys.exit(f"{error}\n{getattr(error, 'stderr', None) or ''}".strip())
-    version = subprocess.run([compiler() / "clang", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
-    print(f"{version}\n{digest(image)}  {image}")
+    print(f"{version(out / 'llvm/clang')}\n{digest(image)}  {image}")
 
 
 if __name__ == "__main__":
