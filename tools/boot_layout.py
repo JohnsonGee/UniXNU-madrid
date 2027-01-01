@@ -177,8 +177,51 @@ def read_adt(data):
     return paths
 
 
+def encode_adt(nodes):
+    """The opposite of read_adt. Returns only what reads back as the same nodes."""
+    def encode(path):
+        name = path.rpartition("/")[2] or "device-tree"
+        below = [child for child in nodes if child != "/" and (child.rpartition("/")[0] or "/") == path]
+        return devicetree.node(name, [(key, value) for key, value in nodes[path].items() if key != "name"],
+                               [encode(child) for child in below])
+
+    data = encode("/")
+    require(read_adt(data) == nodes, "ADT differs after encoding")
+    return data
+
+
+def add_handles(nodes):
+    """Give every node with a phandle the same AAPL,phandle, and find the controller of every interrupt.
+
+    UniXNU writes phandle only and looks for references in the hardware tree. IODeviceTreeSupport.cpp of XNU knows only
+    AAPL,phandle in the Apple tree. It reads a null pointer if a controller is missing, and does not return if the node
+    is no controller. Takes and returns what read_adt gives."""
+    nodes = {path: dict(row) for path, row in nodes.items()}
+    owners = {}
+    for path, row in nodes.items():
+        if "phandle" in row:
+            require(row.setdefault("AAPL,phandle", row["phandle"]) == row["phandle"],
+                    f"{path}: AAPL,phandle differs from phandle")
+        if "AAPL,phandle" in row:
+            handle = row["AAPL,phandle"]
+            require(len(handle) == 4 and any(handle), f"{path}: invalid phandle")
+            require(handle not in owners, f"{path}: its phandle is also {owners.get(handle)}")
+            owners[handle] = path
+    for path, row in nodes.items():
+        if "interrupts" in row or "interrupt-parent" in row:
+            parent = owners.get(row.get("interrupt-parent"))
+            require(parent, f"{path}: its interrupt parent is not in the Apple tree")
+            require("interrupt-controller" in nodes[parent], f"{path}: {parent} is no interrupt controller")
+        if "interrupts" in row:
+            width = 4 * int.from_bytes(nodes[parent].get("#interrupt-cells", b""), "little")
+            require(width and row["interrupts"] and not len(row["interrupts"]) % width, f"{path}: interrupt cells")
+    return nodes
+
+
 def generate_adt(dram, window, layout):
-    """Use the same resolved profiles and encoder as UniXNU's format-2 payload step, in a temporary directory."""
+    """Use the same resolved profiles and encoder as UniXNU's format-2 payload step, in a temporary directory.
+
+    This is the tree as UniXNU makes it. XNU cannot start with it before add_handles."""
     with tempfile.TemporaryDirectory() as folder:
         # Ignore the machine's private build settings, including any platform identifier.
         local = Path(folder) / "empty.toml"
@@ -255,7 +298,7 @@ def build(found: Inventory, layout):
         guarded[name] = replace(guard, source=name)
     require(dram.base <= window.base and window.end <= dram.end, "kernel window outside DRAM")
     disjoint([*guarded.values(), window])
-    data = generate_adt(dram, window, layout)
+    data = encode_adt(add_handles(read_adt(generate_adt(dram, window, layout))))
     placed, top = image(kernel, len(data), sidecars)
     require(top <= window.end - BLOCK, "image leaves less than one block in the kernel window")
     rows.update(placed)

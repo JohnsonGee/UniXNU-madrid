@@ -16,15 +16,16 @@ import unittest
 from unittest.mock import patch
 
 import sequence   # finds the tools
-from boot_layout import build, read_adt, write
+from boot_layout import add_handles, build, encode_adt, generate_adt, read_adt, write
 from build import ROOT, UNIXNU
 from memory_map import Region, inventory
 from test_memory_map import blob, memory, wide
-from tree import BOARD_DTS, compile_dts
+from tree import BOARD_DTS, Tree, compile_dts
 from unixnu import cli
 from unixnu.devicetree import generate, node
 
 BANK, CAPACITY, PAGE = 1 << 32, 1 << 30, 1 << 14
+INTC = "/soc/interrupt-controller@17000000"
 ARGS, TREE = BANK + 0x523c000, BANK + 0x5240000
 PLAN = """
 kind = "synthetic"
@@ -76,6 +77,34 @@ def synthetic():
                      "alloc-ranges": wide(BANK + 0x20000000, 64 << 20)}, [])
     fixed = ("fixed", {"reg": wide(BANK + 0x30001040, 0x4090), "no-map": b""}, [])
     return blob(pool, fixed, nodes=[memory(wide(BANK, CAPACITY))], reservations=[(BANK, PAGE)])
+
+
+def iokit_interrupts(nodes):
+    """The controllers and arguments that IODTMapInterruptsSharing of XNU ac9718fb finds for every node.
+
+    A LookupError stands for what the kernel does not survive. This follows IODeviceTreeSupport.cpp and not the check in
+    the tool. UniXNU writes no interrupt-map, so that branch is missing."""
+    known = [(row["AAPL,phandle"], path) for path, row in nodes.items()
+             if path != "/" and "#interrupt-cells" in row and "AAPL,phandle" in row]
+    found = {}
+    for path, row in nodes.items():
+        rest, parents = row.get("interrupts", b""), row.get("interrupt-parent", b"")
+        while rest:
+            at = 4 * len(found.get(path, ()))
+            if len(parents) >= 4:
+                handle = parents[at:at + 4] if at + 4 <= len(parents) else parents[:4]
+                parent = next((name for value, name in known if value == handle), None)
+            else:
+                parent = None if "interrupt-controller" in row else path.rpartition("/")[0] or "/"
+            if parent is None:
+                raise LookupError(f"{path}: IODTGetICellCounts reads a null pointer")
+            if "interrupt-controller" not in nodes[parent]:
+                raise LookupError(f"{path}: IODTMapOneInterrupt never returns")
+            count, = struct.unpack("<I", nodes[parent]["#interrupt-cells"])
+            name = "IOInterruptController%08X" % struct.unpack("<I", nodes[parent]["AAPL,phandle"])
+            found.setdefault(path, []).append((name, struct.unpack_from(f"<{count}I", rest)))
+            rest = rest[4 * count:]
+    return found
 
 
 class Layout(unittest.TestCase):
@@ -152,12 +181,103 @@ class Layout(unittest.TestCase):
                             "--os-profile", profile, "--output", reference, "--data-ramdisk", "--gpu-addon",
                             "--trust-cache"], check=True, capture_output=True)
             expected = reference.read_bytes()
+            self.assertEqual(encode_adt(read_adt(expected)), expected)
+            # The one difference: after its phandle the intc has the same value once more, under the name for XNU.
+            handle = struct.pack("<2I", 4, Tree(dtb.read_bytes())[INTC].scalar("phandle"))
+            start = expected.index(b"name".ljust(32, b"\0") + struct.pack("<I", 5) + b"intc\0") - 8
+            end = expected.index(b"phandle".ljust(32, b"\0") + handle, start) + 40
+            count, = struct.unpack_from("<I", expected, start)
+            expected = (expected[:start] + struct.pack("<I", count + 1) + expected[start + 4:end] +
+                        b"AAPL,phandle".ljust(32, b"\0") + handle + expected[end:])
             seed = read_adt(actual)["/chosen"]["random-seed"]
             self.assertEqual(actual.replace(seed, read_adt(expected)["/chosen"]["random-seed"]), expected)
             # An earlier result stays, and nothing private lands in the repository.
             for taken in (output, ROOT / "build/layout"):
                 with self.subTest(output=taken.name), self.assertRaisesRegex(ValueError, "new directory"):
                     write(tree, plan, taken, synthetic=True)
+
+    def extended(self, nodes):
+        """The published tree with more exported nodes: what dtc makes of it and the kernel.macho.adt."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "board.dts"
+            source.write_text(f'/include/ "{BOARD_DTS.as_posix()}"\n/ {{ {nodes} }};\n', "utf8")
+            with patch("boot_layout.BOARD_DTS", source):
+                return Tree(compile_dts(source)), read_adt(build(self.found, self.plan)[1])
+
+    def test_published_interrupt_controller(self):
+        """The intc of the SoC tree has an interrupt itself, so XNU looks for its controller on every start."""
+        intc = Tree(compile_dts(BOARD_DTS))[INTC]
+        name = f"IOInterruptController{intc.scalar('phandle'):08X}"
+        window = Region("test", "XNU", 0, 256 << 20)
+        plain = read_adt(generate_adt(Region("test", "memory", BANK, CAPACITY), window, self.plan))
+        with self.assertRaisesRegex(LookupError, "/arm-io/intc: .* null pointer"):
+            iokit_interrupts(plain)
+        nodes = read_adt(build(self.found, self.plan)[1])
+        self.assertEqual(iokit_interrupts(nodes), {"/arm-io/intc": [(name, tuple(intc.cells("interrupts")))]})
+
+    def test_nodes_with_interrupts(self):
+        """A node below the intc, a second controller and a node below that one find the right controller."""
+        leaf = ('leaf { compatible = "test,leaf"; unixnu,adt-name = "leaf"; interrupt-parent = <&second>;'
+                ' interrupts = <3 1>, <4 1>; };')
+        second = ('second: second { compatible = "test,second"; #interrupt-cells = <2>; interrupt-controller;'
+                  ' interrupts = <0 7 4>; %s };' + leaf)
+        source, nodes = self.extended(second % 'unixnu,adt-name = "second";')
+        names = {}
+        for node_ in source.nodes.values():
+            if "unixnu,adt-name" in node_.properties and node_.enabled():
+                row = nodes["/arm-io/" + node_.strings("unixnu,adt-name")[0]]
+                handle = node_.scalar("phandle") if "phandle" in node_.properties else None
+                names[node_.name] = f"IOInterruptController{handle or 0:08X}"
+                self.assertEqual(row.get("AAPL,phandle"), handle and struct.pack("<I", handle))
+        self.assertEqual(len(names), 3)
+        intc = names["interrupt-controller@17000000"]
+        self.assertEqual(iokit_interrupts(nodes), {
+            "/arm-io/intc": [(intc, (1, 9, 4))], "/arm-io/second": [(intc, (0, 7, 4))],
+            "/arm-io/leaf": [(names["second"], (3, 1)), (names["second"], (4, 1))]})
+        # UniXNU checks references in the hardware tree only. The Apple tree has no second node here.
+        with self.assertRaisesRegex(ValueError, "/arm-io/leaf: .* not in the Apple tree"):
+            self.extended(second % "")
+        nexus = ('second: second { compatible = "test,second"; unixnu,adt-name = "second"; #address-cells = <0>;'
+                 ' #interrupt-cells = <2>; interrupt-map = <3 1 &intc 0 7 4>, <4 1 &intc 0 8 4>; };')
+        with self.assertRaisesRegex(ValueError, "/arm-io/leaf: .* no interrupt controller"):
+            self.extended(nexus + leaf)
+
+    def test_handles(self):
+        """Every handle has one owner, and every interrupt a complete controller."""
+        one, two = struct.pack("<I", 1), struct.pack("<I", 2)
+        gic = {"phandle": one, "interrupt-controller": b"", "#interrupt-cells": two}
+        user = {"interrupt-parent": one, "interrupts": bytes(16)}
+        before = {"/": {}, "/gic": gic, "/user": user}
+        nodes = add_handles(before)
+        self.assertEqual(nodes, {"/": {}, "/gic": {**gic, "AAPL,phandle": one}, "/user": user})
+        self.assertNotIn("AAPL,phandle", gic)
+        self.assertEqual(add_handles(nodes), nodes)   # also when UniXNU writes the property itself one day
+        self.assertEqual(len(iokit_interrupts(nodes)["/user"]), 2)
+        for reason, changes in (
+                ("differs", {"/gic": {**gic, "AAPL,phandle": two}}),
+                ("also /gic", {"/other": {"phandle": one}}),
+                ("also /gic", {"/other": {"AAPL,phandle": one}}),
+                ("invalid", {"/other": {"phandle": bytes(4)}}),
+                ("invalid", {"/other": {"phandle": one + two}}),
+                ("not in the Apple tree", {"/user": {**user, "interrupt-parent": two}}),
+                ("not in the Apple tree", {"/user": {"interrupt-parent": two}}),
+                ("not in the Apple tree", {"/user": {"interrupts": bytes(16)}}),
+                ("no interrupt controller", {"/other": {"phandle": two}, "/user": {**user, "interrupt-parent": two}}),
+                ("cells", {"/gic": {**gic, "#interrupt-cells": bytes(4)}}),
+                ("cells", {"/gic": {key: gic[key] for key in ("phandle", "interrupt-controller")}}),
+                ("cells", {"/user": {**user, "interrupts": bytes(12)}}),
+                ("cells", {"/user": {**user, "interrupts": b""}})):
+            with self.subTest(reason=reason, changes=changes), self.assertRaisesRegex(ValueError, reason):
+                add_handles({**before, **changes})
+
+    def test_encoder(self):
+        nodes = read_adt(build(self.found, self.plan)[1])
+        self.assertEqual(read_adt(encode_adt(nodes)), nodes)
+        for reason, changes in (("encoding", {"/none/child": {"name": b"child\0"}}),
+                                ("encoding", {"/options": {"name": b"other\0"}}),
+                                ("size", {"/options": {"name": b"options\0", "x": bytes(16 << 20)}})):
+            with self.subTest(changes=list(changes)), self.assertRaisesRegex(ValueError, reason):
+                encode_adt({**nodes, **changes})
 
     def test_empty_or_large_sidecar_list(self):
         report, data = build(self.found, {**self.plan, "sidecars": {}})
