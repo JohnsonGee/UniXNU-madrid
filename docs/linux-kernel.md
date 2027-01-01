@@ -64,12 +64,67 @@ python3 tools/kernel_boot.py $work/kernel/kernel.macho \
 | 编译器 | clang 24.0.0git（LLVM `58c46bae2118`，带两处补丁） | Apple clang 21，Xcode 26.6（17F113） |
 | 链接器 | ld64-956.6（cctools-port） | Xcode 26.6 自带的 ld |
 | SDK | 由 XNU 源码安装的头文件 | iPhoneOS 26.5 |
-| K2 内核大小 | 24,788,216 字节 | 25,506,984 字节（`99e7347`） |
+| K2 内核大小 | 24,788,216 字节 | 25,507,056 字节（`168e7ca`，Intel 运行机） |
 | K2 检查 | 62 个板级符号，51 个跳板，无未定义符号 | 相同 |
 | K3 检查 | 51 个跳板一致 | 相同 |
+| `__TEXT_EXEC` + `__KLD` | 10,403,840 字节，上限 12,222,464 | 10,731,520 字节 |
+| `__DATA_CONST` + `__LASTDATA_CONST` | 1,294,336 字节，上限 1,627,752 | 1,294,336 字节 |
+| `__TEXT` | 1,703,936 字节 | 1,687,552 字节 |
+| `__LINKEDIT` | 9,535,488 字节 | 9,945,088 字节 |
+| 匹配器看到的 DEVELOPMENT 函数 | 29,801 个 | 52,233 个 |
+| 参考内核的函数 | 19,668 个 | 19,830 个 |
+| 与原厂配对的函数 | 14,077 / 21,793 | 16,976 / 21,793 |
+| K4 配对缺口 | **238 个地址**，608 处引用，13 个组件 | **15 个地址**，15 处引用，4 个组件 |
+| 全新构建到 K2 通过 | 125 秒（16 核，`JOBS=12`） | 18 分钟 |
+| K4，含参考内核 | 5 分 15 秒 | 18 分钟 |
 
-Linux 内核的摘要每次重新链接都会变化，两次运行得到的摘要不同、大小相同，所以不能用摘要核对两次构建。
+Actions 一栏来自[运行 53197810473](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53197810473/job/164737777819)。其余各段大小相同。Linux 内核的摘要每次重新链接都会变化，大小也随构建目录的路径略有不同，所以不能用摘要核对两次构建。
+
+Actions 的 15 个缺口全部包含在 Linux 的 238 个里。多出的 223 个是编译器差异：匹配器靠函数的机器码形状配对，上游 clang 生成的形状与原厂不同的更多（签名校验过的形状锚点 916 对 3,233）。**补配对时以 Actions 的 15 个为准**，不要为了 Linux 去审核另外 223 个。
 
 **可以在 Linux 上得出的结论**：源码和补丁能否编译，符号和跳板是否齐全，跳板地址是否正确，以及启动失败停在哪里。
 
-**不能用于正式验收的结论**：内核大小是否合适，K4 的函数能否全部配对，K5 是否通过。这些取决于编译器生成的机器码，要用 Actions 的内核重新确认。
+**不能用于正式验收的结论**：内核大小是否合适，K4 的缺口数量，K5 是否通过。这些取决于编译器生成的机器码，要用 Actions 的内核重新确认。Linux 的缺口清单只能当作上界，不能说明 Actions 缺什么。
+
+## K4 的结果
+
+`tools/prelink.py` 在 Linux 上能走完编译参考内核、配对、列出缺口的全过程，最后因为配对不完整而失败。没有使用 `--allow-missing`，也没有增加配对。
+
+| 组件 | 引用数 |
+| --- | ---: |
+| `com.apple.driver.AppleARMPlatform` | 208 |
+| `com.apple.iokit.IOHIDFamily` | 135 |
+| `com.apple.driver.ApplePMGR` | 51 |
+| `com.apple.driver.AppleMobileFileIntegrity` | 46 |
+| `com.apple.iokit.CoreAnalyticsFamily` | 38 |
+| `com.apple.iokit.IOCryptoAcceleratorFamily` | 27 |
+| `com.apple.iokit.IOStorageFamily` | 25 |
+| `com.apple.security.AppleImage4` | 25 |
+| `com.apple.security.Image4` | 24 |
+| `com.apple.iokit.IOReportFamily` | 15 |
+| `com.apple.iokit.IOSlowAdaptiveClockingFamily` | 10 |
+| `com.apple.kec.corecrypto` | 3 |
+| `com.apple.kext.CoreTrust` | 1 |
+
+匹配器在 21,793 个原厂函数里配对了 14,077 个。整个原厂集合里，组件引用的内核目标有 3,048 个，其中 2,376 个找到了对应；上面的 238 个地址只统计 `IOHIDFamily` 及其依赖。完整的地址清单由 `tools/prelink.py` 打印。
+
+## 单独启动 K2 的内核
+
+K2 的内核带 `LC_DYLD_CHAINED_FIXUPS`，XNU 只对 fileset 处理它。单独启动时，内核停在 `arm_init` 调用的 `static_if_init`：表里的指针还没有重定位。这是预期行为，启动要用 K4 的输出。
+
+K4 补齐之前，可以用 `XNU_KERNEL_CHAINED_FIXUPS=0` 另外链接一个只用于诊断的内核。它使用旧式的 `__thread_starts`，不经过预链接就能启动，但不含任何原厂组件，也不算 K5。2027-01-02 在 QEMU 10.0.13 的虚拟板上（QEMU）：
+
+| `CNTFRQ_EL0` 和 `timebase-frequency` | 停在哪里 |
+| --- | --- |
+| 1 GHz，`-cpu max` 的默认值，也是现在虚拟板的值 | `arm_init` → `cpu_init` → `do_cacheid` → `kprintf` → `kern_timeout_try_panic`。这时还没有串口日志 |
+| 19.2 MHz 或 24 MHz，`-cpu max,cntfrq=…` | 打印 `Darwin Kernel Version`，完成虚拟内存、调度器、IONVRAM 和安全策略的初始化，停在 `trust_cache_runtime_init`：`image4 interface not available` |
+
+- **第一处会挡住正式的 K5。** DEVELOPMENT 内核把关闭抢占的上限写死为 120,000 个计时器周期（`osfmk/arm/preemption_disable.c`）。24 MHz 时是 5 毫秒，1 GHz 时只有 120 微秒，QEMU 里一条 `kprintf` 就会超过。它与编译平台无关。建议把虚拟板改为 19.2 MHz，`tools/kernel_boot.py` 的 `CPU` 和 `virt.dts` 要一起改。
+- **第二处是预期的。** 这个接口由原厂的 `AppleImage4` 提供，它要经过 K4 才会进入内核。
+
+## 已知限制
+
+- K4 在 Linux 上不会通过，所以 `tools/kernel_boot.py` 也不能启动 Linux 的预链接内核。
+- 工具链只在 Debian 13 x86_64 上构建过。LLVM 用 12 个任务编译约 8 分钟。装好后约 300 MB，编译期间另需约 4 GB。
+- 上游 clang 没有 `-mno-implicit-sme`，UniXNU 的包装脚本会去掉它。
+- 只在 QEMU 里启动过，没有在手机上运行。
