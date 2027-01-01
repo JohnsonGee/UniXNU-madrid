@@ -176,6 +176,67 @@ fetch = {json.dumps(list(APPLE))}
         self.write_manifest()
         self.assertEqual(self.results()["KernelCache"], "wrong-component")
 
+    def variants(self):
+        """The five identities that the release has for one board."""
+        found = {}
+        for name, recovery, kernel, contents in (
+                ("Customer Erase Install (IPSW)", True, KERNEL, "Production"),
+                ("Customer Upgrade Install (IPSW)", True, KERNEL, "Production"),
+                ("Research Customer Erase Install (IPSW)", True, "kernelcache.research.v57", "Research"),
+                ("Research Customer Upgrade Install (IPSW)", True, "kernelcache.research.v57", "Research"),
+                ("Recovery Customer Install", False, KERNEL, "Production")):
+            entry = deepcopy(self.identity)
+            entry["Info"] |= {"Variant": name, "VariantContents": {"InstalledKernelCache": contents}}
+            entry["Manifest"]["KernelCache"]["Info"]["Path"] = f"{PRIVATE}/{kernel}"
+            if recovery:
+                entry["Info"]["RecoveryVariant"] = "Recovery Customer Install"
+            else:
+                entry["Manifest"]["StaticTrustCache"]["Info"]["Path"] = f"{PRIVATE}/recovery.cache"
+                del entry["Manifest"][CRYPTEX]
+            found[name] = entry
+        self.manifest["BuildIdentities"] = list(found.values())
+        return list(found.values())
+
+    def test_variants_of_one_release(self):
+        """Only the labels of the manifest can set a research or recovery install aside."""
+        expected = {"KernelCache": "verified", "DeviceTree": "verified", "StaticTrustCache": "unpinned",
+                    CRYPTEX: "unpinned"}
+
+        def apple():
+            self.write_manifest()
+            rows = self.results()
+            return {name: rows[name] for name in APPLE}
+
+        entries = self.variants()
+        for order in (entries, entries[::-1]):
+            self.manifest["BuildIdentities"] = order
+            self.assertEqual(apple(), expected)
+        # One label without the other, or an unknown variant, leaves the conflict in place.
+        for index, change in ((2, {"Variant": "Customer Erase Install (IPSW)"}),
+                              (3, {"VariantContents": {"InstalledKernelCache": "Production"}}),
+                              (2, {"VariantContents": {}}),
+                              (2, {"Variant": "Development Erase Install (IPSW)"})):
+            entries = self.variants()
+            entries[index]["Info"] |= change
+            self.assertEqual(apple(), {**expected, "KernelCache": "ambiguous-component"})
+        # A recovery system that no customer install names is an unknown variant too.
+        entries = self.variants()
+        for entry in entries[:2]:
+            entry["Info"]["RecoveryVariant"] = "Another Recovery"
+        conflict = "ambiguous-component"
+        self.assertEqual(apple(), {**expected, "StaticTrustCache": conflict, CRYPTEX: conflict})
+        # Customer installs that disagree are refused, and a research kernel never takes their place.
+        entries = self.variants()
+        entries[1]["Manifest"]["KernelCache"]["Info"]["Path"] = "other/" + KERNEL
+        self.assertEqual(apple(), {**expected, "KernelCache": "ambiguous-component"})
+        self.manifest["BuildIdentities"] = self.variants()[2:4]
+        self.assertEqual(set(apple().values()), {"missing-component"})
+        for bad in ({"Variant": 1}, {"VariantContents": []}, {"RecoveryVariant": ["list"]}):
+            entries = self.variants()
+            entries[2]["Info"] |= bad
+            entries[0]["Info"] |= bad
+            self.assertEqual(set(apple().values()), {"invalid-manifest"}, bad)
+
     def test_missing_and_broken_manifest(self):
         self.plist.unlink()
         self.assertEqual(self.results()["KernelCache"], "missing-manifest")

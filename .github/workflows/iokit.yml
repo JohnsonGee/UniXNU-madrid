@@ -16,7 +16,8 @@ on:
       - 'package/**'
       - 'tools/armcpu.py'
       - 'tools/build.py'
-      - 'tools/hid_bindings.py'
+      - 'tools/firmware_inputs.py'
+      - 'tools/hid_*.py'
       - 'tools/iokit.py'
       - 'tools/link_kernel.py'
       - 'tools/setup.py'
@@ -69,3 +70,13 @@ jobs:
           python3 tools/setup.py
       - name: Build the arm64e DEVELOPMENT kernel and check the link map
         run: python3 tools/link_kernel.py
+      # Runs before any prelink, which would replace kernel/kernel.macho. The kernel and the two Apple files stay on
+      # this machine, and the log has public names, addresses, sizes and digests only.
+      - name: Check the linked HID thunks against IOHIDFamily of V57AP (K3)
+        timeout-minutes: 15
+        run: |
+          TMPDIR="$(mktemp -d "$RUNNER_TEMP/k3.XXXXXX")"
+          export TMPDIR
+          trap 'rm -rf "$TMPDIR"' EXIT
+          python3 tools/hid_fetch.py "$TMPDIR/ipsw"
+          python3 tools/hid_target.py --apple "$TMPDIR/ipsw" --work build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid
