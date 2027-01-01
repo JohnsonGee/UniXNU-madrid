@@ -22,6 +22,7 @@ completion = ["tools/check.py passes on a clean checkout, and ./unixnu status re
 limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKeyStoreState are selected but not linked."]
 next_action = ["Verify the IOKit objects on macOS (K2.1), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
 evidence = [
+  { kind = "host", reference = "docs/testing.md", result = "All 143 host tests passed on Windows, including the charging emulator. The IOKit recipe test compiled an arm64e sample with the host compiler. The macOS job checks the XNU objects separately, with the same target on Intel and Apple Silicon hosts.", command = "python3 tools/check.py", revision = "d4717d07279a99d60d8730dbe426311820f8aa49" },
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]
 
