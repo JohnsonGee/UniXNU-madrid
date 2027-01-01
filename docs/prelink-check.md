@@ -183,7 +183,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`copy_of`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
 
-表里的 139 个符号在本机的内核里都是外部符号，没有只在一种编译器下才存在的。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+表里的 139 个符号在本机 Linux 编出的内核里都存在，而且都是外部符号，不是编译器生成的局部名字。Apple clang 的内核还没有核对过，缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
 
 ### 证据
 
@@ -231,7 +231,7 @@ Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项�
 前两个调用都不使用返回值。四个函数都把参数交给 TXM。
 
 - **只看监视器，只能证明后两处到不了。** 原生内核没有监视器，类型是 0。前两处在没有监视器时也会执行：公开源码的 `xnu_image4_copy_nonce()` 说明，没有监视器时 nonce 仍由 AppleImage4 管理，可以正常读到。
-- **在现在的组件选择下，四处都到不了，但原因不同。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用，所以 `Image4::start` 不会运行，用户客户端也打不开。以后如果为用户态恢复匹配，前两处就会执行，而且第一处在启动时就会执行。
+- **在现在的组件选择下，四处都到不了，但原因不同。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用，选中的其他组件和内核里也没有这个类名，所以 `Image4::start` 不会运行，用户客户端也打不开。以后如果为用户态恢复匹配，前两处就会执行，而且第一处在启动时就会执行。
 
 要补齐 K4，需要先决定这 4 个函数在没有监视器时做什么。XNU 自己有两种做法，都在 `bsd/kern/code_signing/xnu.c`：不该走到的调用直接 panic（`xnu_image4_monitor_trap()`）；只是通知监视器的，记一条日志并返回 `ENOTSUP`（`xnu_image4_set_bnch_shadow()`、`xnu_image4_set_release_type()`）。按用途，54 和 55 属于前者，52 和 53 属于后者。
 
@@ -242,10 +242,10 @@ Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项�
 配对表由三处配置启用：
 
 1. `board.toml` 的 `tool` 是 `scripts/prelink_pairs.py`。UniXNU 会把本仓库的 `scripts/` 复制进构建树。
-2. 系统配置的补丁系列选用 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`，同一版本的 iPadOS 配置也用它。它补上 Darwin 26 的 8 个内核接口，还更新了 AMFI 接口结构 `amfi_t` 和一个 MAC 策略回调的参数。V57AP 的 AMFI 登记的是多一个函数的新结构，没有这个补丁，配对齐全也会调错函数。
+2. 系统配置的补丁系列选用 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`，同一版本的 iPadOS 配置也用它。它补上 Darwin 26 新增的内核接口，这些组件用到其中 8 个。它还更新了 AMFI 接口结构 `amfi_t`，并给 MAC 策略回调 `vnode_check_lookup_preflight` 加了一个参数。V57AP 的 AMFI 登记的是多一个函数的新结构，没有这个补丁，配对齐全也会调错函数。
 3. `roots` 有 `!com.apple.driver.ApplePMGR`。
 
-2027-01-02 用这组配置和 Linux 工具链从头运行 K2、K3 和 K4。K2、K3 通过，K4 停在上面 4 个未确认的地址上，没有别的缺口：
+2027-01-02 用这组配置和 Linux 工具链从头运行 K2、K3 和 K4。K2、K3 通过。K4 改正了 7 个自动配对，停在上面 4 个未确认的地址上，没有别的缺口，也没有表里未写明的冲突：
 
 | 步骤 | 地址 | 引用 |
 | --- | ---: | ---: |
