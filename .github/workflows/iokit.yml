@@ -23,6 +23,7 @@ on:
       - 'unixnu.lock'
       - 'os-profiles/**'
       - 'patches/**'
+      - 'scripts/**'
       # The board and the made-up kernel of the start in QEMU.
       - 'dts/**'
       - 'tests/test_kernel_boot.py'
