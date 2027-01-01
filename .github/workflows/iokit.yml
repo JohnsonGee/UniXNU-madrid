@@ -14,13 +14,8 @@ on:
     paths:
       - '.github/workflows/iokit.yml'
       - 'package/**'
-      - 'tools/armcpu.py'
-      - 'tools/build.py'
-      - 'tools/firmware_inputs.py'
-      - 'tools/hid_*.py'
-      - 'tools/iokit.py'
-      - 'tools/link_kernel.py'
-      - 'tools/setup.py'
+      # The build and the check of the thunks use most of the tools through each other.
+      - 'tools/*.py'
       - 'board.toml'
       - 'configs/**'
       - 'feeds.toml'
