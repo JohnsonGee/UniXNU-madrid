@@ -138,13 +138,18 @@ def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, p
     return data
 
 
+def witness(*partitions):
+    """What a map says about the partition of the file, vbmeta_a and vbmeta_b"""
+    return hashlib.sha256(b"".join(hashlib.sha256(data[:32 << 20]).digest() for data in partitions)).digest()
+
+
 def file_map(found, place, extents, blocks, *, flags=0, tail=b"", **fields):
     """A map for links/FileMap.c. extents has (place in the file, place in the partition, blocks)."""
-    fields = {"magic": b"MDRFILE1", "disk": bytes(found.disk), "partition": bytes(place.id),
+    fields = {"magic": b"MDRFILE1", "witness": bytes(32), "disk": bytes(found.disk), "partition": bytes(place.id),
               "first": place.first, "last": place.first + place.blocks - 1, "blocks": blocks,
               "block_bytes": found.unit.block_bytes, "flags": flags, "count": len(extents), "reserved": 0, **fields}
     magic = fields.pop("magic")
-    body = struct.pack("<16s16sQQQIIII", *fields.values()) + b"".join(struct.pack("<QQQ", *e) for e in extents) + tail
+    body = struct.pack("<32s16s16sQQQIIII", *fields.values()) + b"".join(struct.pack("<QQQ", *e) for e in extents) + tail
     return magic + hashlib.sha256(body).digest() + body
 
 

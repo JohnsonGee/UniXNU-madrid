@@ -5,13 +5,13 @@
 #include "links/Sha256.h"
 
 enum {
-    COVERED = offsetof(struct MdrFileHeader, disk),  // the digest is of the bytes from here on
+    COVERED = offsetof(struct MdrFileHeader, witness),  // the digest is of the bytes from here on
     // FIEMAP_EXTENT_LAST and FIEMAP_EXTENT_MERGED, which F2FS sets for every extent. All other flags are about blocks
     // that do not hold the bytes of the file, or that are not its own.
     HARMLESS = 0x1001
 };
 
-_Static_assert(sizeof(struct MdrFileHeader) == 112 && sizeof(struct MdrExtent) == 24, "the format has no padding");
+_Static_assert(sizeof(struct MdrFileHeader) == 144 && sizeof(struct MdrExtent) == 24, "the format has no padding");
 
 static bool same(const void *a, const void *b, size_t bytes)
 {
@@ -32,16 +32,73 @@ static enum MdrFileFault check_header(const struct MdrFileHeader *h, const uint8
     return same(digest, h->digest, sizeof(digest)) ? MDR_FILE_OK : MDR_FILE_DIGEST;
 }
 
-// The table has every identity once.
-static const struct MdrPartition *find(const struct MdrPartitionTable *table, const struct MdrFileHeader *h)
+// The partitions of the witness, the one with the file first
+enum { FILE_SYSTEM, VBMETA_A, VBMETA_B, PLACES };
+
+struct Place {
+    struct MdrStorageUnit unit;
+    struct MdrExtent extent;
+    uint32_t found;
+};
+
+struct Search {
+    const struct MdrFileHeader *header;
+    struct Place places[PLACES];
+};
+
+static void note(struct Place *place, const struct MdrPartitionTable *table, const struct MdrPartition *p)
 {
-    if (!same(table->disk, h->disk, sizeof(h->disk)) || table->unit.block_bytes != h->block_bytes) return NULL;
-    for (uint32_t i = 0; i < table->count; ++i) {
-        const struct MdrPartition *p = &table->list[i];
-        if (same(p->id, h->partition, sizeof(p->id)))
-            return p->first == h->first && p->first + p->blocks - 1 == h->last ? p : NULL;
+    if (!p) return;
+    *place = (struct Place){table->unit, {0, p->first, p->blocks}, place->found + 1};
+}
+
+// A unit whose table has a fault has no partitions here.
+static bool visit(void *context, const struct MdrPartitionTable *table, enum MdrTableFault fault)
+{
+    struct Search *s = context;
+    (void)fault;
+    note(&s->places[VBMETA_A], table, mdr_table_find(table, "vbmeta_a"));
+    note(&s->places[VBMETA_B], table, mdr_table_find(table, "vbmeta_b"));
+    if (!same(table->disk, s->header->disk, sizeof(table->disk))) return true;
+    for (uint32_t i = 0; i < table->count; ++i)
+        if (same(table->list[i].id, s->header->partition, sizeof(table->list[i].id)))
+            note(&s->places[FILE_SYSTEM], table, &table->list[i]);
+    return true;
+}
+
+static bool is_there(const struct Search *s)
+{
+    const struct Place *p = &s->places[FILE_SYSTEM];
+    for (unsigned i = 0; i < PLACES; ++i) if (s->places[i].found != 1) return false;
+    return p->extent.first == s->header->first && p->extent.first + p->extent.blocks - 1 == s->header->last &&
+           p->unit.block_bytes == s->header->block_bytes;
+}
+
+static bool add(void *sum, uint64_t offset, const uint8_t *data, uint32_t bytes)
+{
+    (void)offset;
+    mdr_sha256_add(sum, data, bytes);
+    return true;
+}
+
+static enum MdrFileFault check_witness(const struct Search *s, struct MdrStorageQueue *q, uint8_t *page)
+{
+    struct MdrSha256 all, one;
+    uint8_t digest[MDR_SHA256_BYTES];
+    mdr_sha256_start(&all);
+    for (unsigned i = 0; i < PLACES; ++i) {
+        const struct Place *p = &s->places[i];
+        const struct MdrDisk disk = {q, p->unit, p->extent.blocks, &p->extent, 1};
+        const uint64_t most = MDR_FILE_WITNESS / p->unit.block_bytes;
+        const uint64_t blocks = disk.blocks < most ? disk.blocks : most;
+        uint64_t done;
+        mdr_sha256_start(&one);
+        if (mdr_disk_read(&disk, 0, blocks, page, add, &one, &done) != MDR_DISK_DONE) return MDR_FILE_READ;
+        mdr_sha256_end(&one, digest);
+        mdr_sha256_add(&all, digest, sizeof(digest));
     }
-    return NULL;
+    mdr_sha256_end(&all, digest);
+    return same(digest, s->header->witness, sizeof(digest)) ? MDR_FILE_OK : MDR_FILE_CHANGED;
 }
 
 // Heap sort. It needs no memory, and no order of the extents makes it slow.
@@ -70,7 +127,7 @@ static void sort(struct MdrExtent *list, uint32_t count, bool in_file)
 }
 
 static enum MdrFileFault check_extents(struct MdrExtent *list, uint32_t count, uint64_t blocks,
-                                       const struct MdrPartition *p)
+                                       const struct MdrExtent *p)
 {
     uint64_t next = 0;
     for (uint32_t i = 0; i < count; ++i) {
@@ -89,21 +146,23 @@ static enum MdrFileFault check_extents(struct MdrExtent *list, uint32_t count, u
 }
 
 enum MdrFileFault mdr_file_open(struct MdrDisk *d, struct MdrExtent *extents, uint32_t room, struct MdrStorageQueue *q,
-                                const struct MdrPartitionTable *table, const void *map, size_t bytes)
+                                uint8_t *page, struct MdrPartitionTable *table, const void *map, size_t bytes)
 {
     struct MdrFileHeader h;
-    if (!d || !extents || !q || !table || !map || bytes < sizeof(h)) return MDR_FILE_FORMAT;
-    *d = (struct MdrDisk){q, table->unit, 0, extents, 0};
-    if (!mdr_disk_present(d)) return MDR_FILE_GONE;
+    struct Search s = {.header = &h};
+    if (!d || !extents || !q || !page || !table || !map || bytes < sizeof(h)) return MDR_FILE_FORMAT;
+    *d = (struct MdrDisk){.queue = q, .extents = extents};
     __builtin_memcpy(&h, map, sizeof(h));
-    const enum MdrFileFault fault = check_header(&h, map, bytes, room);
+    enum MdrFileFault fault = check_header(&h, map, bytes, room);
     if (fault) return fault;
-    const struct MdrPartition *p = find(table, &h);
-    if (!p) return MDR_FILE_PARTITION;
     if (h.flags & ~(uint32_t)HARMLESS) return MDR_FILE_FLAGS;
+    if (!mdr_disk_scan(q, page, table, visit, &s)) return MDR_FILE_READ;
+    if (!is_there(&s)) return MDR_FILE_PARTITION;
     __builtin_memcpy(extents, (const uint8_t *)map + sizeof(h), h.count * sizeof(*extents));
-    const enum MdrFileFault wrong = check_extents(extents, h.count, h.blocks, p);
-    if (wrong) return wrong;
+    fault = check_extents(extents, h.count, h.blocks, &s.places[FILE_SYSTEM].extent);
+    if (!fault) fault = check_witness(&s, q, page);
+    if (fault) return fault;
+    d->unit = s.places[FILE_SYSTEM].unit;
     d->blocks = h.blocks;
     d->count = h.count;
     return MDR_FILE_OK;
