@@ -112,7 +112,7 @@ class Steps(unittest.TestCase):
         self.assertRegex(self.out, r"^K4: \d+ addresses without a counterpart, \d+ references\n")
         # No path, digest or byte of the record
         self.assertNotRegex(self.out, r"/|[0-9a-f]{17}")
-        self.assertEqual(self.command[1:3], ["build", "prelink"])
+        self.assertEqual(self.command, tool.host.driver("build", "prelink", *tool.unixnu_options()))
         self.assertNotIn("--allow-missing", self.command)
 
     def test_gap_list(self):
@@ -160,7 +160,7 @@ class Steps(unittest.TestCase):
         tool.iokit.cli.cmd_defconfig(tool.iokit.cli.Context(tool.iokit.cli.parser().parse_args(
             ["defconfig", "madrid_defconfig", *args])))
         ctx = tool.iokit.cli.Context(tool.iokit.cli.parser().parse_args(["status", *args]))
-        with patch.object(tool.subprocess, "run") as run:
+        with patch.object(tool.host, "MACOS", True), patch.object(tool.subprocess, "run") as run:
             tool.reference(ctx)
         command, env = run.call_args.args[0], run.call_args.kwargs["env"]
         self.assertTrue((UNIXNU / "scripts" / Path(command[1]).name).is_file())

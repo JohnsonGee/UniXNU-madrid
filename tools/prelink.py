@@ -4,7 +4,7 @@
 """Prelink the kernel of tools/link_kernel.py with the components of V57AP and check the result (K4).
 
 Writes kernel/kernel.macho over the native kernel, of which a copy stays in KEEP. The report of a good prelink goes
-to KEEP/report.json, which the start in QEMU (K5) reads. Needs Xcode and about one more
+to KEEP/report.json, which the start in QEMU (K5) reads. Needs what built the kernel and about one more
 build of XNU. If a component calls a function of the kernel that has no counterpart, this fails and lists the gaps.
 The output has public names, addresses, sizes and digests only. docs/prelink-check.md has the background.
 """
@@ -19,6 +19,7 @@ import sys
 
 from build import UNIXNU, unixnu_options
 import hid_bindings as hid
+import host
 import iokit
 import prelink_check
 from tree import require
@@ -55,7 +56,8 @@ def reference(ctx):
                                         "UNIXNU_XNU_TARGET")}
     env["XNU_ARM64_16K_PAGES"] = kernel.xnu_env(ctx)["XNU_ARM64_16K_PAGES"]
     script = ctx.tree / "scripts/build-fileset-release-reference.py"
-    subprocess.run([sys.executable, script, "--tree", ctx.tree, "--lto"], env={**os.environ, **env}, check=True)
+    subprocess.run([sys.executable, script, "--tree", ctx.tree, "--lto"], check=True,
+                   env={**os.environ, **host.reference_env(ctx), **env})
 
 
 def gaps(record):
@@ -79,7 +81,7 @@ def emit(ctx):
     """Only prelink. UniXNU takes the kernelcache out of the archive of the OS profile and checks its digest."""
     failed = ctx.work / "kernel/kernel.failed.json"
     failed.unlink(missing_ok=True)   # from an earlier run
-    done = subprocess.run([UNIXNU / "unixnu", "build", "prelink", *unixnu_options()], cwd=UNIXNU)
+    done = subprocess.run(host.driver("build", "prelink", *unixnu_options()), cwd=UNIXNU)
     if failed.is_file():
         print("\n".join(gaps(json.loads(failed.read_text("utf8")))), flush=True)
     require(not done.returncode, "the prelink failed")
@@ -99,8 +101,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("keep", type=Path, metavar="KEEP", help="folder for the native kernel and the report")
     keep = parser.parse_args().keep.resolve()
-    if sys.platform != "darwin":
-        sys.exit("The prelink needs the native kernel and a reference kernel, which Xcode on macOS builds.")
+    host.require_kernel()
     require(iokit.git(UNIXNU, "rev-parse", "HEAD") == iokit.CORE_PIN[1], "UniXNU revision")
     ctx = iokit.cli.Context(iokit.cli.parser().parse_args(["status", *unixnu_options()]))
     native = save(ctx, keep)
