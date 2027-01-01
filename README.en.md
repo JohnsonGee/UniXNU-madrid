@@ -8,7 +8,7 @@
 `madrid` is the code name of the phone, which has a Snapdragon 8 Elite Extreme Gen 6. The project builds on [UniXNU](https://github.com/UniXNU/UniXNU). Its goal is to start iOS 27 and then to support all of the hardware.
 
 > [!WARNING]
-> **This cannot be installed yet.** There is no boot image. Results come from host builds, offline checks and simulated hardware. Nothing has run on a phone. Do not flash anything.
+> **This cannot be installed yet.** There is no boot image for the phone. Results come from host builds, offline checks, simulated hardware and QEMU. Nothing has run on a phone. Do not flash anything.
 
 ## Progress
 
@@ -26,7 +26,7 @@ Updated 2027-01-02.
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
 | Build inputs | [2,074 board properties](docs/stock-diff.md) matched; [hashes of the stock tree and 40 charging modules](docs/firmware-inputs.md) verified | Check actual V57AP components and pin both trust cache digests |
 | Boot memory | [64 fixed reservations and 12 dynamic requests](docs/memory-map.md) identified; [Apple device tree generated and read back](docs/boot-layout.md) with a synthetic layout | Confirm DRAM banks, dynamic placements and framebuffer |
-| UEFI and DarwinBoot | Reproducible build, [shows the boot menu in QEMU](docs/testing.md), switches off when there is nothing to start | Hand memory map and framebuffer to a test program |
+| UEFI and DarwinBoot | Reproducible build; [menu and ARM64 guest handoff in QEMU](docs/testing.md) with memory, framebuffer, 16 KiB page and timer interrupt checks | Boot prelinked XNU in QEMU |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
 | Kernel and boot image | Both board archives built; [macOS built the IOKit services and HID thunks](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | Link the DEVELOPMENT kernel |

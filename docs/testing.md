@@ -97,6 +97,17 @@ MDR_FIRMWARE="$PWD/build/uefi/MADRID_QEMU.fd" python3 tests/test_handoff.py -v
 - 串口必须依次出现 `B1: ENTRY`、`MEMORY`、`VIDEO`、`MMU 16K OK`、`TIMER IRQ OK` 和 `PASS`。截断的设备树须被 DarwinBoot 拒绝并回到菜单；多了后缀的命令行须被客体拒绝。
 - 没有 `MDR_FIRMWARE` 时检查客体编译和文件结构；装有 QEMU 时还直接加载一组合成参数，分别破坏设备树地址、步幅和命令行，确认客体拒绝。缺 `ld.lld` 时这两项跳过。即使通过完整交接，日志阶段仍是 `handoff`，XNU 启动和板级服务匹配由 K5 单独验证。
 
+[`c3d0cdf` 的 QEMU 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488416/job/164689181283)：两次构建的固件 SHA-256 均为 `a301fc44c858c5a8a5bcd9c6110ffc325aa1a6a04405949a2a3676bafcdb238b`。7 项固件测试和 5 项交接测试全部通过。以下是该次虚拟机地址，不能用于手机。`MEMORY` 依次是窗口基址、大小、已用区域末端、设备树字节数；`VIDEO` 是帧缓冲基址、每行字节数、宽度和高度。
+
+```text
+B1: ENTRY
+B1: MEMORY 0x000000004a000000 0x0000000010000000 0x000000004a108000 0x00000000000030b0
+B1: VIDEO 0x00000000bf570000 0x0000000000001000 0x0000000000000400 0x0000000000000300
+B1: MMU 16K OK
+B1: TIMER IRQ OK
+B1: PASS
+```
+
 ## 结果的含义
 
 | 说法 | 证明了什么 |
