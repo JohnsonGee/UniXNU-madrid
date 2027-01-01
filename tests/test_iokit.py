@@ -3,6 +3,7 @@
 
 """Check the macOS object builder without requiring an SDK or a kernelcache."""
 from copy import deepcopy
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -110,10 +111,23 @@ class IOKit(unittest.TestCase):
     def test_link_map(self):
         inputs = ["libmdr.a(board-Board.o)", "libmdr-charging.a[4](linux-LinuxRuntime.o)", *link.OBJECTS]
         text = "# Object files:\n" + "".join(f"[{i:3}] /work/madrid/{n}\n" for i, n in enumerate(inputs, 1))
-        link.check_map(text + "# Sections:\n")
+        stream = BytesIO(text.encode() + b"# Sections:\n# Symbols:\n\x86\n")
+        link.check_map(stream)
+        self.assertEqual(stream.read(), b"# Symbols:\n\x86\n")
+        link.check_map(BytesIO(text.encode().replace(b"/work/", b"/\x86/")))
         for missing in inputs:
             with self.assertRaises(ValueError, msg=missing):
-                link.check_map(text.replace(missing, "unrelated.o") + f"# Dead Stripped Symbols:\n[  9] {missing}\n")
+                broken = text.replace(missing, "unrelated.o") + f"# Dead Stripped Symbols:\n[  9] {missing}\n"
+                link.check_map(BytesIO(broken.encode()))
+        with self.assertRaisesRegex(ValueError, "MdrBattery"):
+            link.check_map(BytesIO(text.encode().replace(b"MdrBattery", b"Mdr\x86Battery")))
+
+    def test_kernel_names(self):
+        with patch.object(subprocess, "check_output", return_value=b"_mdr_\x86board_matches\n_linux_installed\n"):
+            names = link.kernel_names("kernel", "-U")
+        self.assertIn("_linux_installed", names)
+        self.assertNotIn("_mdr_board_matches", names)
+        self.assertEqual(len(names), 2)
 
     def test_native_stage(self):
         with tempfile.TemporaryDirectory() as out:

@@ -53,6 +53,8 @@ python3 tools/iokit.py
 
 检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、四个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。还会核对 `kernel.json` 标记和摘要，回读 51 个跳板，确认其引用 `_vm_kernel_slide` 并与仓库的地址表一致。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
 
+[`0fb338e` 的构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53180602145/job/164683227298)完成了原生链接和暂存校验，但映射文件中含有无法按 UTF-8 解码的字节。检查现在以二进制方式只读取 `# Object files:` 段。意外的字节保留在名字中，防止误认同名文件或符号。
+
 `python3 tools/check.py hid_bindings iokit` 能单独检查链接结果的读取逻辑。安装了 `ld64.lld` 时，用真实跳板和合成的入口及滑移量符号链接小型 Mach-O 文件，再改坏一处指令，确认检查拒绝；没有该链接器时跳过这一项。Ubuntu 工作流安装 `lld-19`。读取 Mach-O 需要固定版本 UniXNU 的 `kits/XnuPrelink` 子模块，已有检出可在 UniXNU 目录运行 `git submodule update --init kits/XnuPrelink`。这些检查都不能证明目标系统里的方法地址正确。
 
 ## 在 QEMU 里启动固件（B1.1）
