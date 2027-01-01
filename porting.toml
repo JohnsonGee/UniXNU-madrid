@@ -23,21 +23,24 @@ limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKe
 next_action = ["Compile the IOKit objects on macOS (K2.1) and implement the digitizer (K3.2), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
 evidence = [
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
+  { kind = "host", reference = ".github/workflows/check.yml", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator were skipped without the vendor modules, and the comparison with mkbootimg without that program. The workflow installs mkbootimg for it.", command = "python3 tools/check.py", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
 ]
 
 [[area]]
 id = "firmware"
 status = "planned"
 components = ["DarwinBoot"]
-paths = ["proprietary-files.txt", "package/uefi/**"]
+paths = ["proprietary-files.txt", "package/uefi/**", "tools/preflight.*", "tests/test_preflight.py"]
 inputs = ["The framebuffer and memory map that the boot loader of OS4.0.37.0.XEOCNXM leaves, and a UEFI build for SM8975."]
 configuration = ["DarwinBoot is selected in board.toml. There is no [firmware] table yet."]
 procedure = ["Follow tasks B1 to B3 in docs/roadmap.md."]
-findings = ["No firmware was built for this board from this repository."]
+findings = ["No firmware was built for this board from this repository.", "A test on a phone starts from a record that tools/preflight.py accepts. It has to name the phone, the release, the slot, a tried backup, tried keys for fastboot and for a restart, the stock firmware and the one fastboot boot command that the owner allowed."]
 completion = ["The firmware builds, shows its menu in QEMU and hands the kernel a memory map that keeps every reserved region."]
-limits = ["Nothing is implemented. Whether the boot loader of the phone accepts fastboot boot is not known."]
+limits = ["Only the check of the record is implemented. It cannot tell whether an answer is true. Whether the boot loader of the phone accepts fastboot boot is not known."]
 next_action = ["Describe the reserved memory in the device tree and build a UEFI that keeps the framebuffer of the boot loader."]
-evidence = []
+evidence = [
+  { kind = "host", reference = "tests/test_preflight.py", result = "A complete made-up record passes. It is refused without any single one of its 22 fields, with a wrong answer, a wrong file or any other command.", command = "python3 tools/check.py preflight", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+]
 
 [[area]]
 id = "cpu"
@@ -47,7 +50,7 @@ paths = ["package/cpu/**"]
 inputs = ["Eight CPUs, GICv3 and the 19.2 MHz timer, described in dts/sm8975.dtsi of the SoC repository."]
 configuration = ["dts/madrid.dts includes the shared description. CONFIG_XNU_ARM_DT_PLATFORM and CONFIG_XNU_ARMCPU are set."]
 procedure = ["Run python3 tools/check.py in the SoC repository, which compiles the description and checks CPUs, interrupt controller and timer."]
-findings = ["IPCC signals arrive on an extended SPI, which ArmCpu does not support. The links to other processors poll."]
+findings = ["IPCC signals arrive on an extended SPI, which ArmCpu does not support. The links to other processors poll.", "The pinned ArmCpu 3c8744f and its main branch at eac4e92 of 2026-12-28 dispatch INTID 32 to 1023 only. Task H5 waits for a version with the extended range from 4096."]
 completion = ["Every CPU starts, and timer and IPI work on each of them."]
 limits = ["Only the description exists. No CPU was started."]
 next_action = ["Boot the kernel of task K2 in QEMU with the description of this board."]
@@ -246,26 +249,30 @@ evidence = [
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/**", "package/image/**"]
+paths = ["scripts/**", "package/image/**", "tools/boot_image.py", "tests/boot_fixture.py", "tests/test_boot_image.py"]
 inputs = ["The kernelcache of 24A446 for V57AP, which every user downloads from Apple, and the limits of the boot partitions."]
 configuration = ["The archive and its hashes are in os-profiles/ios-27.0.1-24A446-v57ap/profile.toml. There is no [payload] and no [bootimg] table yet."]
 procedure = ["Follow tasks K4 and B3 in docs/roadmap.md."]
-findings = ["No image was assembled from this repository."]
+findings = ["No image was assembled from this repository.", "The size in the ARM64 header of BootShim has to cover BootShim and the whole firmware, and the address in the same header is the base of the firmware. An image without a device tree does not say which phone it is for and is refused."]
 completion = ["An image that fits the boot partition is built from a clean checkout and can be started without writing to the phone."]
-limits = ["Nothing is implemented."]
+limits = ["Only the check of a finished image is implemented. It was used on made-up images. Which header version and which size the boot loader of the phone accepts is not known."]
 next_action = ["Link the kernel first (task K2), then collect the components for the prelink step."]
-evidence = []
+evidence = [
+  { kind = "host", reference = "tests/test_boot_image.py", result = "Made-up images with the headers 0 to 4 are read back. Cut images, repeated fields, sizes that disagree, overlapping addresses, damaged firmware and other phones are refused.", command = "python3 tools/check.py boot_image", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+]
 
 [[area]]
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["package/diagnostics/**"]
+paths = ["package/diagnostics/**", "tools/boot_log.py", "tests/test_boot_log.py"]
 inputs = ["The screen of the boot loader and the reserved memory for logs."]
 configuration = ["CONFIG_XNU_DT_PANIC_REGION is set. The region is not described in the device tree yet."]
 procedure = ["Follow task B5 in docs/roadmap.md."]
-findings = ["The drivers report the result of each step to their caller, and the supply table can tell which block may still be on."]
+findings = ["The drivers report the result of each step to their caller, and the supply table can tell which block may still be on.", "Firmware cannot print after it was left, so an earlier stage after the handoff starts a new boot in a log. Before the handoff DarwinBoot can return to the menu of the same boot."]
 completion = ["A failed boot leaves a log that can be read after the restart."]
-limits = ["No log of a real boot exists."]
+limits = ["No log of a real boot exists. The stages are found in made-up logs with the lines of the pinned UniXNU and DarwinBoot sources. Nothing writes a log that survives a restart."]
 next_action = ["Reserve memory for the panic log together with the memory map (task B2)."]
-evidence = []
+evidence = [
+  { kind = "host", reference = "tests/test_boot_log.py", result = "Boots that stop at each stage, repeat or are damaged are kept apart. Made-up identifiers in 17 forms do not reach the exported log or the summary.", command = "python3 tools/check.py boot_log", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+]
