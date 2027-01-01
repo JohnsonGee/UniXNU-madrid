@@ -1,0 +1,5 @@
+# Copy this to local.toml, which Git ignores, to build against local checkouts.
+[[source]]
+kind = "soc"
+name = "sm8975"
+local = "../UniXNU-sm8975-common"

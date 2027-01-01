@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+# What tools/import_stock.py takes from the merged device tree of the phone.
+release = "OS4.0.37.0.XEOCNXM"
+sha256 = "534808a4e17e7ef797e9d5f72c07f86c96aff87ad0d3f8a3b37052c7f98d77de"
+# Nodes that dts/sm8975.dtsi already has, by label
+given = ["soc", "intc", "apps_smmu"]
+
+# The supplies and pin states of these nodes come along. Any other node that they refer to, and the
+# nodes above them, get only the provider properties.
+nodes = [
+    # Memory that the firmware shares, mailbox and hardware locks
+    "/reserved-memory/aop_cmd_db_region@81c60000", "/reserved-memory/smem_region@82700000",
+    "/soc/qcom,ipcc@1106000", "/soc/syscon@3ad3000",
+    # Wrappers of the serial buses
+    "/soc/geniqup@8c0000", "/soc/geniqup@ac0000", "/soc/geniqup@19c0000", "/soc/geniqup@1ac0000",
+    # Storage
+    "/soc/ufsphy_mem@1d80000", "/soc/ufshc@1d84000",
+    # USB
+    "/soc/ssusb@a600000", "/soc/ssusb@a600000/dwc3@a600000", "/soc/phy@fe3000", "/soc/phy@fe8000",
+    "/soc/arbiter@c400000/spmi@c437000/qcom,pmih010x@7/eusb2-repeater@fd00",
+    # PCIe and the radio chip, which also has two serial buses
+    "/soc/pcie@1c00000", "/soc/pcie@1c18000", "/soc/qcom,cnss-fig@b0000000", "/soc/bt_fig",
+    "/soc/geniqup@19c0000/spi@1990000", "/soc/geniqup@19c0000/spi@1994000",
+    # Graphics
+    "/soc/qcom,kgsl-3d0@3d00000", "/soc/kgsl-smmu@3da0000", "/soc/qcom,gmu@3d37000", "/soc/qcom,kgsl-iommu@3da0000",
+    "/soc/clock-controller@3d90000", "/soc/clock-controller@3d68024",
+    # Video
+    "/soc/qcom,vidc@2000000", "/soc/clock-controller@20f0000",
+    # Display
+    "/soc/qcom,mdss_mdp@0", "/soc/qcom,smmu_sde_unsec_cb",
+    "/soc/qcom,dsi-display-primary", "/soc/qcom,dsi-display-secondary",
+    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd",
+    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd",
+    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd/*/timing@*_120_to_1hz_index_0",
+    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd/*/timing@*_120_to_1hz_index_0",
+    # Cameras: main, front, ultra wide and telephoto
+    "/soc/geniqup@19c0000/i2c@1984000*", "/soc/geniqup@8c0000/i2c@884000*",
+    "/soc/geniqup@8c0000/i2c@880000*", "/soc/geniqup@19c0000/i2c@1988000*",
+    "/soc/clock-controller@1760000", "/soc/clock-controller@956d000",
+    "/soc/qcom,csiphy[1-4]@*",
+    "/soc/qcom,csid-lite0@92d3000", "/soc/qcom,ife-lite0@92dc000", "/soc/qcom,tpg13@93fd000",
+    "/soc/qcom,cam_smmu/msm_cam_smmu_ife",
+    # Processors with their own firmware
+    "/soc/remoteproc-mss@04000000", "/soc/remoteproc-adsp@07000000", "/soc/remoteproc-cdsp@26300000",
+    "/soc/remoteproc-soccp@a0480000", "/soc/spf_core_platform",
+    # Two interconnects with clocks of their own
+    "/soc/interconnect@f00000", "/soc/interconnect@16c0000",
+    # Touch, haptic motor, speaker amplifiers and charge pump
+    "/soc/geniqup@1ac0000/spi@1a80000*", "/soc/geniqup@1ac0000/spi@1a84000*",
+    "/soc/geniqup@8c0000/i2c@890000", "/soc/geniqup@8c0000/i2c@890000/haptic_hv@5A", "/soc/geniqup@ac0000/i2c@a8c000*",
+    "/soc/geniqup@ac0000/i2c@a94000", "/soc/geniqup@ac0000/i2c@a94000/sc8585_master@6e",
+]
+
+# Patterns of property names
+provider = [
+    "compatible", "reg", "ranges", "#*-cells", "interrupt-controller", "gpio-controller",
+    "qcom,resource-name", "qcom,regulator-type", "qcom,supported-modes",
+]
+device = [
+    "reg-names", "interrupts", "interrupts-extended", "interrupt-names", "interrupt-parent", "dma-coherent",
+    "clocks", "clock-names", "clock-rates", "clock-cntl-level", "clock-frequency", "resets", "reset-names",
+    "power-domains", "power-domain-names", "interconnects", "interconnect-names", "iommus", "iommu-map",
+    # Supplies
+    "*-supply", "*-min-microvolt", "regulator-*", "rgltr-min-voltage", "rgltr-max-voltage", "enable-active-high",
+    "qcom,init-mode",
+    # Pins
+    "*-gpio", "*-gpios", "gpio", "gpios", "gpio-reset", "gpio-custom1", "pinctrl-[01]",
+    # Settings of single devices
+    "spi-max-frequency", "goodix,max-[xy]", "cell-index", "csiphy-sd-index", "aon-camera-id",
+    "qcom,usb3-phy-eye-seq", "qcom,param-override-seq", "qcom,mdss-pan-physical-*", "qcom,mdss-dsi-panel-width",
+    "qcom,mdss-dsi-panel-height",
+]
+# These name no supply.
+ignore = ["depends-on-supply", "proxy-supply"]
+
+# Properties that the named nodes lose
+[without]
+# Left over from the board of the chip vendor. The phone uses several of these pins for other supplies.
+"/soc/qcom,dsi-display-*" = ["pinctrl-*"]
+# A number and not an address
+"/soc/gpio-regulator@*" = ["reg"]

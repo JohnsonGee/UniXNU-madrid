@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2027, JohnsonGee
+
+// The Xiaomi 18 Pro Max. stock.dtsi is what the stock firmware says about the hardware. This file
+// adds what it leaves open. tools/board.py makes the tables of the drivers from both.
+/dts-v1/;
+/include/ "sm8975.dtsi"
+/include/ "stock.dtsi"
+
+/ {
+    model = "Xiaomi 18 Pro Max";
+    compatible = "xiaomi,madrid", "qcom,sm8975";
+
+    // Two names for the kernel to match. The addresses are compiled into its drivers. Neither
+    // may start from here yet: with "okay" the drivers would take over running hardware.
+    peripherals {
+        compatible = "xiaomi,madrid-peripherals";
+        unixnu,adt-name = "madrid-peripherals";
+        status = "disabled";
+    };
+
+    // The property xiaomi,allow-charge-pump would let the charge pump feed the battery.
+    charger {
+        compatible = "xiaomi,madrid-charger";
+        unixnu,adt-name = "madrid-charger";
+        status = "disabled";
+    };
+};
+
+// The panel below each touch controller, of which all revisions have the same size, and what the
+// controller has to report about itself. The stock tree does not have the product and version.
+&{/soc/geniqup@1ac0000/spi@1a80000/goodix_gt9926@0} {
+    panel = <&dsi_madrid_42_02_0a_prim_dsc_cmd>;
+    xiaomi,product = "9926N";
+    xiaomi,version = [05 80 ff 41];
+};
+&{/soc/geniqup@1ac0000/spi@1a84000/goodix_gt9615v@0} {
+    panel = <&dsi_madrid_42_06_0a_sec_dsc_cmd>;
+    xiaomi,product = "9615V";
+    xiaomi,version = [05 80 03 23];
+};
+// The stock node also covers the receiver in front of this write engine.
+&cam_vfe_lite0 {
+    reg = <0 0x92dc000 0 0x9000>;
+};
+
+// PMIC pins that switch a supply. The drivers write the input voltage and the strength of their
+// outputs, but the stock tree has neither for the nodes below and only the voltage for bt_uwb_en.
+// The values are assumptions until the registers are read on a phone. The stock tree uses gpio9 of
+// the first PMIC with input 2 and gpio10 of the second one with input 1, for the panel of another board.
+&bt_uwb_en {
+    qcom,drive-strength = <1>;
+};
+&pmh0110_d_gpios {
+    touch_avdd_second_on: touch-avdd-second-on {
+        pins = "gpio9";
+        function = "normal";
+        power-source = <2>;
+        qcom,drive-strength = <1>;
+    };
+};
+&touch_avdd_vreg_second {
+    pinctrl-0 = <&touch_avdd_second_on>;
+};
+&pmh0110_f_gpios {
+    camera_wide_on: camera-wide-on {
+        pins = "gpio10", "gpio11";
+        function = "normal";
+        power-source = <1>;
+        qcom,drive-strength = <1>;
+    };
+};
+&camera_wide_avdd_ldo {
+    pinctrl-0 = <&camera_wide_on>;
+};
+&camera_wide_dvdd_ldo {
+    pinctrl-0 = <&camera_wide_on>;
+};
+&pmh0110_g_gpios {
+    camera_vaf_on: camera-vaf-on {
+        pins = "gpio9";
+        function = "normal";
+        power-source = <1>;
+        qcom,drive-strength = <1>;
+    };
+};
+&camera_wide_tele_vaf_ldo {
+    pinctrl-0 = <&camera_vaf_on>;
+};

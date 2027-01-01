@@ -1,0 +1,346 @@
+{
+ "ota": "OS4.0.37.0.XEOCNXM",
+ "metadata_sha256": "49acf0370372cbd19db3b3e0f9d0c0cb87fe70e31f0483600b5bdfa24c72d606",
+ "odm_sha256": "e3d5da953d7f674337a8cdda331d4a4fe76f92c7a0aee6d5e9249e4cbd7884ba",
+ "step": ["setting", "value", "delay in ms"],
+ "skipped": {
+  "source": "cam_sensor_get_skip_power_check in camera.ko, by major (hwid.hwid_value >> 16) and minor (& 0xffff)",
+  "setting": "CUSTOM_REG3",
+  "VIO instead on": ["0.0", "0.1", "1.0", "1.1", "1.6", "1.7", "1.9", "2.0", "2.9", "16.0", "17.0", "17.1", "17.8",
+                     "18.0", "48.1", "49.0", "49.1", "49.8", "50.0"]
+ },
+ "modules": {
+  "madrid_front_a": {"bytes": 901796, "sha256": "5d220dc738886c3ef824638effbe590ba1fe5e0e9ef5d713ca80bde2b93b60b0"},
+  "madrid_front_b": {"bytes": 901246, "sha256": "8c7f535af647138760365add36dc80c663ef10d4a612b94a617a0fa35db502f8"},
+  "madrid_tele_a": {"bytes": 2243934, "sha256": "810d82e0ed78128bec251e3a6f1a35d3cb51268f40178ef3323c399a6bcff858"},
+  "madrid_tele_b": {"bytes": 2230075, "sha256": "51c896bbcf8223b31c23b5e917eb999127769c2e69976c4784704c104b9b38c3"},
+  "madrid_ultra_a": {"bytes": 1265074, "sha256": "b5688368af3a196783dab5b02a065d60b0e2d61c8f66042c9f334789ce256d41"},
+  "madrid_wide_a": {"bytes": 8353546, "sha256": "1ee13a80ad2d42327f2f7548c9b210710b45cf28849e6bb0857f6a027249dbce"},
+  "madrid_wide_b": {"bytes": 8353546, "sha256": "21092ed31d7023b4f9cccc1db558ae750b1d9e8031fbfdb3c4cd20fd576e66c0"},
+  "madrid_wide_c": {"bytes": 9604100, "sha256": "0bf86a3b635f2f30fbb4cdd080cb69566f0d08b7808405a716501dec07b5f68f"},
+  "madrid_wide_d": {"bytes": 9604100, "sha256": "a6d05bbb0e7da54b84a6e8d04fa1fb72ed3d61f4b86d15ffad21fd2ac77dfc5c"}
+ },
+ "sequences": {
+  "wide": {
+   "sensor": [
+    {
+     "variants": "abcd",
+     "up": [
+      ["CUSTOM_GPIO1", 1, 0],
+      ["BOB2", 3200000, 0],
+      ["VAF", 1, 10],
+      ["CUSTOM_REG2", 1, 1],
+      ["VIO", 1, 0],
+      ["VANA", 1, 1],
+      ["CUSTOM_REG1", 1, 1],
+      ["VDIG", 1, 0],
+      ["MCLK", 19200000, 1],
+      ["RESET", 1, 12]
+     ],
+     "down": [
+      ["MCLK", 0, 0],
+      ["RESET", 0, 0],
+      ["VIO", 0, 0],
+      ["VDIG", 0, 0],
+      ["CUSTOM_REG1", 0, 0],
+      ["VANA", 0, 0],
+      ["CUSTOM_REG2", 0, 0],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 0],
+      ["CUSTOM_GPIO1", 0, 0]
+     ]
+    }
+   ],
+   "eeprom": [
+    {
+     "variants": "abcd",
+     "up": [
+      ["CUSTOM_GPIO1", 1, 0],
+      ["BOB2", 3200000, 0],
+      ["VAF", 1, 10],
+      ["CUSTOM_REG2", 1, 1],
+      ["VIO", 1, 3],
+      ["VANA", 1, 1],
+      ["CUSTOM_REG1", 1, 1],
+      ["VDIG", 1, 0],
+      ["MCLK", 19200000, 1],
+      ["RESET", 1, 12]
+     ],
+     "down": [
+      ["MCLK", 0, 0],
+      ["RESET", 0, 0],
+      ["VIO", 0, 0],
+      ["VDIG", 0, 0],
+      ["CUSTOM_REG1", 0, 0],
+      ["VANA", 0, 0],
+      ["CUSTOM_REG2", 0, 0],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 0],
+      ["CUSTOM_GPIO1", 0, 0]
+     ]
+    }
+   ],
+   "actuator": [
+    {
+     "variants": "abcd",
+     "up": [
+      ["VAF", 1, 10],
+      ["VIO", 1800000, 2]
+     ],
+     "down": [
+      ["VIO", 0, 1],
+      ["VAF", 0, 1]
+     ]
+    }
+   ],
+   "ois": [
+    {
+     "variants": "abcd",
+     "up": [
+      ["VIO", 1, 0],
+      ["CUSTOM_REG2", 1, 10]
+     ],
+     "down": [
+      ["CUSTOM_REG2", 0, 1],
+      ["VIO", 0, 1]
+     ]
+    }
+   ]
+  },
+  "front": {
+   "sensor": [
+    {
+     "variants": "ab",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 5],
+      ["VANA", 1, 1],
+      ["VIO", 1, 1],
+      ["VDIG", 1, 1],
+      ["MCLK", 19200000, 1],
+      ["RESET", 1, 10]
+     ],
+     "down": [
+      ["MCLK", 0, 1],
+      ["RESET", 0, 1],
+      ["VDIG", 0, 1],
+      ["VIO", 0, 1],
+      ["VANA", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 1]
+     ]
+    }
+   ],
+   "eeprom": [
+    {
+     "variants": "ab",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 5],
+      ["VANA", 1, 1],
+      ["VIO", 1, 3],
+      ["VDIG", 1, 1],
+      ["MCLK", 19200000, 1],
+      ["RESET", 1, 10]
+     ],
+     "down": [
+      ["MCLK", 0, 1],
+      ["RESET", 0, 1],
+      ["VDIG", 0, 1],
+      ["VIO", 0, 1],
+      ["VANA", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 1]
+     ]
+    }
+   ],
+   "actuator": [
+    {
+     "variants": "ab",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 5],
+      ["VIO", 1, 5]
+     ],
+     "down": [
+      ["VIO", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 1]
+     ]
+    }
+   ]
+  },
+  "ultra": {
+   "sensor": [
+    {
+     "variants": "a",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 5],
+      ["VANA", 1, 1],
+      ["VIO", 1, 1],
+      ["VDIG", 1, 1],
+      ["MCLK", 19200000, 1],
+      ["RESET", 1, 10]
+     ],
+     "down": [
+      ["MCLK", 0, 1],
+      ["RESET", 0, 1],
+      ["VDIG", 0, 1],
+      ["VIO", 0, 1],
+      ["VANA", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 1]
+     ]
+    }
+   ],
+   "eeprom": [
+    {
+     "variants": "a",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 5],
+      ["VANA", 1, 1],
+      ["VIO", 1, 1],
+      ["VDIG", 1, 1],
+      ["MCLK", 19200000, 1],
+      ["RESET", 1, 10]
+     ],
+     "down": [
+      ["MCLK", 0, 1],
+      ["RESET", 0, 1],
+      ["VDIG", 0, 1],
+      ["VIO", 0, 3],
+      ["VANA", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 1]
+     ]
+    }
+   ],
+   "actuator": [
+    {
+     "variants": "a",
+     "up": [
+      ["BOB", 3600000, 1],
+      ["VAF", 1, 5],
+      ["VIO", 1800000, 5]
+     ],
+     "down": [
+      ["VIO", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB", 0, 1]
+     ]
+    }
+   ]
+  },
+  "tele": {
+   "sensor": [
+    {
+     "variants": "ab",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 10],
+      ["CUSTOM_REG2", 1, 1],
+      ["CUSTOM_REG1", 1, 1],
+      ["VIO", 1, 1],
+      ["VANA", 1, 1],
+      ["VDIG", 1, 1],
+      ["RESET", 1, 1],
+      ["MCLK", 19200000, 13]
+     ],
+     "down": [
+      ["MCLK", 0, 3],
+      ["RESET", 0, 1],
+      ["VDIG", 0, 1],
+      ["VANA", 0, 1],
+      ["VIO", 0, 1],
+      ["CUSTOM_REG1", 0, 1],
+      ["CUSTOM_REG2", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 2]
+     ]
+    }
+   ],
+   "eeprom": [
+    {
+     "variants": "ab",
+     "up": [
+      ["BOB2", 3200000, 1],
+      ["VAF", 1, 10],
+      ["CUSTOM_REG2", 1, 1],
+      ["VIO", 1, 3],
+      ["CUSTOM_REG1", 1, 1],
+      ["VANA", 1, 1],
+      ["VDIG", 1, 1],
+      ["RESET", 1, 1],
+      ["MCLK", 19200000, 13]
+     ],
+     "down": [
+      ["MCLK", 0, 3],
+      ["RESET", 0, 1],
+      ["VDIG", 0, 1],
+      ["VANA", 0, 1],
+      ["CUSTOM_REG1", 0, 1],
+      ["VIO", 0, 1],
+      ["CUSTOM_REG2", 0, 1],
+      ["VAF", 0, 1],
+      ["BOB2", 0, 2]
+     ]
+    }
+   ],
+   "actuator": [
+    {
+     "variants": "ab",
+     "up": [
+      ["VAF", 1, 10],
+      ["VIO", 1, 1],
+      ["CUSTOM_REG1", 1, 1]
+     ],
+     "down": [
+      ["CUSTOM_REG1", 0, 1],
+      ["VIO", 0, 1],
+      ["VAF", 0, 1]
+     ]
+    }
+   ],
+   "ois": [
+    {
+     "variants": "a",
+     "up": [
+      ["BOB", 3600000, 1],
+      ["CUSTOM_REG2", 1, 1],
+      ["CUSTOM_REG1", 1, 1],
+      ["VIO", 1, 25],
+      ["CUSTOM_REG3", 1, 25]
+     ],
+     "down": [
+      ["CUSTOM_REG3", 0, 1],
+      ["VIO", 0, 1],
+      ["CUSTOM_REG1", 0, 0],
+      ["CUSTOM_REG2", 0, 1],
+      ["BOB", 0, 1]
+     ]
+    },
+    {
+     "variants": "b",
+     "up": [
+      ["BOB", 3600000, 1],
+      ["CUSTOM_REG1", 1, 0],
+      ["CUSTOM_REG2", 1, 0],
+      ["VIO", 1, 2],
+      ["CUSTOM_REG3", 1, 2],
+      ["RESET", 1, 1]
+     ],
+     "down": [
+      ["RESET", 0, 1],
+      ["CUSTOM_REG3", 0, 1],
+      ["VIO", 0, 1],
+      ["CUSTOM_REG2", 0, 1],
+      ["CUSTOM_REG1", 1, 0],
+      ["BOB", 0, 1]
+     ]
+    }
+   ]
+  }
+ }
+}

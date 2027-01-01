@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+schema_version = 2
+
+[board]
+name = "madrid"
+soc = "SM8975"
+soc_source = "sm8975"
+os_profile = "ios-27.0.1-24A446-v57ap"
+description = "Xiaomi 18 Pro Max"
+kit = "madrid"
+
+[arch]
+# The CPU uses pages of 16 KiB. The SMMU keeps its own tables with 4 KiB.
+page_size = 16384
+
+[components]
+# The first three are in every port. The drivers of package/ use the last two.
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "XnuPrelink",
+  "SoftwareAES",
+  "AppleKeyStoreState",
+  "DarwinBoot",
+  "GopFramebuffer",
+  "QcomGeniSpi",
+  "ArmSmmu4K",
+]
+
+[kernel]
+defconfig = "madrid_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8975.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+[device_tree]
+source = "device:dts/madrid.dts"
+include_dirs = ["soc:dts"]
+
+# There is no [userdata] table on purpose. The partition differs between the models with 256 GB, 512 GB and
+# 1 TB, and a wrong range destroys data. It is added for one phone after its own GPT was read.

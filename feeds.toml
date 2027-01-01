@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+[[source]]
+name = "sm8975"
+kind = "soc"
+git = "https://github.com/JohnsonGee/UniXNU-sm8975-common"
+commit = "bd0be7dd677a93118ea718e687aab194f3cc1794"

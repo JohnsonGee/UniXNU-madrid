@@ -1,0 +1,3417 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2027, JohnsonGee
+
+// Written by tools/import_stock.py from the device tree of the stock firmware
+// OS4.0.37.0.XEOCNXM. Do not edit. Nothing here is enabled. A node
+// without a status belongs to the one above it.
+/ {
+    reserved_memory: reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        status = "disabled";
+
+        aop_cmd_db_mem: aop_cmd_db_region@81c60000 {
+            compatible = "qcom,cmd-db";
+            reg = <0 0x81c60000 0 0x20000>;
+            status = "disabled";
+        };
+
+        smem_mem: smem_region@82700000 {
+            compatible = "qcom,smem";
+            reg = <0 0x82700000 0 0x400000>;
+            status = "disabled";
+        };
+    };
+
+    soc {
+        camera_tele_ois_iovdd_ldo: gpio-regulator@B {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_tele_ois_iovdd_ldo";
+            regulator-min-microvolt = <1200000>;
+            regulator-max-microvolt = <1200000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&tlmm 216 0>;
+            pinctrl-0 = <&cam_sensor_tele_ois_iovdd_active>;
+            pinctrl-1 = <&cam_sensor_tele_ois_iovdd_suspend>;
+            status = "disabled";
+        };
+
+        camera_tele_ois_ldo: gpio-regulator@A {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_tele_ois_ldo";
+            regulator-min-microvolt = <3300000>;
+            regulator-max-microvolt = <3300000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&tlmm 188 0>;
+            status = "disabled";
+        };
+
+        camera_wide_tele_vaf_ldo: gpio-regulator@7 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_wide_tele_vaf_ldo";
+            regulator-min-microvolt = <3300000>;
+            regulator-max-microvolt = <3300000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&pmh0110_g_gpios 9 0>;
+            status = "disabled";
+        };
+
+        camera_tele_dovdd_ldo: gpio-regulator@6 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_tele_dovdd_ldo";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <1800000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&tlmm 193 0>;
+            status = "disabled";
+        };
+
+        camera_tele_avdd_ldo: gpio-regulator@5 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_tele_avdd_ldo";
+            regulator-min-microvolt = <2200000>;
+            regulator-max-microvolt = <2200000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&tlmm 113 0>;
+            status = "disabled";
+        };
+
+        camera_wide_ois_ldo: gpio-regulator@4 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_wide_ois_ldo";
+            regulator-min-microvolt = <3300000>;
+            regulator-max-microvolt = <3300000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&tlmm 189 0>;
+            pinctrl-0 = <&cam_sensor_wide_ois_active>;
+            pinctrl-1 = <&cam_sensor_wide_ois_suspend>;
+            status = "disabled";
+        };
+
+        camera_wide_dvdd_ldo: gpio-regulator@3 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_wide_dvdd_ldo";
+            regulator-min-microvolt = <900000>;
+            regulator-max-microvolt = <900000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&pmh0110_f_gpios 11 0>;
+            status = "disabled";
+        };
+
+        camera_wide_avdd1_ldo: gpio-regulator@2 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_wide_avdd1_ldo";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <1800000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&tlmm 111 0>;
+            status = "disabled";
+        };
+
+        camera_wide_avdd_ldo: gpio-regulator@1 {
+            compatible = "regulator-fixed";
+            regulator-name = "camera_wide_avdd_ldo";
+            regulator-min-microvolt = <2800000>;
+            regulator-max-microvolt = <2800000>;
+            regulator-enable-ramp-delay = <100>;
+            enable-active-high;
+            gpio = <&pmh0110_f_gpios 10 0>;
+            status = "disabled";
+        };
+
+        bluetooth: bt_fig {
+            compatible = "qcom,wcn8850-bt";
+            clocks = <&rpmhcc 6>;
+            clock-names = "bt_rf_clk1";
+            pinctrl-0 = <&bt_uwb_en>;
+            pinctrl-1 = <&cnss_bt_sw_ctrl>;
+            qcom,wl-reset-gpio = <&pmh0104_gpios 8 0>;
+            qcom,bt-sw-ctrl-gpio = <&tlmm 18 0>;
+            qcom,bt-fmd-clk-gpio = <&pmh0104_gpios 6 0>;
+            qcom,bt-reset-gpio = <&pmh0104_gpios 5 0>;
+            qcom,bt-vdd18-aon-supply = <&L2G>;
+            qcom,bt-vdd12-io-supply = <&L1G>;
+            qcom,bt-ant-ldo-supply = <&L6K>;
+            qcom,bt-vdd-dig-supply = <&S2J>;
+            qcom,bt-vdd-aon-supply = <&S2J>;
+            qcom,bt-vdd-rfa0p75-supply = <&S2J>;
+            qcom,bt-vdd-rfa1p8-supply = <&S4C>;
+            qcom,bt-vdd-rfa1p25-supply = <&S3C>;
+            qcom,bt-vdd-wlan-aon-supply = <&S1J>;
+            status = "disabled";
+        };
+
+        display_panel_vci_madrid_sec: display_panel_vci_madrid_sec {
+            compatible = "regulator-fixed";
+            regulator-name = "display_panel_vci_madrid_sec";
+            regulator-min-microvolt = <3000000>;
+            regulator-max-microvolt = <3000000>;
+            gpio = <&tlmm 215 0>;
+            enable-active-high;
+            regulator-boot-on;
+            status = "disabled";
+        };
+
+        display_panel_vddd_madrid_sec: display_panel_vddd_madrid_sec {
+            compatible = "regulator-fixed";
+            regulator-name = "display_panel_vddd_madrid_sec";
+            regulator-min-microvolt = <1200000>;
+            regulator-max-microvolt = <1200000>;
+            gpio = <&tlmm 178 0>;
+            enable-active-high;
+            regulator-boot-on;
+            status = "disabled";
+        };
+
+        display_panel_vddio_madrid_sec: display_panel_vddio_madrid_sec {
+            compatible = "qti-regulator-fixed";
+            regulator-name = "display_panel_vddio_madrid_sec";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <1800000>;
+            regulator-enable-ramp-delay = <233>;
+            gpio = <&pmh0110_d_gpios 10 0>;
+            enable-active-high;
+            regulator-boot-on;
+            pinctrl-0 = <&sde_disp1_vddio_active>;
+            status = "disabled";
+        };
+
+        display_panel_dvdd_madrid: display_panel_dvdd_madrid {
+            compatible = "regulator-fixed";
+            regulator-name = "display_panel_dvdd_madrid";
+            regulator-min-microvolt = <1060000>;
+            regulator-max-microvolt = <1060000>;
+            gpio = <&tlmm 121 0>;
+            enable-active-high;
+            regulator-boot-on;
+            status = "disabled";
+        };
+
+        sde_dsi1: qcom,dsi-display-secondary {
+            compatible = "qcom,dsi-display";
+            qcom,platform-te-gpio = <&tlmm 87 0>;
+            sec-vddio-supply = <&display_panel_vddio_madrid_sec>;
+            sec-vddd-supply = <&display_panel_vddd_madrid_sec>;
+            sec-vci-supply = <&display_panel_vci_madrid_sec>;
+            status = "disabled";
+        };
+
+        sde_dsi: qcom,dsi-display-primary {
+            compatible = "qcom,dsi-display";
+            qcom,platform-te-gpio = <&tlmm 86 0>;
+            vddio-supply = <&L12B>;
+            vci-supply = <&L13B>;
+            dvdd-supply = <&display_panel_dvdd_madrid>;
+            status = "disabled";
+        };
+
+        wlan_fig: qcom,cnss-fig@b0000000 {
+            compatible = "qcom,cnss-fig";
+            reg = <0 0xb0000000 0 0x10000>;
+            reg-names = "smmu_iova_ipa";
+            qcom,wlan-sw-ctrl-gpio = <&tlmm 19 0>;
+            wlan-en-gpio = <&pmh0104_gpios 8 0>;
+            qcom,bt-en-gpio = <&pmh0104_gpios 5 0>;
+            qcom,sw-ctrl-gpio = <&tlmm 18 0>;
+            qcom,sw-ctrl-data-0-gpio = <&tlmm 155 0>;
+            qcom,sw-ctrl-data-1-gpio = <&tlmm 156 0>;
+            cnss-direct-cx-host-sol-init-gpio = <&tlmm 204 0>;
+            pinctrl-0 = <&cnss_wlan_en_active>;
+            pinctrl-1 = <&cnss_wlan_en_sleep>;
+            vdd-wlan-aon-supply = <&L2G>;
+            vdd-wlan-io12-supply = <&L1G>;
+            vdd-wlan-cx-supply = <&S1J>;
+            vdd-wlan-dig-supply = <&S2J>;
+            vdd-wlan-rfa1-supply = <&S4C>;
+            vdd-wlan-rfa2-supply = <&S3C>;
+            vdd-wlan-ant-share-supply = <&L3K>;
+            interconnects = <&pcie_noc 59>, <&pcie_noc 561>, <&gem_noc 33>, <&mc_virt 514>;
+            interconnect-names = "pcie_to_memnoc", "memnoc_to_ddr";
+            wcal-pbs-supply = <&WCAL_PBS>;
+            clocks = <&rpmhcc 6>;
+            clock-names = "rf_clk";
+            status = "disabled";
+        };
+
+        touch_avdd_vreg_second: touch_avdd_vreg_second {
+            gpio = <&pmh0110_d_gpios 9 0>;
+            enable-active-high;
+            regulator-name = "touch_avdd_vreg_second";
+            compatible = "regulator-fixed";
+            status = "disabled";
+        };
+
+        touch_iovdd_vreg_second: touch_iovdd_vreg_second {
+            gpio = <&tlmm 172 0>;
+            enable-active-high;
+            regulator-name = "touch_iovdd_vreg_second";
+            compatible = "regulator-fixed";
+            status = "disabled";
+        };
+
+        touch_avdd_vreg: touch_avdd_vreg {
+            gpio = <&tlmm 159 0>;
+            enable-active-high;
+            regulator-name = "touch_avdd_vreg";
+            compatible = "regulator-fixed";
+            status = "disabled";
+        };
+
+        qupv3_id_1: geniqup@ac0000 {
+            compatible = "qcom,geni-se-qup";
+            reg = <0 0xac0000 0 0x2000>;
+            clocks = <&gcc 153>, <&gcc 154>;
+            clock-names = "m-ahb", "s-ahb";
+            iommus = <&apps_smmu 0xa3 0>;
+            #address-cells = <2>;
+            #size-cells = <2>;
+            ranges;
+            dma-coherent;
+            status = "disabled";
+            i2c3: i2c@a8c000 {
+                clock-frequency = <400000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0xa8c000 0 0x4000>;
+                interrupts = <2 895 4>;
+                clocks = <&gcc 103>;
+                clock-names = "se";
+                interconnects = <&clk_virt 51>, <&clk_virt 575>, <&gem_noc 3>, <&config_noc 536>, <&aggre1_noc 57>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&qup_i2c3_data>, <&qup_i2c3_clk>;
+                pinctrl-1 = <&qup_i2c3_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                tfa98xx_3@36 {
+                    compatible = "tfa,tfa98xx";
+                    cdc-vdd-1p8-supply = <&L15B>;
+                    reset-gpio = <&tlmm 171 0>;
+                    reg = <0x36>;
+                    pinctrl-0 = <&tfa_reset_default_2>;
+                    status = "disabled";
+                };
+                tfa98xx_2@35 {
+                    compatible = "tfa,tfa98xx";
+                    cdc-vdd-1p8-supply = <&L15B>;
+                    reset-gpio = <&tlmm 107 0>;
+                    reg = <0x35>;
+                    pinctrl-0 = <&tfa_reset_default_1>;
+                    pinctrl-1 = <&rcv_gpio_high_1>;
+                    spk-sw-gpio = <&tlmm 184 0>;
+                    status = "disabled";
+                };
+                tfa98xx_1@34 {
+                    compatible = "tfa,tfa98xx";
+                    cdc-vdd-1p8-supply = <&L15B>;
+                    reset-gpio = <&tlmm 142 0>;
+                    reg = <0x34>;
+                    pinctrl-0 = <&gpio106_active>, <&tfa_reset_default_0>;
+                    pinctrl-1 = <&rcv_gpio_high_0>;
+                    spk-sw-gpio = <&tlmm 151 0>;
+                    status = "disabled";
+                };
+                wcd_usbss: wcd939x_i2c@e {
+                    interrupt-names = "usb_wcd";
+                    interrupts = <0 182 1>, <3>;
+                    interrupt-parent = <&spmi0_bus>;
+                    compatible = "qcom,wcd939x-i2c";
+                    reg = <0xe>;
+                    vdd-usb-cp-supply = <&L15B>;
+                    status = "disabled";  // in the stock tree too
+                };
+            };
+            i2c5: i2c@a94000 {
+                clock-frequency = <400000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0xa94000 0 0x4000>;
+                interrupts = <2 897 4>;
+                clocks = <&gcc 107>;
+                clock-names = "se";
+                interconnects = <&clk_virt 51>, <&clk_virt 575>, <&gem_noc 3>, <&config_noc 536>, <&aggre1_noc 57>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&qup_i2c5_data>, <&qup_i2c5_clk>;
+                pinctrl-1 = <&qup_i2c5_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                sc8585_master@6e {
+                    pinctrl-0 = <&charger_cp_nlpm_default>, <&charger_cp_int_default>;
+                    cp-nlpm-gpio = <&tlmm 105 0>;
+                    reg = <0x6e>;
+                    compatible = "sc8585_master";
+                    status = "disabled";
+                };
+            };
+        };
+
+        qupv3_id_2: geniqup@8c0000 {
+            compatible = "qcom,geni-se-qup";
+            reg = <0 0x8c0000 0 0x2000>;
+            clocks = <&gcc 155>, <&gcc 156>;
+            clock-names = "m-ahb", "s-ahb";
+            iommus = <&apps_smmu 0x23 0>;
+            #address-cells = <2>;
+            #size-cells = <2>;
+            ranges;
+            dma-coherent;
+            status = "disabled";
+            i2c8: i2c@880000 {
+                clock-frequency = <1000000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0x880000 0 0x4000>;
+                interrupts = <2 417 4>;
+                clocks = <&gcc 115>;
+                clock-names = "se";
+                interconnects = <&clk_virt 52>, <&clk_virt 576>, <&gem_noc 3>, <&config_noc 537>, <&aggre1_noc 8>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&cam_sensor_uw_scl_active>, <&cam_sensor_uw_sda_active>;
+                pinctrl-1 = <&cam_sensor_uw_scl_sda_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                actuator_ultra: qcom,actuator2 {
+                    cell-index = <2>;
+                    reg = <0xc>;
+                    compatible = "qcom,cam-i2c-actuator";
+                    cam_vaf-supply = <&L14B>;
+                    cam_vio-supply = <&L5M>;
+                    cam_bob-supply = <&BOB1>;
+                    regulator-names = "cam_vaf", "cam_vio", "cam_bob";
+                    rgltr-min-voltage = <2800000 1800000 3600000>;
+                    rgltr-max-voltage = <2800000 1800000 3600000>;
+                    status = "disabled";
+                };
+                qcom,cam-sensor2 {
+                    cell-index = <2>;
+                    reg = <0x36>;
+                    compatible = "qcom,cam-i2c-sensor";
+                    csiphy-sd-index = <2>;
+                    cam_vio-supply = <&L5M>;
+                    cam_vdig-supply = <&L2M>;
+                    cam_vana-supply = <&L6M>;
+                    cam_vaf-supply = <&L14B>;
+                    cam_bob2-supply = <&BOB2>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vio", "cam_vdig", "cam_vana", "cam_vaf", "cam_bob2";
+                    aon-camera-id = <1>;
+                    rgltr-min-voltage = <1800000 1104000 2800000 2800000 3200000>;
+                    rgltr-max-voltage = <1800000 1104000 2800000 2800000 3200000>;
+                    pinctrl-0 = <&cam_sensor_mclk2_active>, <&cam_sensor_active_rst2>;
+                    pinctrl-1 = <&cam_sensor_mclk2_suspend>, <&cam_sensor_uw_rst_suspend>;
+                    gpios = <&tlmm 91 0>, <&tlmm 3 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 6>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+                eeprom_ultra: qcom,eeprom2 {
+                    cell-index = <2>;
+                    reg = <0x50>;
+                    compatible = "qcom,cam-i2c-eeprom";
+                    cam_vio-supply = <&L5M>;
+                    cam_vdig-supply = <&L2M>;
+                    cam_vana-supply = <&L6M>;
+                    cam_vaf-supply = <&L14B>;
+                    cam_bob2-supply = <&BOB2>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vio", "cam_vdig", "cam_vana", "cam_vaf", "cam_bob2";
+                    rgltr-min-voltage = <1800000 1104000 2800000 2800000 3200000>;
+                    rgltr-max-voltage = <1800000 1104000 2800000 2800000 3200000>;
+                    pinctrl-0 = <&cam_sensor_mclk2_active>, <&cam_sensor_active_rst2>;
+                    pinctrl-1 = <&cam_sensor_mclk2_suspend>, <&cam_sensor_uw_rst_suspend>;
+                    gpios = <&tlmm 91 0>, <&tlmm 3 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 6>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+            };
+            i2c9: i2c@884000 {
+                clock-frequency = <1000000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0x884000 0 0x4000>;
+                interrupts = <2 418 4>;
+                clocks = <&gcc 117>;
+                clock-names = "se";
+                interconnects = <&clk_virt 52>, <&clk_virt 576>, <&gem_noc 3>, <&config_noc 537>, <&aggre1_noc 8>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&cam_sensor_front_scl_active>, <&cam_sensor_front_sda_active>;
+                pinctrl-1 = <&cam_sensor_front_scl_sda_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                actuator_front: qcom,actuator1 {
+                    cell-index = <1>;
+                    reg = <0xc>;
+                    compatible = "qcom,cam-i2c-actuator";
+                    cam_vaf-supply = <&L4M>;
+                    cam_vio-supply = <&L5M>;
+                    cam_bob2-supply = <&BOB2>;
+                    regulator-names = "cam_vaf", "cam_vio", "cam_bob2";
+                    rgltr-min-voltage = <2808000 1800000 3200000>;
+                    rgltr-max-voltage = <2808000 1800000 3200000>;
+                    status = "disabled";
+                };
+                qcom,cam-sensor1 {
+                    cell-index = <1>;
+                    reg = <0x10>;
+                    compatible = "qcom,cam-i2c-sensor";
+                    csiphy-sd-index = <4>;
+                    cam_vio-supply = <&L5M>;
+                    cam_vdig-supply = <&L1M>;
+                    cam_vana-supply = <&L3M>;
+                    cam_vaf-supply = <&L4M>;
+                    cam_bob2-supply = <&BOB2>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vio", "cam_vdig", "cam_vana", "cam_vaf", "cam_bob2";
+                    aon-camera-id = <0>;
+                    rgltr-min-voltage = <1800000 1104000 2800000 2808000 3200000>;
+                    rgltr-max-voltage = <1800000 1104000 2800000 2808000 3200000>;
+                    pinctrl-0 = <&cam_sensor_mclk4_active>, <&cam_sensor_active_rst4>;
+                    pinctrl-1 = <&cam_sensor_mclk4_suspend>, <&cam_sensor_suspend_rst4>;
+                    gpios = <&tlmm 93 0>, <&tlmm 7 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 10>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+                eeprom_front: qcom,eeprom1 {
+                    cell-index = <1>;
+                    reg = <0x51>;
+                    compatible = "qcom,cam-i2c-eeprom";
+                    cam_vio-supply = <&L5M>;
+                    cam_vdig-supply = <&L1M>;
+                    cam_vana-supply = <&L3M>;
+                    cam_vaf-supply = <&L4M>;
+                    cam_bob2-supply = <&BOB2>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vio", "cam_vdig", "cam_vana", "cam_vaf", "cam_bob2";
+                    rgltr-min-voltage = <1800000 1104000 2800000 2808000 3200000>;
+                    rgltr-max-voltage = <1800000 1104000 2800000 2808000 3200000>;
+                    pinctrl-0 = <&cam_sensor_mclk4_active>, <&cam_sensor_active_rst4>;
+                    pinctrl-1 = <&cam_sensor_mclk4_suspend>, <&cam_sensor_suspend_rst4>;
+                    gpios = <&tlmm 93 0>, <&tlmm 7 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 10>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+            };
+            i2c12: i2c@890000 {
+                clock-frequency = <400000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0x890000 0 0x4000>;
+                interrupts = <2 421 4>;
+                clocks = <&gcc 123>;
+                clock-names = "se";
+                interconnects = <&clk_virt 52>, <&clk_virt 576>, <&gem_noc 3>, <&config_noc 537>, <&aggre1_noc 8>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&qup_i2c12_data>, <&qup_i2c12_clk>;
+                pinctrl-1 = <&qup_i2c12_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                aw86938s: haptic_hv@5A {
+                    compatible = "awinic,haptic_hv";
+                    reg = <0x5a>;
+                    irq-gpio = <&tlmm 97 0>;
+                    reset-gpio = <&tlmm 222 0>;
+                    status = "disabled";
+                };
+            };
+        };
+
+        qupv3_id_3: geniqup@19c0000 {
+            compatible = "qcom,geni-se-qup";
+            reg = <0 0x19c0000 0 0x2000>;
+            clocks = <&gcc 157>, <&gcc 158>;
+            clock-names = "m-ahb", "s-ahb";
+            iommus = <&apps_smmu 0xc3 0>;
+            #address-cells = <2>;
+            #size-cells = <2>;
+            ranges;
+            dma-coherent;
+            status = "disabled";
+            i2c14: i2c@1984000 {
+                clock-frequency = <1000000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0x1984000 0 0x4000>;
+                interrupts = <2 647 4>;
+                clocks = <&gcc 131>;
+                clock-names = "se";
+                interconnects = <&clk_virt 53>, <&clk_virt 577>, <&gem_noc 3>, <&config_noc 538>, <&aggre1_noc 9>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&cam_sensor_wide_scl_active>, <&cam_sensor_wide_sda_active>;
+                pinctrl-1 = <&cam_sensor_wide_scl_sda_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                actuator_wide: qcom,actuator0 {
+                    cell-index = <0>;
+                    reg = <0xc>;
+                    compatible = "qcom,cam-i2c-actuator";
+                    cam_vaf-supply = <&camera_wide_tele_vaf_ldo>;
+                    cam_vio-supply = <&L5M>;
+                    regulator-names = "cam_vaf", "cam_vio";
+                    rgltr-min-voltage = <3300000 1800000>;
+                    rgltr-max-voltage = <3300000 1800000>;
+                    status = "disabled";
+                };
+                qcom,cam-sensor0 {
+                    cell-index = <0>;
+                    reg = <0x10>;
+                    compatible = "qcom,cam-i2c-sensor";
+                    csiphy-sd-index = <3>;
+                    cam_bob2-supply = <&BOB2>;
+                    cam_vana-supply = <&camera_wide_avdd_ldo>;
+                    cam_v_custom1-supply = <&camera_wide_avdd1_ldo>;
+                    cam_vio-supply = <&L5M>;
+                    cam_vdig-supply = <&camera_wide_dvdd_ldo>;
+                    cam_v_custom2-supply = <&S8F>;
+                    cam_vaf-supply = <&camera_wide_tele_vaf_ldo>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vana", "cam_v_custom1", "cam_vio", "cam_vdig", "cam_vaf", "cam_v_custom2",
+                        "cam_bob2";
+                    rgltr-min-voltage = <2800000 1800000 1800000 900000 3300000 1000000 3200000>;
+                    rgltr-max-voltage = <2800000 1800000 1800000 900000 3300000 1000000 3200000>;
+                    pinctrl-0 = <&cam_sensor_mclk1_active>, <&cam_sensor_wide_reset_active>,
+                        <&cam_sensor_wide_switch_active>;
+                    pinctrl-1 = <&cam_sensor_mclk1_suspend>, <&cam_sensor_wide_reset_suspend>,
+                        <&cam_sensor_wide_switch_suspend>;
+                    gpios = <&tlmm 90 0>, <&tlmm 112 0>, <&tlmm 73 0>;
+                    gpio-reset = <1>;
+                    gpio-custom1 = <2>;
+                    clocks = <&cambistmclkcc 4>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+                ois_wide: qcom,ois0 {
+                    cell-index = <0>;
+                    reg = <0x4e>, <0x50>, <0x40>;
+                    compatible = "qcom,cam-i2c-ois";
+                    cam_vio-supply = <&L11B>;
+                    cam_v_custom2-supply = <&camera_wide_ois_ldo>;
+                    regulator-names = "cam_vio", "cam_v_custom2";
+                    rgltr-min-voltage = <1200000 3300000>;
+                    rgltr-max-voltage = <1200000 3300000>;
+                    status = "disabled";
+                };
+                eeprom_wide: qcom,eeprom0 {
+                    cell-index = <0>;
+                    reg = <0x51>;
+                    compatible = "qcom,cam-i2c-eeprom";
+                    cam_bob2-supply = <&BOB2>;
+                    cam_vana-supply = <&camera_wide_avdd_ldo>;
+                    cam_v_custom1-supply = <&camera_wide_avdd1_ldo>;
+                    cam_vio-supply = <&L5M>;
+                    cam_vdig-supply = <&camera_wide_dvdd_ldo>;
+                    cam_v_custom2-supply = <&S8F>;
+                    cam_vaf-supply = <&camera_wide_tele_vaf_ldo>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vana", "cam_v_custom1", "cam_vio", "cam_vdig", "cam_vaf", "cam_v_custom2",
+                        "cam_bob2";
+                    rgltr-min-voltage = <2800000 1800000 1800000 900000 3300000 1000000 3200000>;
+                    rgltr-max-voltage = <2800000 1800000 1800000 900000 3300000 1000000 3200000>;
+                    pinctrl-0 = <&cam_sensor_mclk1_active>, <&cam_sensor_wide_reset_active>,
+                        <&cam_sensor_wide_switch_active>;
+                    pinctrl-1 = <&cam_sensor_mclk1_suspend>, <&cam_sensor_wide_reset_suspend>,
+                        <&cam_sensor_wide_switch_suspend>;
+                    gpios = <&tlmm 90 0>, <&tlmm 112 0>, <&tlmm 73 0>;
+                    gpio-reset = <1>;
+                    gpio-custom1 = <2>;
+                    clocks = <&cambistmclkcc 4>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+            };
+            i2c15: i2c@1988000 {
+                clock-frequency = <1000000>;
+                compatible = "qcom,geni-i2c";
+                reg = <0 0x1988000 0 0x4000>;
+                interrupts = <2 648 4>;
+                clocks = <&gcc 133>;
+                clock-names = "se";
+                interconnects = <&clk_virt 53>, <&clk_virt 577>, <&gem_noc 3>, <&config_noc 538>, <&aggre1_noc 9>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&cam_sensor_tele_scl_active>, <&cam_sensor_tele_sda_active>;
+                pinctrl-1 = <&cam_sensor_tele_scl_sda_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                actuator_tele: qcom,actuator3 {
+                    cell-index = <3>;
+                    reg = <0xc>;
+                    compatible = "qcom,cam-i2c-actuator";
+                    cam_vaf-supply = <&camera_wide_tele_vaf_ldo>;
+                    cam_vio-supply = <&L5M>;
+                    cam_v_custom1-supply = <&camera_tele_dovdd_ldo>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vaf", "cam_vio", "cam_v_custom1";
+                    rgltr-min-voltage = <3300000 1800000 1800000>;
+                    rgltr-max-voltage = <3300000 1800000 1800000>;
+                    gpios = <&tlmm 92 0>, <&tlmm 114 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 8>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+                qcom,cam-sensor3 {
+                    cell-index = <3>;
+                    reg = <0x2d>;
+                    compatible = "qcom,cam-i2c-sensor";
+                    csiphy-sd-index = <1>;
+                    cam_vana-supply = <&camera_tele_avdd_ldo>;
+                    cam_vdig-supply = <&L18B>;
+                    cam_vio-supply = <&L5M>;
+                    cam_v_custom1-supply = <&camera_tele_dovdd_ldo>;
+                    cam_v_custom2-supply = <&S4C>;
+                    cam_vaf-supply = <&camera_wide_tele_vaf_ldo>;
+                    cam_bob2-supply = <&BOB2>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vana", "cam_vdig", "cam_vio", "cam_v_custom1", "cam_vaf", "cam_v_custom2",
+                        "cam_bob2";
+                    rgltr-min-voltage = <2200000 1024000 1800000 1800000 3300000 1952000 3200000>;
+                    rgltr-max-voltage = <2200000 1024000 1800000 1800000 3300000 1952000 3200000>;
+                    pinctrl-0 = <&cam_sensor_tele_mclk3_active>, <&cam_sensor_tele_active_rst>;
+                    pinctrl-1 = <&cam_sensor_tele_mclk3_suspend>, <&cam_sensor_tele_suspend_rst>;
+                    gpios = <&tlmm 92 0>, <&tlmm 114 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 8>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+                ois_tele: qcom,ois3 {
+                    cell-index = <3>;
+                    reg = <0x78>;
+                    compatible = "qcom,cam-i2c-ois";
+                    cam_vio-supply = <&camera_tele_ois_ldo>;
+                    cam_v_custom1-supply = <&L7M>;
+                    cam_v_custom2-supply = <&camera_tele_ois_iovdd_ldo>;
+                    cam_v_custom3-supply = <&L5M>;
+                    cam_bob-supply = <&BOB1>;
+                    regulator-names = "cam_v_custom2", "cam_v_custom3", "cam_vio", "cam_v_custom1", "cam_bob";
+                    rgltr-min-voltage = <1200000 3300000 3300000 3300000 3600000>;
+                    rgltr-max-voltage = <1200000 3300000 3300000 3300000 3600000>;
+                    gpios = <&tlmm 192 0>;
+                    gpio-reset = <0>;
+                    pinctrl-0 = <&cam_sensor_tele_ois_rst_active>;
+                    pinctrl-1 = <&cam_sensor_tele_ois_rst_suspend>;
+                    status = "disabled";
+                };
+                eeprom_tele: qcom,eeprom3 {
+                    cell-index = <3>;
+                    reg = <0x54>;
+                    compatible = "qcom,cam-i2c-eeprom";
+                    cam_vana-supply = <&camera_tele_avdd_ldo>;
+                    cam_vdig-supply = <&L18B>;
+                    cam_vio-supply = <&L5M>;
+                    cam_v_custom1-supply = <&camera_tele_dovdd_ldo>;
+                    cam_v_custom2-supply = <&S4C>;
+                    cam_vaf-supply = <&camera_wide_tele_vaf_ldo>;
+                    cam_bob2-supply = <&BOB2>;
+                    power-domains = <&camcc 7>;
+                    regulator-names = "cam_vana", "cam_vdig", "cam_vio", "cam_v_custom1", "cam_vaf", "cam_v_custom2",
+                        "cam_bob2";
+                    rgltr-min-voltage = <2200000 1024000 1800000 1800000 3300000 1952000 3200000>;
+                    rgltr-max-voltage = <2200000 1024000 1800000 1800000 3300000 1952000 3200000>;
+                    pinctrl-0 = <&cam_sensor_tele_mclk3_active>, <&cam_sensor_tele_active_rst>;
+                    pinctrl-1 = <&cam_sensor_tele_mclk3_suspend>, <&cam_sensor_tele_suspend_rst>;
+                    gpios = <&tlmm 92 0>, <&tlmm 114 0>;
+                    gpio-reset = <1>;
+                    clocks = <&cambistmclkcc 8>;
+                    clock-names = "cam_clk";
+                    clock-cntl-level = "nominal";
+                    clock-rates = <19200000>;
+                    status = "disabled";
+                };
+            };
+            spi17: spi@1990000 {
+                compatible = "qcom,geni-spi";
+                reg = <0 0x1990000 0 0x4000>;
+                interrupts = <2 650 4>;
+                clocks = <&gcc 137>;
+                clock-names = "se";
+                interconnects = <&clk_virt 53>, <&clk_virt 577>, <&gem_noc 3>, <&config_noc 538>, <&aggre1_noc 9>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&qup_spi17_miso>, <&qup_spi17_mosi>, <&qup_spi17_clk>, <&qup_spi17_cs>;
+                pinctrl-1 = <&qup_spi17_sleep>, <&qup_spi17_cs_sleep>, <&qup_spi17_miso_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+            };
+            spi18: spi@1994000 {
+                compatible = "qcom,geni-spi";
+                reg = <0 0x1994000 0 0x4000>;
+                interrupts = <2 651 4>;
+                clocks = <&gcc 139>;
+                clock-names = "se";
+                interconnects = <&clk_virt 53>, <&clk_virt 577>, <&gem_noc 3>, <&config_noc 538>, <&aggre1_noc 9>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&qup_spi18_miso>, <&qup_spi18_mosi>, <&qup_spi18_clk>, <&qup_spi18_cs>;
+                pinctrl-1 = <&qup_spi18_sleep>, <&qup_spi18_cs_sleep>, <&qup_spi18_miso_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+            };
+        };
+
+        qupv3_id_4: geniqup@1ac0000 {
+            compatible = "qcom,geni-se-qup";
+            reg = <0 0x1ac0000 0 0x2000>;
+            clocks = <&gcc 159>, <&gcc 160>;
+            clock-names = "m-ahb", "s-ahb";
+            iommus = <&apps_smmu 0x123 0>;
+            #address-cells = <2>;
+            #size-cells = <2>;
+            ranges;
+            dma-coherent;
+            status = "disabled";
+            spi19: spi@1a80000 {
+                compatible = "qcom,geni-spi";
+                reg = <0 0x1a80000 0 0x4000>;
+                interrupts = <2 920 4>;
+                clocks = <&gcc 143>;
+                clock-names = "se";
+                interconnects = <&clk_virt 54>, <&clk_virt 578>, <&gem_noc 3>, <&config_noc 539>, <&aggre1_noc 10>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&mi_ts_spi_mosi_active>, <&mi_ts_spi_miso_active>, <&mi_ts_spi_clk_active>,
+                    <&mi_ts_spi_cs_active>;
+                pinctrl-1 = <&mi_ts_spi_sleep>, <&mi_ts_spi_cs_sleep>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                goodix_gt9926@0 {
+                    pinctrl-1 = <&mi_ts_int_suspend_first>, <&mi_ts_reset_suspend_first>, <&mi_ts_tpsync_suspend>;
+                    pinctrl-0 = <&mi_ts_int_active_first>, <&mi_ts_reset_active_first>, <&mi_ts_tpsync_active>;
+                    goodix,max-y = <2624>;
+                    goodix,max-x = <1208>;
+                    goodix,tpsync-gpio = <&tlmm 223 0>;
+                    goodix,reset-gpio = <&tlmm 66 0>;
+                    goodix,irq-gpio = <&tlmm 158 8200>;
+                    avdd-supply = <&touch_avdd_vreg>;
+                    iovdd-supply = <&L10B>;
+                    interrupts = <158 8200>;
+                    interrupt-parent = <&tlmm>;
+                    spi-max-frequency = <15000000>;
+                    reg = <0>;
+                    compatible = "goodix,gt9926";
+                    status = "disabled";
+                };
+            };
+            spi20: spi@1a84000 {
+                compatible = "qcom,geni-spi";
+                reg = <0 0x1a84000 0 0x4000>;
+                interrupts = <2 921 4>;
+                clocks = <&gcc 145>;
+                clock-names = "se";
+                interconnects = <&clk_virt 54>, <&clk_virt 578>, <&gem_noc 3>, <&config_noc 539>, <&aggre1_noc 10>,
+                    <&mc_virt 514>;
+                interconnect-names = "qup-core", "qup-config", "qup-memory";
+                pinctrl-0 = <&mi_ts_spi_mosi_active_second>, <&mi_ts_spi_miso_active_second>,
+                    <&mi_ts_spi_clk_active_second>, <&mi_ts_spi_cs_active_second>;
+                pinctrl-1 = <&mi_ts_spi_sleep_second>, <&mi_ts_spi_cs_sleep_second>;
+                #address-cells = <1>;
+                #size-cells = <0>;
+                status = "disabled";
+                goodix_gt9615v@0 {
+                    pinctrl-1 = <&mi_ts_int_suspend>, <&mi_ts_reset_suspend>;
+                    pinctrl-0 = <&mi_ts_int_active>, <&mi_ts_reset_active>;
+                    goodix,max-y = <596>;
+                    goodix,max-x = <976>;
+                    goodix,irq-gpio = <&tlmm 174 8200>;
+                    goodix,reset-gpio = <&tlmm 221 0>;
+                    avdd-supply = <&touch_avdd_vreg_second>;
+                    iovdd-supply = <&touch_iovdd_vreg_second>;
+                    interrupts = <174 8200>;
+                    interrupt-parent = <&tlmm>;
+                    spi-max-frequency = <15000000>;
+                    reg = <0>;
+                    compatible = "goodix,gt9615";
+                    status = "disabled";
+                };
+            };
+        };
+
+        pmic_arbiter: arbiter@c400000 {
+            compatible = "qcom,canoe-spmi-pmic-arb";
+            reg = <0 0xc400000 0 0x3000>, <0 0xc900000 0 0x400000>, <0 0xc4c0000 0 0x400000>, <0 0xc403000 0 0x8000>;
+            #address-cells = <2>;
+            #size-cells = <2>;
+            ranges;
+            status = "disabled";
+            spmi0_bus: spmi@c426000 {
+                reg = <0 0xc426000 0 0x4000>, <0 0xc8c0000 0 0x10000>, <0 0xc42a000 0 0x8000>;
+                interrupt-controller;
+                #interrupt-cells = <4>;
+                #address-cells = <2>;
+                #size-cells = <0>;
+                pmh0110_g: pmh0110@6 {
+                    #size-cells = <0>;
+                    #address-cells = <1>;
+                    reg = <6 0>;
+                    compatible = "qcom,spmi-pmic";
+                    status = "disabled";
+                    pmh0110_g_gpios: pinctrl@8800 {
+                        #interrupt-cells = <2>;
+                        interrupt-controller;
+                        #gpio-cells = <2>;
+                        gpio-controller;
+                        reg = <0x8800>;
+                        compatible = "qcom,pmh0110-gpio";
+                        status = "disabled";
+                    };
+                };
+                pmh0110_f: pmh0110@5 {
+                    #size-cells = <0>;
+                    #address-cells = <1>;
+                    reg = <5 0>;
+                    compatible = "qcom,spmi-pmic";
+                    status = "disabled";
+                    pmh0110_f_gpios: pinctrl@8800 {
+                        #interrupt-cells = <2>;
+                        interrupt-controller;
+                        #gpio-cells = <2>;
+                        gpio-controller;
+                        reg = <0x8800>;
+                        compatible = "qcom,pmh0110-gpio";
+                        status = "disabled";
+                    };
+                };
+                pmh0110_d: pmh0110@3 {
+                    #size-cells = <0>;
+                    #address-cells = <1>;
+                    reg = <3 0>;
+                    compatible = "qcom,spmi-pmic";
+                    status = "disabled";
+                    pmh0110_d_gpios: pinctrl@8800 {
+                        #interrupt-cells = <2>;
+                        interrupt-controller;
+                        #gpio-cells = <2>;
+                        gpio-controller;
+                        reg = <0x8800>;
+                        compatible = "qcom,pmh0110-gpio";
+                        status = "disabled";
+                        sde_disp1_vddio_active: sde_disp1_vddio_active {
+                            pins = "gpio10";
+                            function = "normal";
+                            input-disable;
+                            output-enable;
+                            bias-disable;
+                            power-source = <1>;
+                            qcom,drive-strength = <2>;
+                        };
+                    };
+                };
+            };
+            spmi1_bus: spmi@c437000 {
+                reg = <0 0xc437000 0 0x4000>, <0 0xc8d0000 0 0x10000>, <0 0xc43b000 0 0x8000>;
+                interrupt-controller;
+                #interrupt-cells = <4>;
+                #address-cells = <2>;
+                #size-cells = <0>;
+                pmh0104@9 {
+                    #size-cells = <0>;
+                    #address-cells = <1>;
+                    reg = <9 0>;
+                    compatible = "qcom,spmi-pmic";
+                    status = "disabled";
+                    pmh0104_gpios: pinctrl@8800 {
+                        #interrupt-cells = <2>;
+                        interrupt-controller;
+                        #gpio-cells = <2>;
+                        gpio-controller;
+                        reg = <0x8800>;
+                        compatible = "qcom,pmh0104-gpio";
+                        status = "disabled";
+                        bt_uwb_en: bt_uwb_en {
+                            pins = "gpio5";
+                            function = "normal";
+                            input-disable;
+                            output-enable;
+                            bias-disable;
+                            power-source = <1>;
+                        };
+                        cnss_wlan_en_sleep: cnss_wlan_en_sleep {
+                            pins = "gpio8";
+                            function = "normal";
+                            qcom,drive-strength = <3>;
+                            input-disable;
+                            output-low;
+                        };
+                        cnss_wlan_en_active: cnss_wlan_en_active {
+                            pins = "gpio8";
+                            function = "normal";
+                            qcom,drive-strength = <1>;
+                            input-disable;
+                            output-high;
+                            power-source = <1>;
+                        };
+                    };
+                };
+                qcom,pmih010x@7 {
+                    #size-cells = <0>;
+                    #address-cells = <1>;
+                    reg = <7 0>;
+                    compatible = "qcom,spmi-pmic";
+                    status = "disabled";
+                    pmih010x_eusb2_repeater: eusb2-repeater@fd00 {
+                        qcom,param-override-seq = <0 0x50 0xe 0x51 1 0x52 7 0x53 3 0x54 3 0x55 0 0x56 6 0x57 2 0x58 3
+                            0x59 1 0x5a 2 0x5b>;
+                        vdd3-supply = <&L5B>;
+                        vdd18-supply = <&L15B>;
+                        #phy-cells = <0>;
+                        reg = <0xfd00>;
+                        compatible = "qcom,pmih010x-eusb2-repeater";
+                        status = "disabled";
+                    };
+                };
+            };
+        };
+
+        tlmm: pinctrl@f000000 {
+            compatible = "qcom,art-tlmm";
+            reg = <0 0xf000000 0 0x222000>;
+            gpio-controller;
+            #gpio-cells = <2>;
+            interrupt-controller;
+            #interrupt-cells = <2>;
+            status = "disabled";
+            cam_sensor_tele_ois_rst_suspend: cam_sensor_tele_ois_rst_suspend {
+                config {
+                    pins = "gpio192";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio192";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_ois_rst_active: cam_sensor_tele_ois_rst_active {
+                config {
+                    pins = "gpio192";
+                    bias-disable;
+                    drive-strength = <2>;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio192";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_ois_iovdd_suspend: cam_sensor_tele_ois_iovdd_suspend {
+                config {
+                    pins = "gpio216";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio216";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_ois_iovdd_active: cam_sensor_tele_ois_iovdd_active {
+                config {
+                    pins = "gpio216";
+                    bias-disable;
+                    drive-strength = <2>;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio216";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_wide_ois_suspend: cam_sensor_wide_ois_suspend {
+                config {
+                    pins = "gpio189";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio189";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_wide_ois_active: cam_sensor_wide_ois_active {
+                config {
+                    pins = "gpio189";
+                    bias-disable;
+                    drive-strength = <2>;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio189";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_scl_sda_sleep: cam_sensor_tele_scl_sda_sleep {
+                config {
+                    pins = "gpio12", "gpio13";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,remote;
+                };
+                mux {
+                    pins = "gpio12", "gpio13";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_sda_active: cam_sensor_tele_sda_active {
+                config {
+                    pins = "gpio12";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio12";
+                    function = "qup3_se2_l0";
+                };
+            };
+            cam_sensor_tele_scl_active: cam_sensor_tele_scl_active {
+                config {
+                    pins = "gpio13";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio13";
+                    function = "qup3_se2_l1";
+                };
+            };
+            cam_sensor_wide_scl_sda_sleep: cam_sensor_wide_scl_sda_sleep {
+                config {
+                    pins = "gpio8", "gpio9";
+                    drive-strength = <2>;
+                    qcom,remote;
+                };
+                mux {
+                    pins = "gpio8", "gpio9";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_wide_sda_active: cam_sensor_wide_sda_active {
+                config {
+                    pins = "gpio8";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio8";
+                    function = "qup3_se1_l0";
+                };
+            };
+            cam_sensor_wide_scl_active: cam_sensor_wide_scl_active {
+                config {
+                    pins = "gpio9";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio9";
+                    function = "qup3_se1_l1";
+                };
+            };
+            cam_sensor_front_scl_sda_sleep: cam_sensor_front_scl_sda_sleep {
+                config {
+                    pins = "gpio4", "gpio5";
+                    drive-strength = <2>;
+                    qcom,remote;
+                };
+                mux {
+                    pins = "gpio4", "gpio5";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_front_sda_active: cam_sensor_front_sda_active {
+                config {
+                    pins = "gpio4";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio4";
+                    function = "qup2_se1_l0";
+                };
+            };
+            cam_sensor_front_scl_active: cam_sensor_front_scl_active {
+                config {
+                    pins = "gpio5";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio5";
+                    function = "qup2_se1_l1";
+                };
+            };
+            cam_sensor_uw_rst_suspend: cam_sensor_uw_rst_suspend {
+                config {
+                    pins = "gpio3";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio3";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_uw_scl_sda_sleep: cam_sensor_uw_scl_sda_sleep {
+                config {
+                    pins = "gpio0", "gpio1";
+                    drive-strength = <2>;
+                    qcom,remote;
+                };
+                mux {
+                    pins = "gpio0", "gpio1";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_uw_sda_active: cam_sensor_uw_sda_active {
+                config {
+                    pins = "gpio0";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio0";
+                    function = "qup2_se0_l0";
+                };
+            };
+            cam_sensor_uw_scl_active: cam_sensor_uw_scl_active {
+                config {
+                    pins = "gpio1";
+                    drive-strength = <2>;
+                    bias-disable;
+                    qcom,apps;
+                };
+                mux {
+                    pins = "gpio1";
+                    function = "qup2_se0_l1";
+                };
+            };
+            cam_sensor_tele_suspend_rst: cam_sensor_tele_suspend_rst {
+                config {
+                    pins = "gpio114";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                };
+                mux {
+                    pins = "gpio114";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_active_rst: cam_sensor_tele_active_rst {
+                config {
+                    pins = "gpio114";
+                    bias-disable;
+                    drive-strength = <2>;
+                };
+                mux {
+                    pins = "gpio114";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_tele_mclk3_suspend: cam_sensor_tele_mclk3_suspend {
+                config {
+                    pins = "gpio92";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                };
+                mux {
+                    pins = "gpio92";
+                    function = "cam_mclk";
+                };
+            };
+            cam_sensor_tele_mclk3_active: cam_sensor_tele_mclk3_active {
+                config {
+                    pins = "gpio92";
+                    bias-disable;
+                    drive-strength = <2>;
+                };
+                mux {
+                    pins = "gpio92";
+                    function = "cam_mclk";
+                };
+            };
+            cam_sensor_wide_switch_suspend: cam_sensor_wide_switch_suspend {
+                config {
+                    pins = "gpio73";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                };
+                mux {
+                    pins = "gpio73";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_wide_switch_active: cam_sensor_wide_switch_active {
+                config {
+                    pins = "gpio73";
+                    bias-disable;
+                    drive-strength = <2>;
+                };
+                mux {
+                    pins = "gpio73";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_wide_reset_suspend: cam_sensor_wide_reset_suspend {
+                config {
+                    pins = "gpio112";
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    output-low;
+                };
+                mux {
+                    pins = "gpio112";
+                    function = "gpio";
+                };
+            };
+            cam_sensor_wide_reset_active: cam_sensor_wide_reset_active {
+                config {
+                    pins = "gpio112";
+                    bias-disable;
+                    drive-strength = <2>;
+                };
+                mux {
+                    pins = "gpio112";
+                    function = "gpio";
+                };
+            };
+            rcv_gpio_high_1: rcv_gpio_high_1 {
+                config {
+                    pins = "gpio184";
+                    drive-strength = <2>;
+                    bias-pull-up;
+                    output-high;
+                };
+                mux {
+                    pins = "gpio184";
+                    function = "gpio";
+                };
+            };
+            rcv_gpio_high_0: rcv_gpio_high_0 {
+                config {
+                    pins = "gpio151";
+                    drive-strength = <2>;
+                    bias-pull-up;
+                    output-high;
+                };
+                mux {
+                    pins = "gpio151";
+                    function = "gpio";
+                };
+            };
+            tfa_reset_default_2: tfa_reset_default_2 {
+                config {
+                    pins = "gpio171";
+                    drive-strength = <16>;
+                    bias-disable;
+                    output-high;
+                };
+                mux {
+                    pins = "gpio171";
+                    function = "gpio";
+                };
+            };
+            tfa_reset_default_1: tfa_reset_default_1 {
+                config {
+                    pins = "gpio107";
+                    drive-strength = <16>;
+                    bias-disable;
+                    output-high;
+                };
+                mux {
+                    pins = "gpio107";
+                    function = "gpio";
+                };
+            };
+            tfa_reset_default_0: tfa_reset_default_0 {
+                config {
+                    pins = "gpio142";
+                    drive-strength = <16>;
+                    bias-disable;
+                    output-high;
+                };
+                mux {
+                    pins = "gpio142";
+                    function = "gpio";
+                };
+            };
+            gpio106_active: gpio106_active {
+                config {
+                    pins = "gpio106";
+                    drive-strength = <2>;
+                    bias-disable;
+                    output-high;
+                };
+                mux {
+                    pins = "gpio106";
+                    function = "gpio";
+                };
+            };
+            cnss_bt_sw_ctrl: cnss_wlan_sw_ctrl {
+                mux {
+                    pins = "gpio18";
+                    function = "wcn_sw_ctrl";
+                };
+            };
+            mi_ts_spi_sleep_second: mi_ts_spi_sleep_second {
+                config {
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    pins = "gpio28", "gpio29", "gpio30";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio28", "gpio29", "gpio30";
+                };
+            };
+            mi_ts_spi_cs_sleep_second: mi_ts_spi_cs_sleep_second {
+                config {
+                    bias-pull-up;
+                    drive-strength = <6>;
+                    pins = "gpio31";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio31";
+                };
+            };
+            mi_ts_spi_cs_active_second: mi_ts_spi_cs_active_second {
+                config {
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio31";
+                };
+                mux {
+                    function = "qup4_se1_l3";
+                    pins = "gpio31";
+                };
+            };
+            mi_ts_spi_clk_active_second: mi_ts_spi_clk_active_second {
+                config {
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio30";
+                };
+                mux {
+                    function = "qup4_se1_l2";
+                    pins = "gpio30";
+                };
+            };
+            mi_ts_spi_mosi_active_second: mi_ts_spi_mosi_active_second {
+                config {
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio29";
+                };
+                mux {
+                    function = "qup4_se1_l1";
+                    pins = "gpio29";
+                };
+            };
+            mi_ts_spi_miso_active_second: mi_ts_spi_miso_active_second {
+                config {
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio28";
+                };
+                mux {
+                    function = "qup4_se1_l0";
+                    pins = "gpio28";
+                };
+            };
+            mi_ts_int_suspend: mi_ts_int_suspend {
+                config {
+                    bias-disable;
+                    drive-strength = <2>;
+                    pins = "gpio174";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio174";
+                };
+            };
+            mi_ts_reset_suspend: mi_ts_reset_suspend {
+                config {
+                    bias-disable;
+                    output-low;
+                    drive-strength = <2>;
+                    pins = "gpio221";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio221";
+                };
+            };
+            mi_ts_int_active: mi_ts_int_active {
+                config {
+                    bias-disable;
+                    input-enable;
+                    pins = "gpio174";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio174";
+                };
+            };
+            mi_ts_reset_active: mi_ts_reset_active {
+                config {
+                    bias-disable;
+                    output-low;
+                    drive-strength = <6>;
+                    pins = "gpio221";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio221";
+                };
+            };
+            mi_ts_tpsync_suspend: mi_ts_tpsync_suspend {
+                config {
+                    bias-pull-up;
+                    pins = "gpio223";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio223";
+                };
+            };
+            mi_ts_tpsync_active: mi_ts_tpsync_active {
+                config {
+                    output-high;
+                    bias-pull-up;
+                    pins = "gpio223";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio223";
+                };
+            };
+            mi_ts_spi_sleep: mi_ts_spi_sleep {
+                config {
+                    qcom,remote;
+                    bias-pull-down;
+                    drive-strength = <2>;
+                    pins = "gpio48", "gpio49", "gpio50";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio48", "gpio49", "gpio50";
+                };
+            };
+            mi_ts_spi_cs_sleep: mi_ts_spi_cs_sleep {
+                config {
+                    qcom,remote;
+                    bias-pull-up;
+                    drive-strength = <6>;
+                    pins = "gpio51";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio51";
+                };
+            };
+            mi_ts_spi_cs_active: mi_ts_spi_cs_active {
+                config {
+                    qcom,apps;
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio51";
+                };
+                mux {
+                    function = "qup4_se0_l3";
+                    pins = "gpio51";
+                };
+            };
+            mi_ts_spi_clk_active: mi_ts_spi_clk_active {
+                config {
+                    qcom,apps;
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio50";
+                };
+                mux {
+                    function = "qup4_se0_l2";
+                    pins = "gpio50";
+                };
+            };
+            mi_ts_spi_mosi_active: mi_ts_spi_mosi_active {
+                config {
+                    qcom,apps;
+                    bias-pull-down;
+                    drive-strength = <6>;
+                    pins = "gpio49";
+                };
+                mux {
+                    function = "qup4_se0_l1";
+                    pins = "gpio49";
+                };
+            };
+            mi_ts_spi_miso_active: mi_ts_spi_miso_active {
+                config {
+                    qcom,apps;
+                    bias-pull-down;
+                    drive-strength = <4>;
+                    pins = "gpio48";
+                };
+                mux {
+                    function = "qup4_se0_l0";
+                    pins = "gpio48";
+                };
+            };
+            mi_ts_int_suspend_first: mi_ts_int_suspend_first {
+                config {
+                    bias-pull-up;
+                    drive-strength = <2>;
+                    pins = "gpio158";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio158";
+                };
+            };
+            mi_ts_reset_suspend_first: mi_ts_reset_suspend_first {
+                config {
+                    bias-pull-up;
+                    drive-strength = <2>;
+                    pins = "gpio66";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio66";
+                };
+            };
+            mi_ts_int_active_first: mi_ts_int_active_first {
+                config {
+                    bias-pull-up;
+                    input-enable;
+                    pins = "gpio158";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio158";
+                };
+            };
+            mi_ts_reset_active_first: mi_ts_reset_active_first {
+                config {
+                    bias-disable;
+                    drive-strength = <6>;
+                    pins = "gpio66";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio66";
+                };
+            };
+            charger_cp_int_default: charger_cp_int_default {
+                config {
+                    bias-disable;
+                    drive-strength = <2>;
+                    pins = "gpio67";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio67";
+                };
+            };
+            charger_cp_nlpm_default: charger_cp_nlpm_default {
+                config {
+                    bias-pull-up;
+                    drive-strength = <2>;
+                    pins = "gpio105";
+                };
+                mux {
+                    function = "gpio";
+                    pins = "gpio105";
+                };
+            };
+            qup_i2c3_data: qup-i2c3-data-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                pins = "gpio44";
+                function = "qup1_se3_l0";
+                qcom,i2c_pull;
+            };
+            qup_i2c3_clk: qup-i2c3-clk-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                pins = "gpio45";
+                function = "qup1_se3_l1";
+                qcom,i2c_pull;
+            };
+            qup_i2c3_sleep: qup-i2c3-sleep-state {
+                bias-pull-up;
+                bias-disable;
+                drive-strength = <2>;
+                pins = "gpio44", "gpio45";
+                function = "gpio";
+            };
+            qup_i2c5_data: qup-i2c5-data-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                pins = "gpio52";
+                function = "qup1_se5_l0";
+                qcom,i2c_pull;
+            };
+            qup_i2c5_clk: qup-i2c5-clk-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                pins = "gpio53";
+                function = "qup1_se5_l1";
+                qcom,i2c_pull;
+            };
+            qup_i2c5_sleep: qup-i2c5-sleep-state {
+                bias-pull-up;
+                bias-disable;
+                drive-strength = <2>;
+                pins = "gpio52", "gpio53";
+                function = "gpio";
+            };
+            qup_i2c12_data: qup-i2c12-data-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                pins = "gpio208";
+                function = "qup2_se4_l0";
+                qcom,i2c_pull;
+            };
+            qup_i2c12_clk: qup-i2c12-clk-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                pins = "gpio209";
+                function = "qup2_se4_l1";
+                qcom,i2c_pull;
+            };
+            qup_i2c12_sleep: qup-i2c12-sleep-state {
+                bias-pull-up;
+                bias-disable;
+                drive-strength = <2>;
+                pins = "gpio208", "gpio209";
+                function = "gpio";
+            };
+            qup_spi17_miso: qup_spi17-miso-state {
+                bias-disable;
+                drive-strength = <6>;
+                pins = "gpio20";
+                function = "qup3_se4_l0";
+            };
+            qup_spi17_mosi: qup_spi17-mosi-state {
+                bias-pull-down;
+                drive-strength = <6>;
+                pins = "gpio21";
+                function = "qup3_se4_l1";
+            };
+            qup_spi17_clk: qup_spi17-clk-state {
+                bias-pull-down;
+                drive-strength = <6>;
+                pins = "gpio22";
+                function = "qup3_se4_l2";
+            };
+            qup_spi17_cs: qup_spi17-cs-state {
+                bias-pull-up;
+                drive-strength = <6>;
+                pins = "gpio23";
+                function = "qup3_se4_l3";
+            };
+            qup_spi17_cs_sleep: qup_spi17-cs-sleep-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                output-disable;
+                input-disable;
+                pins = "gpio23";
+                function = "gpio";
+            };
+            qup_spi17_miso_sleep: qup_spi17-miso-sleep-state {
+                drive-strength = <6>;
+                bias-disable;
+                input-enable;
+                output-disable;
+                pins = "gpio20";
+                function = "gpio";
+            };
+            qup_spi17_sleep: qup_spi17-sleep-state {
+                bias-pull-down;
+                drive-strength = <6>;
+                output-low;
+                output-enable;
+                input-disable;
+                pins = "gpio21", "gpio22";
+                function = "gpio";
+            };
+            qup_spi18_miso: qup_spi18-miso-state {
+                bias-disable;
+                drive-strength = <6>;
+                pins = "gpio24";
+                function = "qup3_se5_l0";
+            };
+            qup_spi18_mosi: qup_spi18-mosi-state {
+                bias-pull-down;
+                drive-strength = <6>;
+                pins = "gpio25";
+                function = "qup3_se5_l1";
+            };
+            qup_spi18_clk: qup_spi18-clk-state {
+                bias-pull-down;
+                drive-strength = <6>;
+                pins = "gpio26";
+                function = "qup3_se5_l2";
+            };
+            qup_spi18_cs: qup_spi18-cs-state {
+                bias-pull-up;
+                drive-strength = <6>;
+                pins = "gpio27";
+                function = "qup3_se5_l3";
+            };
+            qup_spi18_cs_sleep: qup_spi18-cs-sleep-state {
+                bias-pull-up;
+                drive-strength = <2>;
+                output-disable;
+                input-disable;
+                pins = "gpio27";
+                function = "gpio";
+            };
+            qup_spi18_miso_sleep: qup_spi18-miso-sleep-state {
+                drive-strength = <6>;
+                bias-pull-down;
+                input-enable;
+                output-disable;
+                pins = "gpio24";
+                function = "gpio";
+            };
+            qup_spi18_sleep: qup_spi18-sleep-state {
+                bias-pull-down;
+                drive-strength = <6>;
+                output-low;
+                output-enable;
+                input-disable;
+                pins = "gpio25", "gpio26";
+                function = "gpio";
+            };
+            pcie0 {
+                pcie0_perst_default: pcie0_perst_default {
+                    mux {
+                        pins = "gpio102";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio102";
+                        drive-strength = <2>;
+                        bias-pull-down;
+                    };
+                };
+                pcie0_clkreq_default: pcie0_clkreq_default {
+                    mux {
+                        pins = "gpio103";
+                        function = "pcie0_clk_req_n";
+                    };
+                    config {
+                        pins = "gpio103";
+                        drive-strength = <2>;
+                        bias-pull-up;
+                    };
+                };
+                pcie0_wake_default: pcie0_wake_default {
+                    mux {
+                        pins = "gpio104";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio104";
+                        drive-strength = <2>;
+                        bias-pull-up;
+                    };
+                };
+                pcie0_clkreq_sleep: pcie0_clkreq_sleep {
+                    mux {
+                        pins = "gpio103";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio103";
+                        drive-strength = <2>;
+                        bias-pull-up;
+                    };
+                };
+            };
+            pcie1 {
+                pcie1_perst_default: pcie1_perst_default {
+                    mux {
+                        pins = "gpio220";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio220";
+                        drive-strength = <2>;
+                        bias-pull-down;
+                    };
+                };
+                pcie1_clkreq_default: pcie1_clkreq_default {
+                    mux {
+                        pins = "gpio221";
+                        function = "pcie1_clk_req_n";
+                    };
+                    config {
+                        pins = "gpio221";
+                        drive-strength = <2>;
+                        bias-pull-up;
+                    };
+                };
+                pcie1_wake_default: pcie1_wake_default {
+                    mux {
+                        pins = "gpio222";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio222";
+                        drive-strength = <2>;
+                        bias-pull-up;
+                    };
+                };
+                pcie1_clkreq_sleep: pcie1_clkreq_sleep {
+                    mux {
+                        pins = "gpio221";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio221";
+                        drive-strength = <2>;
+                        bias-pull-up;
+                    };
+                };
+            };
+            usb_phy_ps: usb_phy_ps {
+                usb3phy_portselect_gpio: usb3phy_portselect_gpio {
+                    mux {
+                        pins = "gpio60";
+                        function = "gpio";
+                    };
+                    config {
+                        pins = "gpio60";
+                        drive-strength = <2>;
+                        bias-pull-down;
+                        input-enable;
+                    };
+                };
+            };
+            cam_sensor_mclk1_active: cam_sensor_mclk1_active {
+                mux {
+                    function = "cam_mclk";
+                    pins = "gpio90";
+                };
+                config {
+                    drive-strength = <2>;
+                    bias-disable;
+                    pins = "gpio90";
+                };
+            };
+            cam_sensor_mclk1_suspend: cam_sensor_mclk1_suspend {
+                mux {
+                    function = "cam_mclk";
+                    pins = "gpio90";
+                };
+                config {
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    pins = "gpio90";
+                };
+            };
+            cam_sensor_mclk2_active: cam_sensor_mclk2_active {
+                mux {
+                    function = "cam_asc_mclk2";
+                    pins = "gpio91";
+                };
+                config {
+                    drive-strength = <2>;
+                    bias-disable;
+                    pins = "gpio91";
+                };
+            };
+            cam_sensor_mclk2_suspend: cam_sensor_mclk2_suspend {
+                mux {
+                    function = "cam_asc_mclk2";
+                    pins = "gpio91";
+                };
+                config {
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    pins = "gpio91";
+                };
+            };
+            cam_sensor_mclk4_active: cam_sensor_mclk4_active {
+                mux {
+                    function = "cam_asc_mclk4";
+                    pins = "gpio93";
+                };
+                config {
+                    drive-strength = <2>;
+                    bias-disable;
+                    pins = "gpio93";
+                };
+            };
+            cam_sensor_mclk4_suspend: cam_sensor_mclk4_suspend {
+                mux {
+                    function = "cam_asc_mclk4";
+                    pins = "gpio93";
+                };
+                config {
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    pins = "gpio93";
+                };
+            };
+            cam_sensor_active_rst2: cam_sensor_active_rst2 {
+                mux {
+                    function = "gpio";
+                    pins = "gpio3";
+                };
+                config {
+                    qcom,apps;
+                    drive-strength = <2>;
+                    bias-disable;
+                    pins = "gpio3";
+                };
+            };
+            cam_sensor_active_rst4: cam_sensor_active_rst4 {
+                mux {
+                    function = "gpio";
+                    pins = "gpio7";
+                };
+                config {
+                    qcom,apps;
+                    drive-strength = <2>;
+                    bias-disable;
+                    pins = "gpio7";
+                };
+            };
+            cam_sensor_suspend_rst4: cam_sensor_suspend_rst4 {
+                mux {
+                    function = "gpio";
+                    pins = "gpio7";
+                };
+                config {
+                    qcom,remote;
+                    output-low;
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    pins = "gpio7";
+                };
+            };
+        };
+
+        ipcc_mproc: qcom,ipcc@1106000 {
+            compatible = "qcom,ipcc";
+            reg = <0 0x1106000 0 0x1000>;
+            interrupts = <2 310 4>;
+            interrupt-controller;
+            #interrupt-cells = <3>;
+            #mbox-cells = <2>;
+            status = "disabled";
+        };
+
+        clocks {
+            status = "disabled";
+            sleep_clk: sleep_clk {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                status = "disabled";
+            };
+            ufs_phy_rx_symbol_0_clk: ufs_phy_rx_symbol_0_clk {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                status = "disabled";
+            };
+            ufs_phy_rx_symbol_1_clk: ufs_phy_rx_symbol_1_clk {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                status = "disabled";
+            };
+            ufs_phy_tx_symbol_0_clk: ufs_phy_tx_symbol_0_clk {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                status = "disabled";
+            };
+            usb3_phy_wrapper_gcc_usb30_pipe_clk: usb3_phy_wrapper_gcc_usb30_pipe_clk {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                status = "disabled";
+            };
+        };
+
+        cambistmclkcc: clock-controller@1760000 {
+            compatible = "qcom,art-cambistmclkcc", "syscon";
+            reg = <0 0x1760000 0 0x6000>;
+            vdd_mx-supply = <&S9I_E0_LEVEL>;
+            clocks = <&rpmhcc 0>, <&sleep_clk>, <&gcc 5>;
+            clock-names = "bi_tcxo", "sleep_clk", "iface";
+            #clock-cells = <1>;
+            #reset-cells = <1>;
+            #power-domain-cells = <1>;
+            status = "disabled";
+        };
+
+        camcc: clock-controller@956d000 {
+            compatible = "qcom,art-camcc-v2", "syscon";
+            reg = <0 0x956d000 0 0x80000>;
+            vdd_mm-supply = <&S8D_E0_LEVEL>;
+            vdd_mx-supply = <&S9I_E0_LEVEL>;
+            vdd_mxc-supply = <&S10D_E0_LEVEL>;
+            vdd_cx-supply = <&S5G_E0_LEVEL>;
+            vdd_mm_mxc_voter-supply = <&VDD_MM_MXC_VOTER_LEVEL>;
+            clocks = <&rpmhcc 0>, <&rpmhcc 1>, <&sleep_clk>, <&gcc 6>;
+            clock-names = "bi_tcxo", "bi_tcxo_ao", "sleep_clk", "iface";
+            interconnects = <&mmss_noc 13>, <&mc_virt 514>;
+            interconnect-names = "cam-to-ddr";
+            #clock-cells = <1>;
+            #reset-cells = <1>;
+            #power-domain-cells = <1>;
+            status = "disabled";
+        };
+
+        gcc: clock-controller@100000 {
+            compatible = "qcom,art-gcc", "syscon";
+            reg = <0 0x100000 0 0x1f4200>;
+            #clock-cells = <1>;
+            #reset-cells = <1>;
+            #power-domain-cells = <1>;
+            status = "disabled";
+        };
+
+        gpucc: clock-controller@3d90000 {
+            compatible = "qcom,art-gpucc-v2", "syscon";
+            reg = <0 0x3d90000 0 0x9800>;
+            vdd_cx-supply = <&S5G_E0_LEVEL>;
+            vdd_mx-supply = <&S9I_E0_LEVEL>;
+            vdd_gmxc-supply = <&S10F_E0_LEVEL>;
+            clocks = <&rpmhcc 0>, <&gcc 37>, <&gcc 38>;
+            clock-names = "bi_tcxo", "gpll0_out_main", "gpll0_out_main_div";
+            #clock-cells = <1>;
+            #reset-cells = <1>;
+            #power-domain-cells = <1>;
+            status = "disabled";
+        };
+
+        gxclkctl: clock-controller@3d68024 {
+            compatible = "qcom,art-gx_clkctl";
+            reg = <0 0x3d68024 0 8>;
+            power-domains = <&gpucc 0>;
+            vdd_gfx-supply = <&VDD_GFX_GFX_MXC_VOTER_LEVEL>;
+            #power-domain-cells = <1>;
+            status = "disabled";
+        };
+
+        tcsrcc: clock-controller@3b13040 {
+            compatible = "qcom,art-tcsrcc", "syscon";
+            reg = <0 0x3b13040 0 0x4c>;
+            #clock-cells = <1>;
+            #reset-cells = <1>;
+            status = "disabled";
+        };
+
+        videocc: clock-controller@20f0000 {
+            compatible = "qcom,art-videocc-v2", "syscon";
+            reg = <0 0x20f0000 0 0x10000>;
+            vdd_mm-supply = <&S8D_E0_LEVEL>;
+            vdd_mxc-supply = <&S10D_E0_LEVEL>;
+            vdd_cx_mxc_voter-supply = <&VDD_CX_MXC_VOTER_LEVEL>;
+            vdd_mm_mxc_voter-supply = <&VDD_MM_MXC_VOTER_LEVEL>;
+            clocks = <&rpmhcc 0>, <&gcc 196>;
+            clock-names = "bi_tcxo", "iface";
+            #clock-cells = <1>;
+            #reset-cells = <1>;
+            #power-domain-cells = <1>;
+            status = "disabled";
+        };
+
+        clk_virt: interconnect@0 {
+            compatible = "qcom,art-clk_virt";
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        mc_virt: interconnect@1 {
+            compatible = "qcom,art-mc_virt";
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        config_noc: interconnect@3010000 {
+            compatible = "qcom,art-stdst_cfg";
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        cnoc_main: interconnect@1500000 {
+            compatible = "qcom,art-cnoc_main";
+            reg = <0 0x1500000 0 0x20000>;
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        pcie_noc: interconnect@16c0000 {
+            compatible = "qcom,art-pcie_anoc";
+            reg = <0 0x16c0000 0 0x12400>;
+            #interconnect-cells = <1>;
+            clocks = <&gcc 0>, <&gcc 11>;
+            status = "disabled";
+        };
+
+        aggre1_noc: interconnect@f00000 {
+            compatible = "qcom,art-aggre_noc";
+            reg = <0 0xf00000 0 0x54400>;
+            #interconnect-cells = <1>;
+            clocks = <&gcc 2>, <&gcc 12>, <&rpmhcc 12>;
+            status = "disabled";
+        };
+
+        mmss_noc: interconnect@1780000 {
+            compatible = "qcom,art-mmss_noc";
+            reg = <0 0x1780000 0 0x5f800>;
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        gem_noc: interconnect@31100000 {
+            compatible = "qcom,art-gem_noc";
+            reg = <0 0x31100000 0 0x160200>;
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        nsp_noc: interconnect@260c0000 {
+            compatible = "qcom,art-nsp_noc";
+            reg = <0 0x260c0000 0 0x21280>;
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        lpass_lpicx_noc: interconnect@7c20000 {
+            compatible = "qcom,art-lpass_lpicx_noc";
+            reg = <0 0x7c20000 0 0x46080>;
+            #interconnect-cells = <1>;
+            status = "disabled";
+        };
+
+        ufsphy_mem: ufsphy_mem@1d80000 {
+            vdda-qref-supply = <&L4D>;
+            vdda-pll-supply = <&L3D>;
+            vdda-phy-min-microvolt = <912000>;
+            vdda-phy-supply = <&L3F>;
+            compatible = "qcom,ufs-phy-qmp-v5-art";
+            reg = <0 0x1d80000 0 0x4000>;
+            reg-names = "phy_mem";
+            #phy-cells = <0>;
+            power-domains = <&gcc 4>;
+            clock-names = "ref_clk_src", "ref_aux_clk", "qref_clk", "rx_sym0_mux_clk", "rx_sym1_mux_clk",
+                "tx_sym0_mux_clk", "rx_sym0_phy_clk", "rx_sym1_phy_clk", "tx_sym0_phy_clk";
+            clocks = <&rpmhcc 0>, <&gcc 174>, <&tcsrcc 2>, <&gcc 178>, <&gcc 180>, <&gcc 182>,
+                <&ufs_phy_rx_symbol_0_clk>, <&ufs_phy_rx_symbol_1_clk>, <&ufs_phy_tx_symbol_0_clk>;
+            resets = <&ufshc_mem 0>;
+            status = "disabled";
+        };
+
+        ufshc_mem: ufshc@1d84000 {
+            reset-names = "rst";
+            resets = <&gcc 31>;
+            reset-gpios = <&tlmm 226 1>;
+            qcom,vccq-parent-supply = <&S3C>;
+            qcom,vddp-ref-clk-supply = <&L3I>;
+            qcom,vccq-proxy-vote-supply = <&L4G>;
+            vccq-supply = <&L4G>;
+            vcc-supply = <&L9B>;
+            compatible = "qcom,ufshc";
+            reg = <0 0x1d84000 0 0x3000>, <0 0x1da0000 0 0x15000>, <0 0x1d88000 0 0x18000>;
+            reg-names = "std", "mcq", "ice";
+            interrupts = <2 329 4>;
+            #reset-cells = <1>;
+            power-domains = <&gcc 5>;
+            clock-names = "core_clk", "bus_aggr_clk", "iface_clk", "core_clk_unipro", "core_clk_ice", "ref_clk",
+                "tx_lane0_sync_clk", "rx_lane0_sync_clk", "rx_lane1_sync_clk";
+            clocks = <&gcc 168>, <&gcc 2>, <&gcc 167>, <&gcc 183>, <&gcc 171>, <&rpmhcc 4>, <&gcc 181>, <&gcc 177>,
+                <&gcc 179>;
+            interconnects = <&aggre1_noc 65>, <&mc_virt 514>, <&gem_noc 3>, <&config_noc 545>;
+            interconnect-names = "ufs-ddr", "cpu-ufs";
+            #address-cells = <2>;
+            #size-cells = <2>;
+            iommus = <&apps_smmu 0x60 0>;
+            dma-coherent;
+            status = "disabled";
+        };
+
+        tcsr_mutex_block: syscon@3ad3000 {
+            compatible = "syscon";
+            reg = <0 0x3ad3000 0 0x20000>;
+            status = "disabled";
+        };
+
+        pdc: interrupt-controller@b220000 {
+            compatible = "qcom,pdc", "qcom,art-pdc";
+            reg = <0 0xb220000 0 0x10000>;
+            #interrupt-cells = <2>;
+            interrupt-controller;
+            status = "disabled";
+        };
+
+        aoss_qmp: power-controller@c300000 {
+            compatible = "qcom,aoss-qmp";
+            reg = <0 0xc300000 0 0x400>;
+            #power-domain-cells = <1>;
+            #clock-cells = <0>;
+            status = "disabled";
+        };
+
+        qcom,smp2p-adsp {
+            compatible = "qcom,smp2p";
+            status = "disabled";
+            adsp_smp2p_in: slave-kernel {
+                interrupt-controller;
+                #interrupt-cells = <2>;
+            };
+        };
+
+        qcom,smp2p-cdsp {
+            compatible = "qcom,smp2p";
+            status = "disabled";
+            cdsp_smp2p_in: slave-kernel {
+                interrupt-controller;
+                #interrupt-cells = <2>;
+            };
+        };
+
+        qcom,smp2p-modem {
+            compatible = "qcom,smp2p";
+            status = "disabled";
+            modem_smp2p_in: slave-kernel {
+                interrupt-controller;
+                #interrupt-cells = <2>;
+            };
+        };
+
+        qcom,smp2p-soccp {
+            compatible = "qcom,smp2p";
+            status = "disabled";
+            soccp_smp2p_in: slave-kernel {
+                interrupt-controller;
+                #interrupt-cells = <2>;
+            };
+        };
+
+        apps_rsc: rsc@18900000 {
+            compatible = "qcom,rpmh-rsc";
+            reg = <0 0x18900000 0 0x10000>, <0 0x18910000 0 0x10000>, <0 0x18920000 0 0x10000>;
+            status = "disabled";
+            apps_rsc_drv2: drv@2 {
+                rpmhcc: clock-controller {
+                    compatible = "qcom,art-rpmh-clk";
+                    #clock-cells = <1>;
+                    status = "disabled";
+                };
+                rpmh-regulator-msslvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "mss.lvl";
+                    status = "disabled";
+                    S2C_E0_LEVEL: regulator-pmh0104-c-s2-level {
+                        regulator-name = "pmh0104_c_s2_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-nsplvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "nsp.lvl";
+                    status = "disabled";
+                    S1D_E0_LEVEL: regulator-pmh0110-d-s1-level {
+                        regulator-name = "pmh0110_d_s1_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-dcxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "dcx.lvl";
+                    status = "disabled";
+                    S7D_E0_LEVEL: regulator-pmh0110-d-s7-level {
+                        regulator-name = "pmh0110_d_s7_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-mmcxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "mmcx.lvl";
+                    status = "disabled";
+                    S8D_E0_LEVEL: regulator-pmh0110-d-s8-level {
+                        regulator-name = "pmh0110_d_s8_level";
+                        regulator-min-microvolt = <52>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-cxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "cx.lvl";
+                    status = "disabled";
+                    S5G_E0_LEVEL: regulator-pmh0110-g-s5-level {
+                        regulator-name = "pmh0110_g_s5_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                    VDD_CX_MCX_SUPPLY_LEVEL: regulator-pmh0110-g-s5-mxc-sup-level {
+                        regulator-name = "pmh0110_g_s5_mxc_sup_level";
+                        regulator-min-microvolt = <48>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-mxclvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "mxc.lvl";
+                    status = "disabled";
+                    S10D_E0_LEVEL: regulator-pmh0110-d-s10-level {
+                        regulator-name = "pmh0110_d_s10_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                    VDD_CX_MXC_VOTER_LEVEL: regulator-pmh0110-d-s10-cx-voter-level {
+                        regulator-name = "pmh0110_d_s10_cx_voter_level";
+                        pmh0110_d_s10_cx_voter_level-parent-supply = <&VDD_CX_MCX_SUPPLY_LEVEL>;
+                        regulator-min-microvolt = <48>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                    VDD_MM_MXC_VOTER_LEVEL: regulator-pmh0110-d-s10-mmcx-voter-level {
+                        regulator-name = "pmh0110_d_s10_mmcx_voter_level";
+                        pmh0110_d_s10_mmcx_voter_level-parent-supply = <&S8D_E0_LEVEL>;
+                        regulator-min-microvolt = <48>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-gfxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "gfx.lvl";
+                    status = "disabled";
+                    S1F_E0_LEVEL: regulator-pmh0110-f-s1-level {
+                        regulator-name = "pmh0110_f_s1_level";
+                        regulator-min-microvolt = <48>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-gmxclvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "gmxc.lvl";
+                    status = "disabled";
+                    S10F_E0_LEVEL: regulator-pmh0110-f-s10-level {
+                        regulator-name = "pmh0110_f_s10_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                    VDD_GFX_GFX_MXC_VOTER_LEVEL: regulator-pmh0110-f-s10-gfx-voter-level {
+                        regulator-name = "pmh0110_f_s10_gfx_voter_level";
+                        pmh0110_f_s10_gfx_voter_level-parent-supply = <&S1F_E0_LEVEL>;
+                        regulator-min-microvolt = <48>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-lcxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "lcx.lvl";
+                    status = "disabled";
+                    S8G_E0_LEVEL: regulator-pmh0110-g-s8-level {
+                        regulator-name = "pmh0110_g_s8_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-mxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "mx.lvl";
+                    status = "disabled";
+                    S9I_E0_LEVEL: regulator-pmh0110-i-s9-level {
+                        regulator-name = "pmh0110_i_s9_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-lmxlvl {
+                    compatible = "qcom,rpmh-arc-regulator";
+                    qcom,resource-name = "lmx.lvl";
+                    status = "disabled";
+                    L4I_E0_LEVEL: regulator-pmh0110-i-l4-level {
+                        regulator-name = "pmh0110_i_l4_level";
+                        regulator-min-microvolt = <16>;
+                        regulator-max-microvolt = <65535>;
+                    };
+                };
+                rpmh-regulator-b1b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "B1B_E0";
+                    qcom,regulator-type = "pmic5-bob";
+                    qcom,supported-modes = <0 3 4>;
+                    status = "disabled";
+                    BOB1: regulator-pmh0101-bob1 {
+                        regulator-name = "pmh0101_bob1";
+                        regulator-min-microvolt = <3008000>;
+                        regulator-max-microvolt = <4000000>;
+                        qcom,init-mode = <0>;
+                    };
+                };
+                rpmh-regulator-b2b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "B2B_E0";
+                    qcom,regulator-type = "pmic5-bob";
+                    qcom,supported-modes = <0 3 4>;
+                    status = "disabled";
+                    BOB2: regulator-pmh0101-bob2 {
+                        regulator-name = "pmh0101_bob2";
+                        regulator-min-microvolt = <2704000>;
+                        regulator-max-microvolt = <3552000>;
+                        qcom,init-mode = <0>;
+                    };
+                };
+                rpmh-regulator-l5b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L5B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L5B: regulator-pmh0101-l5 {
+                        regulator-name = "pmh0101_l5";
+                        regulator-min-microvolt = <3104000>;
+                        regulator-max-microvolt = <3104000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l17b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L17B_E0";
+                    qcom,regulator-type = "pmic5-ldo";
+                    qcom,supported-modes = <2 4>;
+                    status = "disabled";
+                    L17B: regulator-pmh0101-l17 {
+                        regulator-name = "pmh0101_l17";
+                        regulator-min-microvolt = <2504000>;
+                        regulator-max-microvolt = <2504000>;
+                        qcom,init-mode = <4>;
+                    };
+                };
+                rpmh-regulator-l9b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L9B_E0";
+                    qcom,regulator-type = "pmic5-ldo";
+                    qcom,supported-modes = <2 4>;
+                    status = "disabled";
+                    L9B: regulator-pmh0101-l9 {
+                        regulator-name = "pmh0101_l9";
+                        regulator-min-microvolt = <2504000>;
+                        regulator-max-microvolt = <2504000>;
+                        qcom,init-mode = <4>;
+                        vin-supply = <&L17B>;
+                    };
+                };
+                rpmh-regulator-l10b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L10B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L10B: regulator-pmh0101-l10 {
+                        regulator-name = "pmh0101_l10";
+                        regulator-min-microvolt = <1800000>;
+                        regulator-max-microvolt = <1800000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l11b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L11B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L11B: regulator-pmh0101-l11 {
+                        regulator-name = "pmh0101_l11";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1200000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l12b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L12B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L12B: regulator-pmh0101-l12 {
+                        regulator-name = "pmh0101_l12";
+                        regulator-min-microvolt = <1800000>;
+                        regulator-max-microvolt = <1800000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l13b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L13B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L13B: regulator-pmh0101-l13 {
+                        regulator-name = "pmh0101_l13";
+                        regulator-min-microvolt = <3000000>;
+                        regulator-max-microvolt = <3000000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l14b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L14B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L14B: regulator-pmh0101-l14 {
+                        regulator-name = "pmh0101_l14";
+                        regulator-min-microvolt = <2800000>;
+                        regulator-max-microvolt = <2800000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l15b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L15B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L15B: regulator-pmh0101-l15 {
+                        regulator-name = "pmh0101_l15";
+                        regulator-min-microvolt = <1800000>;
+                        regulator-max-microvolt = <1800000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l18b-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L18B_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L18B: regulator-pmh0101-l18 {
+                        regulator-name = "pmh0101_l18";
+                        regulator-min-microvolt = <1000000>;
+                        regulator-max-microvolt = <1200000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-s3c-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "S3C_E0";
+                    qcom,regulator-type = "pmic7-ftsmps";
+                    qcom,supported-modes = <1 4>;
+                    status = "disabled";
+                    S3C: regulator-pmh0104-c-s3 {
+                        regulator-name = "pmh0104_c_s3";
+                        regulator-min-microvolt = <1224000>;
+                        regulator-max-microvolt = <1372000>;
+                        qcom,init-mode = <1>;
+                    };
+                };
+                rpmh-regulator-s4c-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "S4C_E0";
+                    status = "disabled";
+                    S4C: regulator-pmh0104-c-s4 {
+                        regulator-name = "pmh0104_c_s4";
+                        regulator-min-microvolt = <1800000>;
+                        regulator-max-microvolt = <2000000>;
+                    };
+                };
+                rpmh-regulator-l3d-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L3D_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L3D: regulator-pmh0110-d-l3 {
+                        regulator-name = "pmh0110_d_l3";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1256000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l4d-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L4D_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L4D: regulator-pmh0110-d-l4 {
+                        regulator-name = "pmh0110_d_l4";
+                        regulator-min-microvolt = <880000>;
+                        regulator-max-microvolt = <880000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-s8f-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "S8F_E0";
+                    status = "disabled";
+                    S8F: regulator-pmh0110-f-s8 {
+                        regulator-name = "pmh0110_f_s8";
+                        regulator-min-microvolt = <880000>;
+                        regulator-max-microvolt = <1100000>;
+                    };
+                };
+                rpmh-regulator-l3f-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L3F_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L3F: regulator-pmh0110-f-l3 {
+                        regulator-name = "pmh0110_f_l3";
+                        regulator-min-microvolt = <912000>;
+                        regulator-max-microvolt = <912000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l4f-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L4F_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L4F: regulator-pmh0110-f-l4 {
+                        regulator-name = "pmh0110_f_l4";
+                        regulator-min-microvolt = <880000>;
+                        regulator-max-microvolt = <912000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l1g-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L1G_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L1G: regulator-pmh0110-g-l1 {
+                        regulator-name = "pmh0110_g_l1";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1200000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l2g-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L2G_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L2G: regulator-pmh0110-g-l2 {
+                        regulator-name = "pmh0110_g_l2";
+                        regulator-min-microvolt = <1800000>;
+                        regulator-max-microvolt = <1800000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l3g-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L3G_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L3G: regulator-pmh0110-g-l3 {
+                        regulator-name = "pmh0110_g_l3";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1200000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l4g-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L4G_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L4G: regulator-pmh0110-g-l4 {
+                        regulator-name = "pmh0110_g_l4";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1200000>;
+                        qcom,init-mode = <3>;
+                        vin-supply = <&L3G>;
+                    };
+                };
+                rpmh-regulator-l1i-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L1I_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <2 3>;
+                    status = "disabled";
+                    L1I: regulator-pmh0110-i-l1 {
+                        regulator-name = "pmh0110_i_l1";
+                        regulator-min-microvolt = <880000>;
+                        regulator-max-microvolt = <920000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-l3i-e0 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L3I_E0";
+                    qcom,regulator-type = "pmic7-ldo";
+                    qcom,supported-modes = <1 3>;
+                    status = "disabled";
+                    L3I: regulator-pmh0110-i-l3 {
+                        regulator-name = "pmh0110_i_l3";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1304000>;
+                        qcom,init-mode = <3>;
+                    };
+                };
+                rpmh-regulator-s1j-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "S1J_E1";
+                    status = "disabled";
+                    S1J: regulator-pmh0104-j-s1 {
+                        regulator-name = "pmh0104_j_s1";
+                        regulator-min-microvolt = <400000>;
+                        regulator-max-microvolt = <1000000>;
+                    };
+                };
+                rpmh-regulator-s2j-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "S2J_E1";
+                    status = "disabled";
+                    S2J: regulator-pmh0104-j-s2 {
+                        regulator-name = "pmh0104_j_s2";
+                        regulator-min-microvolt = <400000>;
+                        regulator-max-microvolt = <1100000>;
+                    };
+                };
+                rpmh-regulator-l3k-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L3K_E1";
+                    qcom,regulator-type = "pmic5-ldo";
+                    qcom,supported-modes = <0 4>;
+                    status = "disabled";
+                    L3K: regulator-pmr735d-l3 {
+                        regulator-name = "pmr735d_l3";
+                        regulator-min-microvolt = <1200000>;
+                        regulator-max-microvolt = <1256000>;
+                        qcom,init-mode = <4>;
+                    };
+                };
+                rpmh-regulator-l6k-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L6K_E1";
+                    qcom,regulator-type = "pmic5-ldo";
+                    qcom,supported-modes = <2 4>;
+                    status = "disabled";
+                    L6K: regulator-pmr735d-l6 {
+                        regulator-name = "pmr735d_l6";
+                        regulator-min-microvolt = <1696000>;
+                        regulator-max-microvolt = <2000000>;
+                        qcom,init-mode = <4>;
+                    };
+                };
+                rpmh-regulator-l1m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L1M_E1";
+                    qcom,regulator-type = "pmic5-ldo";
+                    qcom,supported-modes = <2 4>;
+                    status = "disabled";
+                    L1M: regulator-pm8010-m-l1 {
+                        regulator-name = "pm8010_m_l1";
+                        regulator-min-microvolt = <1104000>;
+                        regulator-max-microvolt = <1104000>;
+                        qcom,init-mode = <4>;
+                    };
+                };
+                rpmh-regulator-l2m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L2M_E1";
+                    qcom,regulator-type = "pmic5-ldo";
+                    qcom,supported-modes = <2 4>;
+                    status = "disabled";
+                    L2M: regulator-pm8010-m-l2 {
+                        regulator-name = "pm8010_m_l2";
+                        regulator-min-microvolt = <1104000>;
+                        regulator-max-microvolt = <1104000>;
+                        qcom,init-mode = <4>;
+                    };
+                };
+                rpmh-regulator-l3m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L3M_E1";
+                    status = "disabled";
+                    L3M: regulator-pm8010-m-l3 {
+                        regulator-name = "pm8010_m_l3";
+                        regulator-min-microvolt = <2800000>;
+                        regulator-max-microvolt = <2896000>;
+                    };
+                };
+                rpmh-regulator-l4m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L4M_E1";
+                    status = "disabled";
+                    L4M: regulator-pm8010-m-l4 {
+                        regulator-name = "pm8010_m_l4";
+                        regulator-min-microvolt = <2808000>;
+                        regulator-max-microvolt = <2808000>;
+                    };
+                };
+                rpmh-regulator-l5m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L5M_E1";
+                    status = "disabled";
+                    L5M: regulator-pm8010-m-l5 {
+                        regulator-name = "pm8010_m_l5";
+                        regulator-min-microvolt = <1800000>;
+                        regulator-max-microvolt = <3300000>;
+                    };
+                };
+                rpmh-regulator-l6m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L6M_E1";
+                    status = "disabled";
+                    L6M: regulator-pm8010-m-l6 {
+                        regulator-name = "pm8010_m_l6";
+                        regulator-min-microvolt = <2800000>;
+                        regulator-max-microvolt = <2896000>;
+                    };
+                };
+                rpmh-regulator-l7m-e1 {
+                    compatible = "qcom,rpmh-vrm-regulator";
+                    qcom,resource-name = "L7M_E1";
+                    status = "disabled";
+                    L7M: regulator-pm8010-m-l7 {
+                        regulator-name = "pm8010_m_l7";
+                        regulator-min-microvolt = <3300000>;
+                        regulator-max-microvolt = <3300000>;
+                    };
+                };
+                rpmh-regulator-vrm-wcal {
+                    compatible = "qcom,rpmh-pbs-regulator";
+                    qcom,resource-name = "vrm.wcal";
+                    status = "disabled";
+                    WCAL_PBS: regulator-pmk8850-wcal-pbs {
+                        regulator-name = "pmk8850_wcal_pbs";
+                    };
+                };
+            };
+        };
+
+        modem_pas: remoteproc-mss@04000000 {
+            compatible = "qcom,art-modem-pas";
+            reg = <0 0x4000000 0 0x10000>;
+            clocks = <&rpmhcc 0>;
+            clock-names = "xo";
+            cx-supply = <&S5G_E0_LEVEL>;
+            mx-supply = <&S2C_E0_LEVEL>;
+            reg-names = "cx", "mx";
+            interconnects = <&mc_virt 6>, <&mc_virt 514>, <&aggre1_noc 55>, <&mc_virt 514>;
+            interconnect-names = "rproc_ddr", "crypto_ddr";
+            interrupts-extended = <&intc 2 328 1>, <&modem_smp2p_in 0 0>, <&modem_smp2p_in 2 0>, <&modem_smp2p_in 1 0>,
+                <&modem_smp2p_in 3 0>, <&modem_smp2p_in 7 0>;
+            interrupt-names = "wdog", "fatal", "handover", "ready", "stop-ack", "shutdown-ack";
+            status = "disabled";
+        };
+
+        adsp_pas: remoteproc-adsp@07000000 {
+            compatible = "qcom,art-adsp-pas";
+            reg = <0 0x7000000 0 0x10000>;
+            cx-supply = <&S8G_E0_LEVEL>;
+            mx-supply = <&L4I_E0_LEVEL>;
+            reg-names = "cx", "mx";
+            clocks = <&rpmhcc 0>;
+            clock-names = "xo";
+            interconnects = <&lpass_lpicx_noc 25>, <&mc_virt 514>, <&aggre1_noc 55>, <&mc_virt 514>;
+            interconnect-names = "rproc_ddr", "crypto_ddr";
+            interrupts-extended = <&pdc 6 1>, <&adsp_smp2p_in 0 0>, <&adsp_smp2p_in 2 0>, <&adsp_smp2p_in 1 0>,
+                <&adsp_smp2p_in 3 0>, <&adsp_smp2p_in 7 0>;
+            interrupt-names = "wdog", "fatal", "handover", "ready", "stop-ack", "shutdown-ack";
+            status = "disabled";
+        };
+
+        cdsp_pas: remoteproc-cdsp@26300000 {
+            compatible = "qcom,art-cdsp-pas";
+            reg = <0 0x26300000 0 0x10000>;
+            cx-supply = <&S5G_E0_LEVEL>;
+            mx-supply = <&S10D_E0_LEVEL>;
+            nsp-supply = <&S1D_E0_LEVEL>;
+            reg-names = "cx", "mx", "nsp";
+            clocks = <&rpmhcc 0>;
+            clock-names = "xo";
+            interconnects = <&nsp_noc 31>, <&mc_virt 514>, <&aggre1_noc 55>, <&mc_virt 514>;
+            interconnect-names = "rproc_ddr", "crypto_ddr";
+            interrupts-extended = <&intc 2 642 1>, <&cdsp_smp2p_in 0 0>, <&cdsp_smp2p_in 2 0>, <&cdsp_smp2p_in 1 0>,
+                <&cdsp_smp2p_in 3 0>, <&cdsp_smp2p_in 7 0>;
+            interrupt-names = "wdog", "fatal", "handover", "ready", "stop-ack", "shutdown-ack";
+            #address-cells = <2>;
+            #size-cells = <2>;
+            status = "disabled";
+        };
+
+        soccp_pas: remoteproc-soccp@a0480000 {
+            compatible = "qcom,art-soccp-pas";
+            reg = <0 0xa0480000 0 0x10000>;
+            cx-supply = <&S5G_E0_LEVEL>;
+            mx-supply = <&S9I_E0_LEVEL>;
+            reg-names = "cx", "mx";
+            clocks = <&rpmhcc 0>;
+            clock-names = "xo";
+            interconnects = <&aggre1_noc 58>, <&mc_virt 514>, <&gem_noc 3>, <&cnoc_main 542>;
+            interconnect-names = "rproc_ddr", "rproc_cnoc";
+            interrupts-extended = <&intc 2 231 1>, <&soccp_smp2p_in 0 0>, <&soccp_smp2p_in 1 0>, <&soccp_smp2p_in 3 0>,
+                <&soccp_smp2p_in 2 0>, <&soccp_smp2p_in 9 0>, <&soccp_smp2p_in 10 0>;
+            interrupt-names = "wdog", "fatal", "ready", "stop-ack", "handover", "pong", "wake-ack";
+            status = "disabled";
+        };
+
+        msm_gpu: qcom,kgsl-3d0@3d00000 {
+            interconnect-names = "gpu_icc_path";
+            interconnects = <&gem_noc 20>, <&mc_virt 514>;
+            clock-names = "gcc_gpu_memnoc_gfx", "gpu_cc_ahb", "apb_pclk";
+            clocks = <&gcc 36>, <&gpucc 0>, <&aoss_qmp>, <0>;
+            interrupt-names = "kgsl_3d0_irq", "cx_host_irq";
+            interrupts = <2 364 4>, <2 144 4>;
+            reg-names = "kgsl_3d0_reg_memory", "rscc", "cx_dbgc", "cx_misc", "qdss_gfx", "spel_gfx", "gpucc",
+                "qdss_etr", "qdss_tmc";
+            reg = <0 0x3d00000 0 0x40000>, <0 0x3d50000 0 0x10000>, <0 0x3d61000 0 0x3000>, <0 0x3d9e000 0 0x2000>, <0
+                0x11100000 0 0x80000>, <0 0xef3d000 0 0x1000>, <0 0x3d90000 0 0x10000>, <0 0x10048000 0 0x8000>, <0
+                0x11305000 0 0x1000>;
+            compatible = "qcom,adreno-gpu-gen8-11-1", "qcom,kgsl-3d0";
+            #cooling-cells = <2>;
+            status = "disabled";
+        };
+
+        kgsl_smmu: kgsl-smmu@3da0000 {
+            compatible = "qcom,qsmmu-v500", "qcom,adreno-smmu";
+            reg = <0 0x3da0000 0 0x40000>;
+            #iommu-cells = <2>;
+            #size-cells = <2>;
+            #address-cells = <2>;
+            ranges;
+            dma-coherent;
+            power-domains = <&gpucc 1>;
+            interconnects = <&gem_noc 1>, <&mc_virt 514>;
+            clocks = <&gpucc 13>;
+            clock-names = "gpu_cc_gpu_smmu_vote_clk";
+            interrupts = <2 738 4>, <2 742 4>, <2 743 4>, <2 744 4>, <2 745 4>, <2 746 4>, <2 747 4>, <2 748 4>, <2 749
+                4>, <2 750 4>, <2 751 4>, <2 752 4>, <2 486 4>, <2 540 4>, <2 638 4>, <2 639 4>, <2 640 4>, <2 641 4>,
+                <2 724 4>, <2 726 4>, <2 729 4>, <2 730 4>, <2 731 4>, <2 733 4>, <2 734 4>, <2 764 4>;
+            status = "disabled";
+        };
+
+        usb0: ssusb@a600000 {
+            compatible = "qcom,dwc-usb3-msm";
+            reg = <0 0xa600000 0 0x100000>;
+            reg-names = "core_base";
+            #address-cells = <2>;
+            #size-cells = <2>;
+            ranges;
+            power-domains = <&gcc 6>;
+            clocks = <&gcc 185>, <&gcc 12>, <&gcc 1>, <&gcc 187>, <&gcc 190>;
+            clock-names = "core_clk", "iface_clk", "bus_aggr_clk", "utmi_clk", "sleep_clk";
+            resets = <&gcc 32>;
+            reset-names = "core_reset";
+            interrupts-extended = <&intc 2 194 4>, <&pdc 14 1>, <&pdc 15 1>, <&pdc 17 4>;
+            interrupt-names = "pwr_event_irq", "dp_hs_phy_irq", "dm_hs_phy_irq", "ss_phy_irq";
+            interconnect-names = "usb-ddr", "usb-ipa", "ddr-usb";
+            interconnects = <&aggre1_noc 66>, <&mc_virt 514>, <&aggre1_noc 66>, <&config_noc 526>, <&gem_noc 3>,
+                <&config_noc 546>;
+            pinctrl-0 = <&usb3phy_portselect_gpio>;
+            gpios = <&tlmm 60 0>;
+            status = "disabled";
+            dwc3_0: dwc3@a600000 {
+                compatible = "snps,dwc3";
+                reg = <0 0xa600000 0 0xd93c>;
+                iommus = <&apps_smmu 0x40 0>;
+                dma-coherent;
+                interrupts = <2 196 4>;
+                status = "disabled";
+            };
+        };
+
+        usb2_phy: phy@fe3000 {
+            compatible = "qcom,m31-eusb2-phy";
+            reg = <0 0xfe3000 0 0x29c>, <0 0xfe2000 0 4>, <0 0xc278000 0 4>;
+            reg-names = "eusb2_phy_base", "eud_enable_reg", "eud_detect_reg";
+            vdd-supply = <&L4F>;
+            vdda12-supply = <&L3D>;
+            vdd_refgen-supply = <&L4D>;
+            clocks = <&rpmhcc 0>, <&tcsrcc 3>;
+            clock-names = "ref_clk_src", "ref_clk";
+            #phy-cells = <0>;
+            resets = <&gcc 26>;
+            reset-names = "phy_reset";
+            status = "disabled";
+        };
+
+        usb3_phy: phy@fe8000 {
+            qcom,usb3-phy-eye-seq = <0x1f38 0x1f 0x1f6c 0x17>;
+            compatible = "qcom,art-qmp-usb3-dp-phy";
+            reg = <0 0xfe8000 0 0x4000>;
+            reg-names = "qmp_phy_base";
+            clocks = <&gcc 191>, <&rpmhcc 0>, <&tcsrcc 4>, <&gcc 193>, <&gcc 195>,
+                <&usb3_phy_wrapper_gcc_usb30_pipe_clk>, <&gcc 194>;
+            clock-names = "aux", "ref", "ref_en", "com_aux", "pipe_clk_mux", "pipe_clk_ext_src", "usb3_pipe";
+            resets = <&gcc 35>, <&gcc 33>;
+            reset-names = "phy", "common";
+            power-domains = <&gcc 7>;
+            #clock-cells = <1>;
+            #phy-cells = <1>;
+            vdda-phy-supply = <&L3D>;
+            vdda-pll-supply = <&L4F>;
+            status = "disabled";
+        };
+
+        pcie0: pcie@1c00000 {
+            compatible = "qcom,pci-msm";
+            cell-index = <0>;
+            reg = <0 0x1c00000 0 0x3000>, <0 0x1c06000 0 0x2000>, <4 0 0 0x10000000>, <4 0xf20 0 0xa8>, <4 0x10000000 0
+                0x1000>, <0 0x1d07000 0 0x7000>;
+            reg-names = "parf", "phy", "dm_core", "elbi", "iatu", "pcie_sm";
+            #address-cells = <3>;
+            #size-cells = <2>;
+            ranges = <0x1000000 0 0x40200000 0 0x40200000 0 0x100000 0x2000000 0 0x40300000 0 0x40300000 0 0x3d00000
+                0x43000000 4 0x10100000 4 0x10100000 1 0x6ff00000>;
+            interrupts = <2 204 4>, <2 213 4>, <2 214 4>, <2 215 4>, <2 216 4>;
+            interrupt-names = "int_global_int", "int_a", "int_b", "int_c", "int_d";
+            dma-coherent;
+            iommu-map = <0 &apps_smmu 0x1000 1>, <0x100 &apps_smmu 0x1001 1>;
+            perst-gpio = <&tlmm 102 0>;
+            wake-gpio = <&tlmm 104 0>;
+            pinctrl-0 = <&pcie0_perst_default>, <&pcie0_clkreq_default>, <&pcie0_wake_default>;
+            pinctrl-1 = <&pcie0_perst_default>, <&pcie0_clkreq_sleep>, <&pcie0_wake_default>;
+            interconnect-names = "icc_path";
+            interconnects = <&pcie_noc 4003>, <&mc_virt 4512>;
+            power-domains = <&gcc 1>;
+            power-domain-names = "gdsc-phy-vdd";
+            resets = <&gcc 6>, <&gcc 9>;
+            reset-names = "pcie_0_core_reset", "pcie_0_phy_reset";
+            status = "disabled";
+        };
+
+        pcie1: pcie@1c18000 {
+            compatible = "qcom,pci-msm";
+            cell-index = <1>;
+            reg = <0 0x1c18000 0 0x3000>, <0 0x1c1e000 0 0x2000>, <6 0 0 0x10000000>, <6 0xf20 0 0xa8>, <6 0x10000000 0
+                0x1000>, <0 0x1d07000 0 0x7000>;
+            reg-names = "parf", "phy", "dm_core", "elbi", "iatu", "pcie_sm";
+            #address-cells = <3>;
+            #size-cells = <2>;
+            ranges = <0x1000000 0 0x64200000 0 0x64200000 0 0x100000 0x2000000 0 0x64300000 0 0x64300000 0 0x3d00000
+                0x43000000 6 0x10100000 6 0x10100000 1 0xeff00000>;
+            interrupts = <2 95 4>, <2 106 4>, <2 107 4>, <2 108 4>, <2 109 4>;
+            interrupt-names = "int_global_int", "int_a", "int_b", "int_c", "int_d";
+            dma-coherent;
+            iommu-map = <0 &apps_smmu 0x1080 1>, <0x100 &apps_smmu 0x1081 1>;
+            perst-gpio = <&tlmm 220 0>;
+            wake-gpio = <&tlmm 222 0>;
+            pinctrl-0 = <&pcie1_perst_default>, <&pcie1_clkreq_default>, <&pcie1_wake_default>;
+            pinctrl-1 = <&pcie1_perst_default>, <&pcie1_clkreq_sleep>, <&pcie1_wake_default>;
+            interconnect-names = "icc_path";
+            interconnects = <&pcie_noc 5004>, <&mc_virt 5512>;
+            power-domains = <&gcc 3>;
+            power-domain-names = "gdsc-phy-vdd";
+            resets = <&gcc 11>, <&gcc 14>;
+            reset-names = "pcie_1_core_reset", "pcie_1_phy_reset";
+            status = "disabled";  // in the stock tree too
+        };
+
+        spf_core_platform: spf_core_platform {
+            #size-cells = <2>;
+            #address-cells = <2>;
+            compatible = "qcom,spf-core-platform";
+            status = "disabled";
+        };
+
+        msm_vidc: qcom,vidc@2000000 {
+            reset-names = "video_axi0c_reset", "video_mvs0c_ctl_freerun_reset";
+            resets = <&gcc 40>, <&videocc 9>;
+            interconnect-names = "venus-cnoc", "venus-ddr", "venus-llcc";
+            interconnects = <&gem_noc 3>, <&config_noc 529>, <&mc_virt 6>, <&mc_virt 514>, <&mmss_noc 39>, <&gem_noc
+                553>;
+            clock-names = "gcc_video_axi0c_clk", "gcc_video_axi0_clk", "video_cc_mvs0c_clk",
+                "video_cc_mvs0c_freerun_clk", "video_cc_mvs0c_ctl_freerun_clk", "video_cc_mvs0c_debug_clk",
+                "video_cc_cx_axi0_clk", "video_cc_mvs0_vpp0_vpp1_gating_clk", "video_cc_mvs0_clk", "video_cc_mvs0b_clk",
+                "video_cc_mvs0_vpp0_clk", "video_cc_mvs0_vpp1_clk", "video_cc_mvs0a_clk", "video_cc_mvs0c_clk_src",
+                "video_cc_mvs0_clk_src", "video_cc_mvs0b_clk_src", "video_cc_mvs0a_clk_src";
+            clocks = <&gcc 198>, <&gcc 197>, <&videocc 15>, <&videocc 19>, <&videocc 17>, <&videocc 18>, <&videocc 2>,
+                <&videocc 9>, <&videocc 5>, <&videocc 13>, <&videocc 8>, <&videocc 10>, <&videocc 11>, <&videocc 16>,
+                <&videocc 6>, <&videocc 14>, <&videocc 12>;
+            power-domain-names = "iris-ctl", "vcodec", "vpp0", "vpp1", "apv", "mm-int", "cx-int";
+            power-domains = <&videocc 6>, <&videocc 2>, <&videocc 3>, <&videocc 4>, <&videocc 5>, <&videocc 1>,
+                <&videocc 0>;
+            interrupts = <2 238 4>;
+            reg = <0 0x2000000 0 0xf0000>;
+            #size-cells = <2>;
+            #address-cells = <2>;
+            compatible = "qcom,art-vidc-v2";
+            status = "disabled";
+        };
+
+        mdss_mdp: qcom,mdss_mdp@0 {
+            mx-supply = <&S9I_E0_LEVEL>;
+            mxc-supply = <&S10D_E0_LEVEL>;
+            cx-supply = <&S5G_E0_LEVEL>;
+            dcx-supply = <&S7D_E0_LEVEL>;
+            #cooling-cells = <2>;
+            reg-names = "mdp_phys", "vbif_phys", "regdma_phys", "ipcc_reg", "swfuse_phys", "hfi_core";
+            reg = <0 0x9800000 0 0x1c8800>, <0 0x9b16000 0 0x2008>, <0 0x9b60000 0 0x7000>, <0 0x1100000 0 0x1000>, <0
+                0x9aa0000 0 0x13c>, <0 0x9c62000 0 0x1000>;
+            compatible = "qcom,sde-kms-hfi";
+            status = "disabled";
+            dsi_madrid_42_06_0a_sec_dsc_cmd: qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd {
+                qcom,mdss-pan-physical-width-dimension = <378>;
+                qcom,mdss-pan-physical-height-dimension = <619>;
+                qcom,platform-sec-reset-gpio = <&tlmm 54 0>;
+                mi,esd-err-irq-gpio = <&tlmm 179 8196>;
+                qcom,mdss-dsi-display-timings {
+                    timing@wqhd_auto_120_to_1hz_index_0 {
+                        qcom,mdss-dsi-panel-width = <596>;
+                        qcom,mdss-dsi-panel-height = <976>;
+                        cell-index = <0>;
+                    };
+                };
+            };
+            dsi_madrid_42_02_0a_prim_dsc_cmd: qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd {
+                qcom,mdss-pan-physical-width-dimension = <732>;
+                qcom,mdss-pan-physical-height-dimension = <1590>;
+                qcom,platform-reset-gpio = <&tlmm 210 0>;
+                qcom,platform-pmic-reset-gpio = <&tlmm 89 0>;
+                mi,esd-err-irq-gpio = <&tlmm 98 8196>;
+                qcom,mdss-dsi-display-timings {
+                    timing@wqhd_auto_120_to_1hz_index_0 {
+                        qcom,mdss-dsi-panel-width = <1208>;
+                        qcom,mdss-dsi-panel-height = <2624>;
+                        cell-index = <0>;
+                    };
+                };
+            };
+        };
+
+        smmu_sde_unsec: qcom,smmu_sde_unsec_cb {
+            dma-coherent;
+            iommus = <&apps_smmu 0x400 2>;
+            compatible = "qcom,smmu_sde_unsec";
+            status = "disabled";
+        };
+
+        cam_csiphy1: qcom,csiphy1@9525000 {
+            clock-rates = <200000000 0 400000000 0 200000000 0 400000000 0 300000000 0 400000000 0 300000000 0 400000000
+                0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0>;
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal";
+            clocks = <&camcc 22>, <&camcc 42>, <&camcc 29>, <&camcc 28>;
+            clock-names = "cphy_rx_clk_src", "csiphy1_clk", "csi1phytimer_clk_src", "csi1phytimer_clk";
+            rgltr-max-voltage = <1256000 920000>;
+            rgltr-min-voltage = <1200000 880000>;
+            csi-vdd-0p9-supply = <&L1I>;
+            csi-vdd-1p2-supply = <&L3D>;
+            power-domains = <&camcc 7>;
+            regulator-names = "csi-vdd-1p2", "csi-vdd-0p9";
+            interrupts = <2 542 1>;
+            interrupt-names = "CSIPHY1";
+            reg-names = "csiphy";
+            reg = <0 0x9525000 0 0x2000>;
+            compatible = "qcom,csiphy-v2.5.0-1", "qcom,csiphy";
+            cell-index = <1>;
+            status = "disabled";
+        };
+
+        cam_csiphy2: qcom,csiphy2@9527000 {
+            clock-rates = <200000000 0 400000000 0 200000000 0 400000000 0 300000000 0 400000000 0 300000000 0 400000000
+                0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0>;
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal";
+            clocks = <&camcc 22>, <&camcc 43>, <&camcc 31>, <&camcc 30>;
+            clock-names = "cphy_rx_clk_src", "csiphy2_clk", "csi2phytimer_clk_src", "csi2phytimer_clk";
+            rgltr-max-voltage = <1256000 912000>;
+            rgltr-min-voltage = <1200000 880000>;
+            csi-vdd-0p9-supply = <&L4D>;
+            csi-vdd-1p2-supply = <&L3D>;
+            power-domains = <&camcc 7>;
+            regulator-names = "csi-vdd-1p2", "csi-vdd-0p9";
+            interrupts = <2 543 1>;
+            interrupt-names = "CSIPHY2";
+            reg-names = "csiphy";
+            reg = <0 0x9527000 0 0x2000>;
+            compatible = "qcom,csiphy-v2.5.0", "qcom,csiphy";
+            cell-index = <2>;
+            status = "disabled";
+        };
+
+        cam_csiphy3: qcom,csiphy3@9529000 {
+            clock-rates = <200000000 0 400000000 0 200000000 0 400000000 0 300000000 0 400000000 0 300000000 0 400000000
+                0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0>;
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal";
+            clocks = <&camcc 22>, <&camcc 44>, <&camcc 33>, <&camcc 32>;
+            clock-names = "cphy_rx_clk_src", "csiphy3_clk", "csi3phytimer_clk_src", "csi3phytimer_clk";
+            rgltr-max-voltage = <1256000 920000>;
+            rgltr-min-voltage = <1200000 880000>;
+            csi-vdd-0p9-supply = <&L1I>;
+            csi-vdd-1p2-supply = <&L3D>;
+            power-domains = <&camcc 7>;
+            regulator-names = "csi-vdd-1p2", "csi-vdd-0p9";
+            interrupts = <2 512 1>;
+            interrupt-names = "CSIPHY3";
+            reg-names = "csiphy";
+            reg = <0 0x9529000 0 0x2000>;
+            compatible = "qcom,csiphy-v2.5.0-1", "qcom,csiphy";
+            cell-index = <3>;
+            status = "disabled";
+        };
+
+        cam_csiphy4: qcom,csiphy4@952B000 {
+            clock-rates = <200000000 0 400000000 0 200000000 0 400000000 0 300000000 0 400000000 0 300000000 0 400000000
+                0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0 480000000 0 400000000 0>;
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal";
+            clocks = <&camcc 22>, <&camcc 45>, <&camcc 35>, <&camcc 34>;
+            clock-names = "cphy_rx_clk_src", "csiphy4_clk", "csi4phytimer_clk_src", "csi4phytimer_clk";
+            rgltr-max-voltage = <1256000 912000>;
+            rgltr-min-voltage = <1200000 880000>;
+            csi-vdd-0p9-supply = <&L4D>;
+            csi-vdd-1p2-supply = <&L3D>;
+            power-domains = <&camcc 7>;
+            regulator-names = "csi-vdd-1p2", "csi-vdd-0p9";
+            interrupts = <2 186 1>;
+            interrupt-names = "CSIPHY4";
+            reg-names = "csiphy";
+            reg = <0 0x952b000 0 0x2000>;
+            compatible = "qcom,csiphy-v2.5.0", "qcom,csiphy";
+            cell-index = <4>;
+            status = "disabled";
+        };
+
+        cam_smmu: qcom,cam_smmu {
+            #size-cells = <2>;
+            #address-cells = <2>;
+            compatible = "qcom,msm-cam-smmu", "simple-bus";
+            status = "disabled";
+            msm_cam_smmu_ife: msm_cam_smmu_ife {
+                dma-coherent;
+                iommus = <&apps_smmu 0x1800 0>;
+                compatible = "qcom,msm-cam-smmu-cb";
+                status = "disabled";
+            };
+        };
+
+        cam_csid_lite0: qcom,csid-lite0@92d3000 {
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal",
+                "turbo";
+            clock-rates = <0 200000000 0 0 0 0 0 200000000 0 0 0 0 0 300000000 0 0 0 0 0 300000000 0 0 0 0 0 480000000 0
+                0 0 0 0 480000000 0 0 0 0 0 480000000 0 0 0 0 0 480000000 0 0 0 0 0 480000000 0 0 0 0>;
+            clocks = <&camcc 58>, <&camcc 63>, <&camcc 62>, <&camcc 61>, <&camcc 59>, <&camcc 11>;
+            clock-names = "ife_lite_ahb", "ife_lite_csid_clk_src", "ife_lite_csid_clk", "ife_lite_cphy_rx_clk",
+                "ife_lite_clk", "cam_cc_camnoc_rt_ife_lite_clk";
+            power-domains = <&camcc 7>;
+            interrupts = <2 669 1>;
+            interrupt-names = "csid-lite0";
+            reg = <0 0x92d3000 0 0x3880>;
+            reg-names = "csid-lite";
+            compatible = "qcom,csid-lite1080";
+            cell-index = <3>;
+            status = "disabled";
+        };
+
+        cam_vfe_lite0: qcom,ife-lite0@92dc000 {
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal",
+                "turbo";
+            clock-rates = <0 0 0 200000000 0 0 0 0 0 200000000 0 0 0 0 0 400000000 0 0 0 0 0 400000000 0 0 0 0 0
+                400000000 0 0 0 0 0 480000000 0 0 0 0 0 480000000 0 0 0 0 0 480000000 0 0 0 0 0 480000000 0 0>;
+            clocks = <&camcc 58>, <&camcc 62>, <&camcc 61>, <&camcc 60>, <&camcc 59>, <&camcc 11>;
+            clock-names = "ife_lite_ahb", "ife_lite_csid_clk", "ife_lite_cphy_rx_clk", "ife_lite_clk_src",
+                "ife_lite_clk", "cam_cc_camnoc_rt_ife_lite_clk";
+            power-domains = <&camcc 7>;
+            interrupts = <2 670 1>;
+            interrupt-names = "ife-lite0";
+            reg = <0 0x92d3000 0 0x12000>;
+            reg-names = "ife-lite";
+            compatible = "qcom,vfe-lite1190";
+            cell-index = <3>;
+            status = "disabled";
+        };
+
+        cam_csiphy_tpg13: qcom,tpg13@93fd000 {
+            clock-cntl-level = "lowsvsd2", "lowsvsd1_1", "lowsvsd1", "lowsvsd0", "lowsvs", "svs", "svs_l1", "nominal";
+            clock-rates = <200000000 0 200000000 0 300000000 0 300000000 0 480000000 0 480000000 0 480000000 0 480000000
+                0>;
+            clocks = <&camcc 22>, <&camcc 40>;
+            clock-names = "cphy_rx_clk_src", "csid_csiphy_rx_clk";
+            interrupts = <2 477 1>;
+            interrupt-names = "tpg0";
+            power-domains = <&camcc 7>;
+            reg = <0 0x93fd000 0 0x400>;
+            reg-names = "tpg0";
+            compatible = "qcom,cam-tpg104";
+            cell-index = <13>;
+            status = "disabled";
+        };
+
+        kgsl_msm_iommu: qcom,kgsl-iommu@3da0000 {
+            power-domains = <&gpucc 0>;
+            reg = <0 0x3da0000 0 0x40000>;
+            compatible = "qcom,kgsl-smmu-v2";
+            status = "disabled";
+        };
+
+        gmu: qcom,gmu@3d37000 {
+            iommus = <&kgsl_smmu 5 0>;
+            clock-names = "gmu_clk", "cxo_clk", "memnoc_clk", "ahb_clk", "mx_ahb_clk", "hub_clk";
+            clocks = <&gpucc 3>, <&gpucc 5>, <&gcc 36>, <&gpucc 0>, <&gpucc 20>, <&gpucc 17>;
+            power-domain-names = "cx", "gmu_cx", "gmu_mx", "gx";
+            power-domains = <&gpucc 0>, <&gpucc 2>, <&gpucc 3>, <&gxclkctl 0>;
+            interrupt-names = "hfi", "gmu";
+            interrupts = <2 368 4>, <2 369 4>;
+            reg-names = "gmu", "gmu_ao_blk_dec2";
+            reg = <0 0x3d37000 0 0x68000>, <0 0x3d40000 0 0x10000>;
+            compatible = "qcom,gen8-gmu";
+            status = "disabled";
+        };
+    };
+};

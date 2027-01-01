@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+# iOS 27.0.1 of the iPhone 17 (V57AP). UniXNU has the iPadOS profile of the same build, and the kernel
+# source is the one that UniXNU selects there.
+[os]
+name = "ios-27.0.1-24A446-v57ap"
+arch = "arm64e"
+darwin = "25.5.0"
+xnu_version = "12377.121.6"
+xnu_revision = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
+driverkit_tag = "xnu-12377.121.6"
+trustcache_tag = "xnu-8796.101.5"
+ios_version = "27.0"
+abi = []
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2026FallFCS/052dd27b-a831-4746-b00a-2e6a7f5a5586/iPhone18,3_27.0.1_24A446_Restore.ipsw"
+product = "iPhone18,3"
+version = "27.0.1"
+build = "24A446"
+device_class = "v57ap"
+chip_id = 0x8150
+board_id = 8
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+# Of the files in that archive, as they are also pinned by UniXNU-fuxi
+[ipsw.sha256]
+"kernelcache.release.v57" = "594bb83a240f165b2f7494e442287c4957ac60b45034588cbffaf8bc7b88ae8f"
+"DeviceTree.v57ap.im4p" = "f529f7521bd67e05a49020840cd725e2eac00af83db60bdf2dacc86f6ba58007"
+
+[adt.root.string]
+model = "iPhone18,3"
+target-type = "V57"
+target-sub-type = "V57AP"
+
+[adt.root.strings]
+compatible = ["V57AP", "iPhone18,3", "AppleARM"]

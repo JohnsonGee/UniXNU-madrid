@@ -1,0 +1,4 @@
+# Files of the vendor that the port reads from the user's own phone or firmware. None of them is in this repository.
+# path | source | SHA-256 | used by
+# merged-0.dtb | boot and dtbo images of OS4.0.37.0.XEOCNXM | depends on the release | tools/import_stock.py
+# *.ko | vendor_dlkm and vendor_boot of the phone | data/charging.json | tools/install_modules.py

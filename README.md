@@ -1,0 +1,74 @@
+# 让小米 18 Pro Max 运行 iOS 27
+
+[![Check](https://github.com/JohnsonGee/UniXNU-madrid/actions/workflows/check.yml/badge.svg)](https://github.com/JohnsonGee/UniXNU-madrid/actions/workflows/check.yml)
+[![MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
+
+中文 | [English](README.en.md)
+
+`madrid` 是这台手机的代号，处理器是 Snapdragon 8 Elite Extreme Gen 6。项目基于 [UniXNU](https://github.com/UniXNU/UniXNU)，目标是启动 iOS 27，再逐步用上全部硬件。
+
+> [!WARNING]
+> **还不能装到手机上。** 目前没有启动镜像，所有结果都来自模拟硬件，没有在真机上运行过。请不要刷写。
+
+## 进度
+
+更新于 2027-01-02。
+
+| 功能 | 已经做到 | 接下来 |
+| --- | --- | --- |
+| 供电、时钟、引脚 | 一张表管理 39 个硬件块的开关顺序，并和原厂设备树逐项核对 | 接进内核，休眠 |
+| 双屏触控 | 两块屏的上电、协议解析、十指报告、出错自动重启 | 接到 iOS 的 HID，用真机读数校准 |
+| 电池与充电 | 电量上报，原厂 40 个充电模块能在模拟器里跑完整的 100 W 快充 | 真机验证，默认关闭 |
+| 存储 | 控制器启动、接管固件的链路、只读请求 | 接进内核，挂载系统盘 |
+| USB、PCIe | 控制器启动流程 | 接 iOS 的驱动，装载 Wi-Fi 固件 |
+| 相机 | 四颗相机的上电顺序，RAW 图像接收 | 传感器设置，图像处理 |
+| 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
+| GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
+| 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
+| 内核、固件和启动镜像 | 配置已就绪 | 第一个里程碑 |
+
+完整计划和可以认领的任务在[任务清单](docs/roadmap.md)。
+
+## 安全
+
+- 硬件节点默认全部关闭，要用真机读数逐个确认后才会打开。
+- 电压范围由设备树生成，超出范围的请求会被拒绝。
+- 存储代码只能读，没有写入功能。
+- 电荷泵快充有单独的开关，并有独立的看护，见[充电](docs/charging.md)。
+- 仓库里没有任何原厂固件。需要时，工具从你自己的手机固件里读取。
+
+## 开始
+
+需要 Git、Python 3.11、clang、LLVM 和 dtc，Linux、macOS 和 Windows 都可以：
+
+```sh
+git clone https://github.com/JohnsonGee/UniXNU-madrid
+cd UniXNU-madrid
+python3 tools/setup.py    # 把固定版本的 UniXNU 和公共驱动放到旁边的目录
+python3 tools/check.py    # 编译并运行全部测试
+```
+
+## 目录
+
+| 目录 | 内容 |
+| --- | --- |
+| [`package/board`](package/board) | 从设备树生成的板级数据 |
+| [`package/power`](docs/power.md) | 供电表和内存映射，所有驱动的唯一入口 |
+| [`package/links`](docs/links.md) | 存储、USB、PCIe、相机、I²C |
+| [`package/touch`](docs/touch.md) | 双屏触控 |
+| [`package/charging`](docs/charging.md) | 充电策略和原厂模块的运行环境 |
+| [`package/iokit`](package/iokit) | 内核里的服务，目前只在替身环境里测试过 |
+| [`dts`](dts) | 设备树 |
+| [`tools`](tools)、[`tests`](docs/testing.md) | 生成、核对和测试 |
+
+代码怎样分层、为什么这样设计，见[架构](docs/architecture.md)。
+
+## 参与
+
+欢迎一起做，先看[贡献指南](CONTRIBUTING.md)。没有这台手机也能帮忙，大部分任务可以在电脑上完成。
+
+## 许可
+
+[MPL-2.0](LICENSE)，版权归 JohnsonGee 所有。可以自由使用，包括商用。修改过的文件在分发时要以同样的许可公开，并保留版权声明。UniXNU 和其他依赖按各自的许可证。
+
+本项目与小米、高通和苹果没有关系。相关名称归各自所有者。

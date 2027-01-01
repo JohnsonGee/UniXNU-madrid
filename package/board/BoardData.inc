@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2027, JohnsonGee
+
+// Written by tools/board.py from dts/madrid.dts. Do not edit.
+#define MDR_SCREENS { \
+    {27787264, 15000000, 9926, 1208, 2624, 1208, 2624, 158, 66, 732, 1590}, \
+    {27803648, 15000000, 9615, 596, 976, 976, 596, 174, 221, 378, 619}}
+#define MDR_BUS_CHIPS { \
+    {52, 142, 151}, \
+    {53, 107, 184}, \
+    {54, 171, 0}, \
+    {90, 222, 0}}
+#define MDR_RAILS(X) \
+    X(B1B, "B1B_E0", 3008000, 4000000, ART_BOB, 4) \
+    X(B2B, "B2B_E0", 2704000, 3552000, ART_BOB, 4) \
+    X(L10B, "L10B_E0", 1800000, 1800000, ART_PMIC7_LDO, 3) \
+    X(L11B, "L11B_E0", 1200000, 1200000, ART_PMIC7_LDO, 3) \
+    X(L12B, "L12B_E0", 1800000, 1800000, ART_PMIC7_LDO, 3) \
+    X(L13B, "L13B_E0", 3000000, 3000000, ART_PMIC7_LDO, 3) \
+    X(L14B, "L14B_E0", 2800000, 2800000, ART_PMIC7_LDO, 3) \
+    X(L15B, "L15B_E0", 1800000, 1800000, ART_PMIC7_LDO, 3) \
+    X(L17B, "L17B_E0", 2504000, 2504000, ART_PMIC5_LDO, 4) \
+    X(L18B, "L18B_E0", 1000000, 1200000, ART_PMIC7_LDO, 3) \
+    X(L1G, "L1G_E0", 1200000, 1200000, ART_PMIC7_LDO, 3) \
+    X(L1I, "L1I_E0", 880000, 920000, ART_PMIC7_LDO, 3) \
+    X(L1M, "L1M_E1", 1104000, 1104000, ART_PMIC5_LDO, 4) \
+    X(L2G, "L2G_E0", 1800000, 1800000, ART_PMIC7_LDO, 3) \
+    X(L2M, "L2M_E1", 1104000, 1104000, ART_PMIC5_LDO, 4) \
+    X(L3D, "L3D_E0", 1200000, 1256000, ART_PMIC7_LDO, 3) \
+    X(L3F, "L3F_E0", 912000, 912000, ART_PMIC7_LDO, 3) \
+    X(L3G, "L3G_E0", 1200000, 1200000, ART_PMIC7_LDO, 3) \
+    X(L3I, "L3I_E0", 1200000, 1304000, ART_PMIC7_LDO, 3) \
+    X(L3K, "L3K_E1", 1200000, 1256000, ART_PMIC5_LDO, 4) \
+    X(L3M, "L3M_E1", 2800000, 2896000, ART_PLAIN, 5) \
+    X(L4D, "L4D_E0", 880000, 880000, ART_PMIC7_LDO, 3) \
+    X(L4F, "L4F_E0", 880000, 912000, ART_PMIC7_LDO, 3) \
+    X(L4G, "L4G_E0", 1200000, 1200000, ART_PMIC7_LDO, 3) \
+    X(L4M, "L4M_E1", 2808000, 2808000, ART_PLAIN, 5) \
+    X(L5B, "L5B_E0", 3104000, 3104000, ART_PMIC7_LDO, 3) \
+    X(L5M, "L5M_E1", 1800000, 3300000, ART_PLAIN, 5) \
+    X(L6K, "L6K_E1", 1696000, 2000000, ART_PMIC5_LDO, 4) \
+    X(L6M, "L6M_E1", 2800000, 2896000, ART_PLAIN, 5) \
+    X(L7M, "L7M_E1", 3300000, 3300000, ART_PLAIN, 5) \
+    X(L9B, "L9B_E0", 2504000, 2504000, ART_PMIC5_LDO, 4) \
+    X(S1J, "S1J_E1", 400000, 1000000, ART_PLAIN, 5) \
+    X(S2J, "S2J_E1", 400000, 1100000, ART_PLAIN, 5) \
+    X(S3C, "S3C_E0", 1224000, 1372000, ART_FTSMPS, 4) \
+    X(S4C, "S4C_E0", 1800000, 2000000, ART_PLAIN, 5) \
+    X(S8F, "S8F_E0", 880000, 1100000, ART_PLAIN, 5)
+#define MDR_ARCS(X) \
+    X(CX, "cx.lvl", 48, 65535) \
+    X(DCX, "dcx.lvl", 16, 65535) \
+    X(GFX, "gfx.lvl", 48, 65535) \
+    X(GMXC, "gmxc.lvl", 48, 65535) \
+    X(LCX, "lcx.lvl", 16, 65535) \
+    X(LMX, "lmx.lvl", 16, 65535) \
+    X(MMCX, "mmcx.lvl", 52, 65535) \
+    X(MSS, "mss.lvl", 16, 65535) \
+    X(MX, "mx.lvl", 16, 65535) \
+    X(MXC, "mxc.lvl", 48, 65535) \
+    X(NSP, "nsp.lvl", 16, 65535)
+#define MDR_SWITCHES(X) \
+    X(BT_EN, 41, 5, 1, 1) \
+    X(CAMERA_TELE_AVDD, 0, 113, 0, 0) \
+    X(CAMERA_TELE_DOVDD, 0, 193, 0, 0) \
+    X(CAMERA_TELE_OIS, 0, 188, 0, 0) \
+    X(CAMERA_TELE_OIS_IOVDD, 0, 216, 0, 0) \
+    X(CAMERA_WIDE_AVDD, 5, 10, 1, 1) \
+    X(CAMERA_WIDE_AVDD1, 0, 111, 0, 0) \
+    X(CAMERA_WIDE_DVDD, 5, 11, 1, 1) \
+    X(CAMERA_WIDE_OIS, 0, 189, 0, 0) \
+    X(CAMERA_WIDE_TELE_VAF, 6, 9, 1, 1) \
+    X(DISPLAY_PANEL_DVDD, 0, 121, 0, 0) \
+    X(DISPLAY_PANEL_VCI_SEC, 0, 215, 0, 0) \
+    X(DISPLAY_PANEL_VDDD_SEC, 0, 178, 0, 0) \
+    X(DISPLAY_PANEL_VDDIO_SEC, 3, 10, 1, 2) \
+    X(TOUCH_AVDD, 0, 159, 0, 0) \
+    X(TOUCH_AVDD_SECOND, 3, 9, 2, 1) \
+    X(TOUCH_IOVDD_SECOND, 0, 172, 0, 0) \
+    X(WLAN_EN, 41, 8, 1, 1)
+#define MDR_TOUCH_GPIOS 66, 158, 223, 221, 174
+#define MDR_TOUCH_CAPTURES { \
+    {0, 0, 0}, \
+    {0, 0, 0}}
+#define MDR_GOODIX_IDENTITIES { \
+    {"9926N", {5, 128, 255, 65}}, \
+    {"9615V", {5, 128, 3, 35}}}
+#define MDR_POWER_WINDOWS { \
+    {0x18920000, 0x10000}, \
+    {0xc400000, 0x900000}, \
+    {0x100000, 0x1f4200}, \
+    {0xf000000, 0x222000}, \
+    {0x2e00000, 0x100000}, \
+    {0x1ac0000, 0x2000}, \
+    {0x1a80000, 0x4000}, \
+    {0x1a84000, 0x4000}, \
+    {0xa94000, 0x4000}, \
+    {0x81c60000, 0x20000}, \
+    {0x82700000, 0x400000}, \
+    {0x3ad3000, 0x20000}, \
+    {0x1106000, 0x1000}}
+#define MDR_CHARGE_PUMP 0
+#define MDR_USB_TUNES {0, 14, 1, 7, 3, 3, 0, 6, 2, 3, 1, 2}
+#define MDR_USB_EYES {31, 23}
