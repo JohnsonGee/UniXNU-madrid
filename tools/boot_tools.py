@@ -48,8 +48,10 @@ LLVM = {"x86_64": (RELEASE.format("X64"), "49405e75fbe7ad6f8139a33f59ec8c5112b75
 PARTS = ["bin/clang", "bin/clang-19", "bin/lld", "bin/lld-link", "bin/ld.lld", "bin/llvm-ar", "bin/llvm-lib",
          "bin/llvm-rc", "lib/clang/19/include"]
 LINKS = ["lld-link", "ld.lld", "llvm-lib", "llvm-rc"]
-VERSIONS = {"bin/qemu-system-aarch64": "version 10.0.13", "bin/mtools": "4.0.51", "bin/dtc": "1.7.2"}
-LLVM_VERSIONS = {"llvm/bin/clang": "version 19.1.7", "bin/lld-link": "19.1.7"}
+# With LINKS, all that bin has. tests/test_boot_tools.py compares this with what the steps of K5 start.
+VERSIONS = {"bin/qemu-system-aarch64": "version 10.0.13", "bin/mtools": "4.0.51", "bin/mformat": "4.0.51",
+            "bin/mcopy": "4.0.51", "bin/dtc": "1.7.2", "bin/fdtput": "1.7.2"}
+LLVM_VERSIONS = {"llvm/bin/clang": "version 19.1.7", "bin/lld-link": "19.1.7", "bin/ld.lld": "19.1.7"}
 NEEDED = ["curl", "git", "tar", "make", "ninja", "pkg-config", "bison", "flex", "clang", "clang++"]
 RECORD, RETRIES = "contents.json", 5
 
@@ -78,15 +80,14 @@ def run(*command, log=None, **options):
 def fetch(url, expected, folder):
     """Download a file and refuse any other content."""
     path = folder / url.rpartition("/")[2]
-    run("curl", "-fsSL", "--retry", RETRIES, "--retry-all-errors", "--connect-timeout", "30", "-o", path,
-        url)
+    run("curl", "-fsSL", "--retry", RETRIES, "--retry-all-errors", "--connect-timeout", "30", "-o", path, url)
     if (found := digest(path)) != expected:
         raise Failed(f"{url} has SHA-256 {found}, the pin is {expected}")
     return path
 
 
 def build(work, out):
-    """Build the three programs into out. Everything but the libraries of the system is linked into them."""
+    """Build the programs into out. Everything but the libraries of the system is linked into them."""
     source, made, jobs = work / "source", work / "made", f"-j{os.cpu_count() or 1}"
     library = made / "lib/pkgconfig"
     for folder in (source, library, made / "include", out / "bin", out / "share/qemu"):
@@ -110,10 +111,11 @@ def build(work, out):
     run("make", jobs, "install", cwd=pcre, env=plain)
     report(pcre.name)
 
-    # Its warnings are errors and some of them are unknown to clang.
-    run("make", jobs, "CC=clang", "WARNINGS=", "NO_PYTHON=1", "NO_YAML=1", "NO_VALGRIND=1", "dtc", "libfdt/libfdt.a",
-        cwd=dtc, env=plain)
-    shutil.copy(dtc / "dtc", out / "bin")
+    # Its warnings are errors and some of them are unknown to clang. fdtput would look for a shared libfdt.
+    run("make", jobs, "CC=clang", "WARNINGS=", "NO_PYTHON=1", "NO_YAML=1", "NO_VALGRIND=1",
+        "LIBFDT_dep=libfdt/libfdt.a", "dtc", "fdtput", "libfdt/libfdt.a", cwd=dtc, env=plain)
+    for name in ("dtc", "fdtput"):
+        shutil.copy(dtc / name, out / "bin")
     shutil.copy(dtc / "libfdt/libfdt.a", made / "lib")
     for name in ("fdt.h", "libfdt.h", "libfdt_env.h"):
         shutil.copy(dtc / "libfdt" / name, made / "include")

@@ -3,6 +3,7 @@
 
 """Run board code against the simulated hardware of tests/*.cpp and build it for the kernel."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,11 @@ from build import ART, BOARD, GENERIC, INCLUDE, KERNEL_FLAGS, KITS, PACKAGE, PRO
 WINDOWS = sys.platform == "win32"
 # Windows programs are linked without a C library, which the kernel does not have either.
 HOST_FLAGS = ["--target=x86_64-pc-windows-msvc", "-ffreestanding", "-fno-stack-protector"] if WINDOWS else ["-fPIC"]
+
+
+def not_in_path(*names):
+    """The programs that are not in PATH, for the reason of a skipped test."""
+    return [name for name in names if not shutil.which(name)]
 
 
 def shared_library(out, name, objects, exports=()):

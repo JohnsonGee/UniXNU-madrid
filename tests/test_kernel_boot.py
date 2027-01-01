@@ -21,6 +21,7 @@ import unittest
 from unittest.mock import patch
 
 from prelink_fixture import ALPHA, CACHE, NATIVE, P, prelink
+from sequence import not_in_path
 from test_firmware import FIRMWARE, NEEDED
 import boot_layout
 from boot_log import clean
@@ -29,6 +30,7 @@ import prelink_check
 from qemu import Machine, complete
 from tree import ROOT
 
+MISSING = [*([] if FIRMWARE else ["MDR_FIRMWARE"]), *not_in_path("clang", "ld.lld", *NEEDED)]
 LOADED = f"DARWINBOOT: ARM64 va=0x{CACHE:X} pa=0x4B004000 args=0x4B070000 entry=0x4B03C000 owned=0x20000000"
 LOADER = ["UNIXNU: UniXNU 1 starting", LOADED, "DARWINBOOT: inputs validated; exiting boot services"]
 XNU = "Darwin Kernel Version 0.0.0: a made-up kernel, not XNU"
@@ -183,8 +185,7 @@ class Inputs(unittest.TestCase):
         self.assertIn("K5: not started: no-firmware is missing", out.getvalue())
 
 
-@unittest.skipUnless(FIRMWARE and shutil.which("ld.lld") and all(map(shutil.which, NEEDED)),
-                     "needs MDR_FIRMWARE, QEMU, mtools and ld.lld")
+@unittest.skipIf(MISSING, f"missing: {', '.join(MISSING)}")
 class Boot(unittest.TestCase):
     """The whole way: emit_prelink.py, prelink_check.py, the payload, UEFI, DarwinBoot and the verdict."""
     @classmethod

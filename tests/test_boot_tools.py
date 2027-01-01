@@ -2,8 +2,10 @@
 # Copyright (c) 2027, JohnsonGee
 
 """The script that prepares QEMU and LLVM on a Mac, without a download and without its builds."""
+import ast
 from contextlib import redirect_stdout
 from hashlib import sha256
+import importlib
 from io import StringIO
 import os
 from pathlib import Path
@@ -17,9 +19,75 @@ from unittest.mock import patch
 from sequence import ROOT
 import boot_tools as tool
 import firmware
+from test_firmware import NEEDED
 
 NAMES = {"bin/qemu-system-aarch64": "QEMU emulator version 10.0.13", "bin/mtools": "mtools (GNU mtools) 4.0.51",
-         "bin/dtc": "Version: DTC 1.7.2"}
+         "bin/dtc": "Version: DTC 1.7.2", "bin/fdtput": "Version: DTC 1.7.2"}
+# What a Mac with Xcode has, and the command of EDK II, which comes with its sources.
+SYSTEM = {"bash", "clang++", "git", "make", "tar", "xcrun"} | {"build"}
+LOOK, START = {"which", "not_in_path"}, {"run", "Popen", "call", "check_call", "check_output"}
+
+
+def called(node):
+    return getattr(node, "attr", getattr(node, "id", None))
+
+
+def source(name):
+    """The file of a module of this repository, or None."""
+    return next((path for folder in ("tools", "tests") if (path := ROOT / folder / f"{name}.py").is_file()), None)
+
+
+def programs(name):
+    """The programs that a module looks for in PATH or starts by name, and the modules that it imports.
+
+    The values of a lookup in a loop are those of the running module. A lookup that cannot be followed is an error."""
+    tree, space = ast.parse(source(name).read_text("utf8")), vars(importlib.import_module(name))
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    found, modules = set(), set()
+
+    def value(node):
+        return eval(compile(ast.Expression(node), name, "eval"), space)
+
+    def loop(node, variable):
+        while node := parents[node]:
+            for row in [node] if isinstance(node, ast.For) else getattr(node, "generators", []):
+                if called(row.target) == variable:
+                    return row.iter
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules |= {row.name for row in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            modules.add(node.module)
+        elif isinstance(node, (ast.Name, ast.Attribute)) and called(node) in LOOK:
+            call, function = parents[node], node
+            while not isinstance(function, (ast.FunctionDef, ast.Module)):
+                function = parents[function]
+            if getattr(function, "name", None) in LOOK:
+                continue   # the helper itself, its callers name the programs
+            if not isinstance(call, ast.Call) or call.func is not node:
+                raise AssertionError(f"{name}.py:{node.lineno}: cannot tell what this looks for")
+            if called(node) == "which" and isinstance(call.args[0], ast.Name):
+                found |= set(value(loop(call, call.args[0].id)))
+            else:
+                found |= set(value(ast.List(call.args, ast.Load(), lineno=1, col_offset=0)))
+        elif isinstance(node, ast.Call) and called(node.func) in START and node.args:
+            first = node.args[0].elts[0] if isinstance(node.args[0], ast.List) else node.args[0]
+            if isinstance(first, ast.Constant):
+                found.add(first.value)
+    return found, {module for module in modules if module and source(module)}
+
+
+def used(*names):
+    """The same for these modules and everything of this repository that they import."""
+    todo, seen, found = list(names), set(), {}
+    while todo:
+        if (name := todo.pop()) not in seen:
+            seen.add(name)
+            more, modules = programs(name)
+            found |= {program: name for program in more}
+            todo += modules
+    return found
 
 
 def program(path, line):
@@ -31,7 +99,8 @@ def program(path, line):
 def build(work, out):
     for name, line in NAMES.items():
         program(out / name, line)
-    (out / "bin/mcopy").symlink_to("mtools")
+    for name in ("mformat", "mcopy"):
+        (out / "bin" / name).symlink_to("mtools")
 
 
 @unittest.skipIf(os.name == "nt", "the stand-ins are shell scripts")
@@ -60,6 +129,8 @@ class Tools(unittest.TestCase):
         for name in ("qemu", "mtools", "dtc"):
             version = next(key for key in tool.SOURCES if key.startswith(name)).rpartition("-")[2]
             self.assertTrue(next(value for key, value in tool.VERSIONS.items() if name in key).endswith(version), name)
+        versions = {name.rpartition("-")[2] for name in tool.SOURCES}
+        self.assertLessEqual({value.split()[-1] for value in tool.VERSIONS.values()}, versions)
 
     def test_fetch(self):
         source = self.parent / "source.tar.xz"
@@ -108,8 +179,13 @@ class Tools(unittest.TestCase):
             build(work, out)
             (out / "bin/dtc").write_text("#!/bin/sh\nexit 1\n")
 
-        for step, reason in ((broken, "made up"), (older, "is not version 10.0.13: QEMU"), (silent, "failed: .*dtc")):
-            with self.subTest(reason), self.assertRaisesRegex(tool.Failed, reason):
+        def incomplete(work, out):
+            build(work, out)
+            (out / "bin/fdtput").unlink()
+
+        for step, reason in ((broken, "made up"), (older, "is not version 10.0.13: QEMU"), (silent, "failed: .*dtc"),
+                             (incomplete, "fdtput")):
+            with self.subTest(reason), self.assertRaisesRegex((tool.Failed, OSError), reason):
                 self.prepare(step)
             self.assertEqual(list(self.parent.iterdir()), [])
         with patch.object(tool, "NEEDED", ["no-such-program"]), \
@@ -192,6 +268,30 @@ class Workflow(unittest.TestCase):
         for later in ("tools/link_kernel.py", "tools/hid_fetch.py", "tools/prelink.py"):
             self.assertLess(save, self.find(later), later)
         self.assertNotIn("upload-artifact", "".join(self.steps))
+
+    def test_programs(self):
+        """Every step of K5 finds all programs in the folders that it puts into PATH. This computer may have them
+        anyway, so they are read from the code and compared with what the script provides."""
+        have = {"bin": {Path(name).name for name in tool.VERSIONS} | set(tool.LINKS),
+                "llvm/bin": {Path(name).name for name in tool.PARTS if name.startswith("bin/")}}
+        self.assertLessEqual({*NEEDED, "ld.lld"}, have["bin"])
+        scripts = []
+        for step in self.steps:
+            if "boot-tools/bin:" not in step:
+                continue
+            path, = re.findall(r'(?m)^ +export PATH="(.*):\$PATH"$', step)
+            folders = [folder.removeprefix("$RUNNER_TEMP/boot-tools/") for folder in path.split(":")]
+            names = re.findall(r"python3 (?:tools|tests)/(\w+)\.py", step)
+            scripts += names
+            need = used(*names)
+            absent = need.keys() - SYSTEM - set().union(*(have[folder] for folder in folders))
+            self.assertFalse({name: f"{need[name]}.py" for name in absent}, names)
+        self.assertEqual(scripts, ["firmware", "test_kernel_boot", "test_virtual_board", "kernel_boot"])
+        # The reader of the code finds each way in which they are named.
+        self.assertLessEqual({"lld-link", "llvm-lib", "llvm-rc", "make"}, used("firmware").keys())
+        self.assertLessEqual({"qemu-system-aarch64", "mformat", "mcopy", "dtc"}, used("kernel_boot").keys())
+        self.assertLessEqual({*NEEDED, "ld.lld", "clang"}, used("test_kernel_boot").keys())
+        self.assertIn("mformat", used("qemu"))
 
     def test_every_machine(self):
         """Nothing of K5 is skipped on a kind of machine or ignored when it fails."""
