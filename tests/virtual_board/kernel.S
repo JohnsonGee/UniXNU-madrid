@@ -3,7 +3,7 @@
 
 // Stands in for XNU in tests/test_kernel_boot.py: it writes the text behind this code to the serial port of QEMU and
 // stops. In the text, 1 waits for a second and 2 restarts the machine. Translation is off. On a machine without the
-// GICv3 and the clock that the device tree names it writes nothing.
+// GICv3 and the clock that the device tree names, which the test gives as TIMEBASE, it writes nothing.
 .section .text.start, "ax"
 .global _start
 _start:
@@ -15,7 +15,7 @@ _start:
     cmp w3, #3
     b.ne 4f
     mrs x3, cntfrq_el0
-    ldr x4, =1000000000
+    ldr x4, =TIMEBASE
     cmp x3, x4
     b.ne 4f
     adr x1, text

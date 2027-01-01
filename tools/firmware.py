@@ -8,8 +8,8 @@ usage: firmware.py [OUTPUT] [--setup] [--twice]
 
 Writes MADRID_QEMU.fd to OUTPUT, which is build/uefi by default. --setup fetches the pinned EDK II next to this
 repository first. --twice builds again in another folder and fails if the image differs or names a folder of this
-computer. Needs clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h. Known to work on Linux. The
-parts for macOS, where Homebrew has lld in a folder of its own, did not run there yet.
+computer. Needs clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h. Known to work on Linux. On a
+Mac tools/boot_tools.py has the programs, but this did not run there yet.
 """
 import argparse
 import hashlib

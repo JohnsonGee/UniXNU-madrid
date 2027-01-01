@@ -20,7 +20,7 @@ import boot_layout
 from boot_log import STAGES
 from build import SOC, UNIXNU
 import iokit
-from kernel_boot import DRIVER, GIC, MEMORY, VIRT, WINDOW, adt, encode, generate, private
+from kernel_boot import DRIVER, GIC, MEMORY, VIRT, WINDOW, adt, check_clock, cpu, encode, generate, private, timebase
 import qemu
 from tree import BOARD_DTS, Tree, board_tree, compile_dts, require
 from unixnu.devicetree import physical, registers
@@ -35,7 +35,6 @@ MACHINE = {
     "timer": [(1, 13, 4), (1, 14, 4), (1, 11, 4), (1, 10, 4)],
     "serial": [(0x9000000, 0x1000)], "serial interrupt": [(0, 1, 4)],
     "serial clocks": [("uartclk", 24000000), ("apb_pclk", 24000000)]}
-CNTFRQ = 1000000000
 # The registers of QEMU that change something when they are read or written, from the GIC to the last virtio device
 DEVICES = (0x8000000, 0xa004000)
 # Everything that may be in the tree. Any other name is a device that this board does not have.
@@ -123,7 +122,8 @@ def check(tree, phone):
     here, there = tree["/peripherals"], phone["/peripherals"]
     require(here.enabled() and {**here.properties, "status": b"disabled\0"} == there.properties,
             "/peripherals differs from dts/madrid.dts")
-    require(tree["/cpus"].scalar("timebase-frequency") == CNTFRQ, "timebase")
+    clock = [node["/cpus"].scalar("timebase-frequency") for node in (tree, phone)]
+    require(clock[0] == clock[1], f"timebase: the phone has {clock[1]}, the tree {clock[0]}")
     found = resources(tree)
     for key, value in MACHINE.items():
         require(found[key] == value, f"{key}: QEMU has {value}, the tree {found[key]}")
@@ -234,8 +234,8 @@ class VirtualBoard(unittest.TestCase):
                 ("unknown.*madrid-peripheral'", '"xiaomi,madrid-peripherals"', '"xiaomi,madrid-peripheral"'),
                 ("exports", 'adt-name = "madrid-peripherals"', 'adt-name = "peripherals"'),
                 ("differs from dts/madrid", 'status = "okay"', 'reg = <0 0x10000000 0 0x1000>; status = "okay"'),
-                ("timebase", "timebase-frequency = <1000000000>", "timebase-frequency = <19200000>"),
-                ("timebase", "        timebase-frequency = <1000000000>;\n", ""),
+                ("timebase", "timebase-frequency = <19200000>", "timebase-frequency = <1000000000>"),
+                ("timebase", "        timebase-frequency = <19200000>;\n", ""),
                 ("memory: QEMU has", "0 0x80000000>", "0 0x40000000>"),
                 ("no CPU", 'device_type = "cpu";', ""),
                 ("cpus: QEMU has", "cpu@0 {", 'cpu@1 { device_type = "cpu"; compatible = "arm,armv8"; reg = <1>; };'
@@ -289,9 +289,9 @@ class VirtualBoard(unittest.TestCase):
         self.assertIn(b"xiaomi,madrid", nodes["/"]["compatible"].split(b"\0"))
         self.assertLessEqual({"/cpus/cpu0", "/defaults", "/options"}, nodes.keys())
         self.assertNotIn("/cpus/cpu1", nodes)
-        cpu, chosen = nodes["/cpus/cpu0"], nodes["/chosen"]
-        self.assertEqual((cpu["device_type"], cpu["reg"][:4]), (b"cpu\0", bytes(4)))
-        self.assertEqual(int.from_bytes(cpu["timebase-frequency"], "little"), CNTFRQ)
+        first, chosen = nodes["/cpus/cpu0"], nodes["/chosen"]
+        self.assertEqual((first["device_type"], first["reg"][:4]), (b"cpu\0", bytes(4)))
+        self.assertEqual(timebase(plain), self.phone["/cpus"].scalar("timebase-frequency"))
         self.assertEqual(len(chosen["nvram-bank-size"]), 4)
         self.assertTrue(chosen["nvram-proxy-data"])
         base = struct.unpack("<3Q", nodes["/arm-io"]["ranges"])[1]
@@ -429,15 +429,15 @@ class Driver(unittest.TestCase):
 @unittest.skipUnless(shutil.which("qemu-system-aarch64"), "needs qemu-system-aarch64")
 class Qemu(unittest.TestCase):
     """The machine itself, stopped before its first instruction."""
-    def machine(self, gic=GIC):
-        machine = qemu.Machine(None, cpu="max", gic=gic)
+    def machine(self, model=None):
+        machine = qemu.Machine(None, cpu=model or cpu(adt()), gic=GIC)
         machine.command.append("-S")
         return machine
 
     def dump(self, gic):
         with tempfile.TemporaryDirectory() as folder:
             blob = Path(folder) / "virt.dtb"
-            command = qemu.command(None, cpu="max", gic=gic)
+            command = qemu.command(None, cpu=cpu(adt()), gic=gic)
             command[command.index("-M") + 1] += f",dumpdtb={blob}"
             subprocess.run([*command, "-display", "none"], check=True, capture_output=True, timeout=30)
             return resources(Tree(blob.read_bytes()))
@@ -447,11 +447,22 @@ class Qemu(unittest.TestCase):
         older = self.dump(2)
         self.assertEqual({key for key in MACHINE if older[key] != MACHINE[key]}, {"gic", "gic registers", "timer"})
 
+    def test_clock(self):
+        """XNU gets the rate from the device tree and counts with the register, so a difference stops the command."""
+        with self.machine() as machine:
+            check_clock(machine, adt())
+            nodes = virtual()
+            other = {**nodes["/cpus/cpu0"], "timebase-frequency": struct.pack("<I", 10 ** 9)}
+            with self.assertRaisesRegex(ValueError, "the CPU has 19200000 Hz, the device tree 1000000000 Hz"):
+                check_clock(machine, encode({**nodes, "/cpus/cpu0": other}))
+        # The CPU as QEMU has it
+        with self.machine("max") as machine, self.assertRaisesRegex(ValueError, "the CPU has 1000000000 Hz"):
+            check_clock(machine, adt())
+
     def test_registers(self):
         """Values that the device tree of QEMU lacks, and what is behind the windows of the driver."""
         with self.machine() as machine:
             ask = lambda line: machine.ask("human-monitor-command", **{"command-line": line})
-            self.assertEqual(machine.ask("qom-get", path="/machine/unattached/device[0]", property="cntfrq"), CNTFRQ)
             # GICD_PIDR2, which ArmCpu reads before it takes the controller
             self.assertEqual(int(ask("xp /1wx 0x800ffe8").split()[1], 16) >> 4 & 15, GIC)
             view = next(part for part in ask("info mtree -f").split("FlatView #") if 'AS "memory"' in part)
@@ -519,7 +530,7 @@ class Xnu(unittest.TestCase):
         data = struct.pack("<II", 0xd2a00000 | (base + size) >> 16 << 5, 0x14000001) + binary.read_bytes().ljust(
             size, b"\0") + struct.pack("<Q", len(tree)) + tree
         binary.write_bytes(data)
-        machine = qemu.Machine(None, cpu="max", gic=GIC)
+        machine = qemu.Machine(None, cpu=cpu(adt()), gic=GIC)
         path = str(binary).replace(",", ",,")
         machine.command += ["-device", f"loader,file={path},addr={base - 8:#x},cpu-num=0,force-raw=on"]
         with machine:

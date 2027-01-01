@@ -3,7 +3,7 @@
 
 # QEMU 虚拟板（K5 的准备）
 
-**预链接的 XNU 还没有在虚拟机里启动过。** 只有一个[诊断用的原生内核](linux-kernel.md#单独启动-k2-的内核)启动过：用下面的 1 GHz 时基会在 `cpu_init` 里 panic，改成 19.2 MHz 后走到 `trust_cache_runtime_init`。 预链接内核要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令只用自造的内核运行过。
+**预链接的 XNU 还没有在虚拟机里启动过。** 它要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令跑完全程的只有自造的内核。一份[诊断内核](#诊断内核的结果)在虚拟板上写出过 XNU 的日志，但它不含原厂组件，**不算通过 K5**。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -13,6 +13,7 @@
 | [patches/xnu](../patches/xnu/series) | 内核补丁，其中两个供 K5 使用：`MdrPeripherals` 的匹配条件和 PL011 串口 |
 | [test_virtual_board.py](../tests/test_virtual_board.py) | 把设备树与 QEMU、手机设备树、ArmCpu 的要求、内核补丁和驱动逐项比较 |
 | [kernel_boot.py](../tools/kernel_boot.py) | 生成虚拟板的 Apple 设备树，在 QEMU 里启动预链接内核并判定 |
+| [boot_tools.py](../tools/boot_tools.py) | 在 Mac 上准备 QEMU、mtools、dtc 和 LLVM 19 |
 | [test_kernel_boot.py](../tests/test_kernel_boot.py) | 用[自造的内核](../tests/virtual_board/kernel.S)走完整条命令，包括各种失败 |
 
 ## 本地复现
@@ -25,22 +26,42 @@ python3 tools/check.py virtual_board kernel_boot
 
 - 没有 `qemu-system-aarch64`：跳过与运行中的 QEMU 比较的两项，其余各项使用测试里记录的 QEMU 10.0.13 资源。
 - 没有 XNU 源码：跳过 `Xnu` 的两项。它们把全部补丁按顺序应用到 `unixnu.lock` 固定的提交，再运行 XNU 的串口驱动。源码默认在 `build/refer/xnu`，也可以用 `MDR_XNU` 指定一个 git 检出目录，测试只读取它。串口一项还需要 `ld.lld` 和 QEMU。
-- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 6 项，只运行判定和输入检查。
+- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 8 项，只运行判定和输入检查。
 
 ## 虚拟机的资源
 
-资源取自 QEMU 10.0.13（Debian `1:10.0.13+ds-0+deb13u1`）的 `-M virt,gic-version=3 -cpu max -m 2048`。测试用 `dumpdtb` 和 QMP 重新读取，与设备树比较。
+资源取自 QEMU 10.0.13（Debian `1:10.0.13+ds-0+deb13u1`）的 `-M virt,gic-version=3 -cpu max,cntfrq=19200000 -m 2048`。测试用 `dumpdtb` 和 QMP 重新读取，与设备树比较。
 
 | 资源 | 值 | 谁使用 |
 | --- | --- | --- |
 | 内存 | `0x40000000`，2 GiB | 固件的内存盘驱动要读 `0xa70ff000`，所以不能减小 |
 | CPU | 一个，PSCI 走 `hvc` | `max` 支持 16 KiB 页 |
-| 时基 | 1 GHz（`CNTFRQ_EL0`） | `/cpus/timebase-frequency`。QEMU 的设备树没有这个值，其他 CPU 型号的值也不同 |
+| 时基 | 19.2 MHz（`CNTFRQ_EL0`） | `/cpus/timebase-frequency`，与手机相同。`max` 自己的值是 1 GHz，[不能用](#时基) |
 | GICv3 | `0x8000000` 起 64 KiB，`0x80a0000` 起 `0xf60000` | ArmCpu 读取 `/arm-io/intc` |
 | 虚拟计时器 | PPI 11，即 INTID 27 | ArmCpu 只启用这一个计时器中断 |
 | 串口 | PL011，`0x9000000`，SPI 1，24 MHz | 节点导出为 `uart0`，是 [XNU 的日志出口](#日志出口) |
 
 **K5 必须用 GICv3。** 固定版本的 ArmCpu 只接受 `compatible` 为 `arm,gic-v3` 的控制器，并使用虚拟计时器。B1 的记录是 GICv2 和物理计时器 PPI 30，不能说明这条路径。[交接客体](../tests/handoff/Mmu.c)因此会识别 GICv3，并在上面用虚拟计时器等到 INTID 27，成功时写 `B1: TIMER IRQ 27 GICV3 OK`。GICv2 的用例和输出不变。
+
+## 时基
+
+**计时器必须是 19.2 MHz，用 QEMU 默认的 1 GHz 时 XNU 没有日志。** DEVELOPMENT 内核把关闭抢占的上限写死为 120000 个计时器周期，超过就 panic（`osfmk/arm/preemption_disable.c`，注释按 24 MHz 算作 5 毫秒）。19.2 MHz 时是 6.25 毫秒，1 GHz 时只有 0.12 毫秒，内核在初始化串口之前就停下。
+
+- **只在一处定义。** 频率写在 [virt.dts](../tests/virtual_board/virt.dts) 里，`kernel_boot.py` 从 Apple 设备树读出它，再用 `cntfrq` 交给 QEMU。测试要求它与 SoC 设备树的值相同。
+- **不一致就不启动。** 命令在 QEMU 运行后读取 CPU 的实际频率，与设备树不同时以退出码 3 结束。自造的内核也会自己核对 `CNTFRQ_EL0`。
+- **固件不受影响。** 在真实的 QEMU 里，UEFI 的 4 秒倒计时仍是 4 秒，DarwinBoot 交接和 INTID 27 也正常。B1 的 GICv2 用例仍用 1 GHz。
+- **有 0.16% 的误差。** QEMU 把一个周期取整为 52 纳秒，实际约 19.23 MHz。
+
+### 诊断内核的结果
+
+[诊断内核](linux-kernel.md#单独启动-k2-的内核)是在 Linux 上另外链接的原生内核，没有 AppleImage4、AMFI 等原厂组件，也没有经过预链接和 K4 的核对。2027-01-02 在 QEMU 10.0.13 上用 `kernel_boot.py` 的启动代码运行，只改变频率：
+
+| 频率 | 结果 |
+| --- | --- |
+| 1 GHz | 交接之后 40 秒没有任何输出。调试器显示内核在 `cpu_init` 里因关闭抢占超时而 panic |
+| 19.2 MHz | 写出 `Darwin Kernel Version` 和约 60 行日志，然后 `panic: image4 interface not available`，因为它没有 AppleImage4 |
+
+它说明时基的改法有效，控制台能切换到 PL011。它没有走到 IOKit 匹配，所以**不能代替 K5**。
 
 ## 匹配过程
 
@@ -122,7 +143,8 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 | --- | --- | --- |
 | 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点。[macOS 构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200)已编译并链接含补丁的原生内核 | K5：IOKit 真正匹配 |
 | GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27。经过 UEFI 和 DarwinBoot 的 `Handoff.test_handoff_gicv3` 也通过，用的是虚拟板的设备树。[Firmware 工作流](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435251)结果相同 | 无 |
-| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译 | K5：控制台切换到串口 |
+| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。[诊断内核](#诊断内核的结果)的控制台切换到了串口 | K5：预链接内核的日志 |
+| 时基 | 固件、交接客体和自造的内核都在 19.2 MHz 下运行，诊断内核写出日志 | K5：预链接内核 |
 | 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确 | macOS 运行机：固件构建和整条命令 |
 
 以后为 `MdrBattery` 添加匹配条件时必须写明 `madrid-charger`。缺少名称时，它会匹配任意平台设备并访问寄存器，因为它自己不核对机型。
@@ -172,72 +194,89 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 ## 在 macOS 运行机上启动
 
-内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传。** [iokit.yml](../.github/workflows/iokit.yml) 已包含以下步骤，**还没有在 macOS 上运行过**。
+内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传，也不缓存。** [iokit.yml](../.github/workflows/iokit.yml) 已包含以下步骤，**还没有在 macOS 上运行过**。
 
-**K5 只在 `macos-26`（Apple 芯片）上运行。** 同一次推送也在 `macos-26-intel` 上跑到 K4，因为 GitHub 的 Apple 芯片运行机常常排不到。两种运行机都没有自带 QEMU、mtools、dtc 和 LLD 19：
+`macos-26-intel` 和 `macos-26`（Apple 芯片）做同样的步骤。GitHub 的 Apple 芯片运行机常常排不到，所以以 Intel 的结果为准，不必等另一台。
 
-| 运行机 | 安装 |
+### 工具从哪里来
+
+Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种运行机因此都用 [boot_tools.py](../tools/boot_tools.py) 准备同一组固定版本，不用 Homebrew 的：
+
+| 工具 | 来源 |
 | --- | --- |
-| `macos-26` | Homebrew 对所需软件都有预编译包 |
-| `macos-26-intel` | Homebrew 没有 `qemu`、`mtools`、`llvm@19` 及多个依赖的 Intel 预编译包，要从源码编译。LLVM 可以改用官方的 `LLVM-19.1.7-macOS-X64.tar.xz`（1.5 GB），QEMU 仍要自己编译，耗时没有测过 |
+| QEMU 10.0.13 | 官方源码，只编 `aarch64-softmmu`，关闭所有可选功能。与记录的资源是同一个版本 |
+| mtools 4.0.51、dtc 1.7.2 | 官方源码 |
+| clang、lld、llvm-lib、llvm-rc 19.1.7 | LLVM 官方的 macOS 发行包，约 1.5 GB，只取约 360 MiB |
+| glib 2.84.4、PCRE2 10.44、proxy-libintl | 官方源码，静态链接进 QEMU，不单独保留 |
 
-UniXNU 自己的 macOS 工作流也默认用 `macos-26` 构建内核。本仓库的内核在 Apple 芯片上还没有构建记录。
+- **核对。** 每个下载文件都核对 SHA-256，proxy-libintl 固定到提交。做好的程序逐个启动并核对版本，只能依赖 macOS 自带的库。
+- **失败就停。** 缺工具、摘要不符、编译失败或版本不对时，这一步报错，后面的步骤不再运行，也不会留下半成品。
+- **缓存。** 只缓存 `$RUNNER_TEMP/boot-tools` 这一个目录，在编译内核和下载 Apple 文件之前就存好。脚本改动后缓存自动失效。取回的缓存会逐个文件核对，不符就重新编译。另一个分支第一次运行时可能要重新编译，因为 GitHub 只让分支读取自己和默认分支的缓存。
+- **限制。** 这个 QEMU 没有窗口，也不能截图，只够 K5 用。固件菜单的测试仍在 Linux 上运行。
+
+在自己的 Mac 上也可以用：`python3 tools/boot_tools.py 目录`，需要 Xcode、ninja 和 pkg-config。
 
 ### 步骤
 
-前两步放在 `Prepare pinned sources` 之后、编译内核之前。它们几分钟就能失败，不必等内核。
+前三步放在 `Prepare pinned sources` 之后、编译内核之前，不必等内核就能发现问题。
 
-1. 安装工具，构建固件：
+1. 取回缓存，准备工具，再存缓存：
 
    ```sh
-   brew install qemu mtools dtc llvm@19 lld@19
-   PATH="$(brew --prefix llvm@19)/bin:$(brew --prefix lld@19)/bin:$PATH" \
-     python3 tools/firmware.py "$RUNNER_TEMP/uefi" --setup
+   python3 tools/boot_tools.py "$RUNNER_TEMP/boot-tools"
    ```
 
-   LLVM 只在这一条命令里排在前面，内核仍用 Xcode 的编译器，不要写进 `GITHUB_PATH`。
+2. 构建固件：
 
-2. 用自造的内核走一遍整条命令，并核对这个版本的 QEMU 与记录的资源一致：
+   ```sh
+   export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+   python3 tools/firmware.py "$RUNNER_TEMP/uefi" --setup
+   ```
+
+   `bin` 里没有 `clang`，内核仍用 Xcode 的编译器。不要把这个目录写进 `GITHUB_PATH`。
+
+3. 用自造的内核走一遍整条命令，并核对 QEMU 与记录的资源一致：
 
    ```sh
    export MDR_FIRMWARE="$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
-   export PATH="$(brew --prefix llvm@19)/bin:$(brew --prefix lld@19)/bin:$PATH"
+   export PATH="$RUNNER_TEMP/boot-tools/llvm/bin:$RUNNER_TEMP/boot-tools/bin:$PATH"
    python3 tests/test_kernel_boot.py -v
    python3 tests/test_virtual_board.py -v VirtualBoard Qemu
    ```
 
-   输出里不能有 `skipped`。测试遇到不符的 QEMU 会失败，这时先更新记录的资源，不要跳过。
+   输出里有 `skipped` 也算失败。
 
-3. K4 通过之后、清理之前：
+4. K4 通过之后、清理之前：
 
    ```sh
+   export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
    python3 tools/kernel_boot.py \
      build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
      --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
    ```
 
-4. 清理步骤另外删除 `$RUNNER_TEMP/uefi`。
+5. 清理步骤另外删除 `$RUNNER_TEMP/uefi`。
 
 ### 耗时
 
+运行机上的时间都是估计，要以第一次运行的日志为准。脚本会打印每一部分的用时。
+
 | 步骤 | 时间 | 依据 |
 | --- | --- | --- |
-| 安装工具 | 未知 | 都是预编译包，主要是下载 |
-| 固件 | 估计 2 到 4 分钟 | Ubuntu 运行机上连同下载、构建两次共 97 秒。本机下载并构建一次 49 秒 |
-| 自造内核的测试 | 约 1 分钟 | 本机 60 秒 |
-| K5 | 最多约 11 分钟 | 600 秒加 45 秒观察。本机启动 111 MiB 的自造内核用 4 秒，XNU 要多久未知 |
-
-给第 1、2 步各设 15 分钟上限，第 3 步设 20 分钟。
+| 第一次准备工具 | 估计 10 到 20 分钟，上限 60 分钟 | 本机限制为 4 核时，下载和编译共 2 分 35 秒，其中 QEMU 103 秒。Intel 运行机按慢 3 到 4 倍算，再加 LLVM 的下载和单线程解压 |
+| 有缓存时 | 估计 1 分钟以内 | 缓存约 130 MB，取回后核对摘要 |
+| 固件 | 估计 2 到 4 分钟，上限 20 分钟 | Ubuntu 运行机上连同下载、构建两次共 97 秒。本机下载并构建一次 49 秒 |
+| 自造内核的测试 | 估计 2 到 4 分钟，上限 20 分钟 | 本机 85 秒 |
+| K5 | 最多约 11 分钟，上限 20 分钟 | 600 秒加 45 秒观察。XNU 在 QEMU 里要多久未知 |
 
 ### 可能要处理的问题
 
-- **固件摘要可能不同。** Linux 上的摘要是 `a301fc44…`，编译器是 Debian 的 19.1.7。Homebrew 的 19.1.7 未必给出相同的字节，这不算失败。证据要写命令打印的实际摘要。
+- **编译失败。** 编译方法在 Linux 上用同一个脚本验证过，macOS 特有的部分（系统框架、`-liconv`、Xcode 的编译器）没有。失败时日志里有出错的行和配置日志的末尾。
+- **固件摘要可能不同。** Linux 上的摘要是 `a301fc44…`，编译器是 Debian 的 19.1.7。官方的 19.1.7 未必给出相同的字节，这不算失败。证据要写命令打印的实际摘要。
 - **EDK II 的主机工具**在 macOS 上由 Xcode 的 clang 编译。它比这版 EDK II 新，所以 `firmware.py` 在 macOS 上不把警告当作错误。这些工具只在构建时运行，不进入固件。
-- **QEMU 版本更新。** 写这份文档时 Homebrew 提供 11.2，记录用的是 10.0.13。第 2 步会发现资源变化，发现不了 CPU 特性的变化。
 
 ## 未知项
 
-- **完整的 XNU 能否写 QEMU 的串口。** 串口驱动单独运行正常，控制台切换和内存映射没有运行过。
 - **ArmCpu 在 QEMU 的 GICv3 上**能否收到计时器中断。独立客体用同一个中断号收到过，驱动本身没有运行过。
 - **`max` 型号的其他 CPU 特性**是否会让 arm64e 内核停下。
 - **512 MiB 的窗口**是否够 XNU 启动到 IOKit 匹配。

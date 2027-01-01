@@ -195,8 +195,8 @@ class Boot(unittest.TestCase):
         done = prelink(cls.folder)
         assert not done.returncode, done.stderr
         code = cls.folder / "kernel.bin"
-        subprocess.run(["clang", "--target=aarch64-none-elf", "-c", ROOT / "tests/virtual_board/kernel.S", "-o",
-                        code.with_suffix(".o")], check=True)
+        subprocess.run(["clang", "--target=aarch64-none-elf", f"-DTIMEBASE={tool.timebase(tool.adt())}", "-c",
+                        ROOT / "tests/virtual_board/kernel.S", "-o", code.with_suffix(".o")], check=True)
         subprocess.run(["ld.lld", "-T", ROOT / "tests/handoff/guest.ld", "--oformat=binary", code.with_suffix(".o"),
                         "-o", code], check=True)
         cls.code = code.read_bytes()
@@ -256,6 +256,12 @@ class Boot(unittest.TestCase):
             lines, verdict = tool.start(data, tool.adt(), Path(FIRMWARE), NATIVE, tool.ARGUMENTS, 60, 0)
         self.assertEqual(verdict[0], tool.PASSED, verdict[1])
 
+    def test_other_clock(self):
+        """XNU would measure time wrongly, or panic before its first line. Nothing is decided about such a start."""
+        with patch.object(tool, "cpu", lambda tree: "max"), \
+                self.assertRaisesRegex(ValueError, "the CPU has 1000000000 Hz, the device tree 19200000 Hz"):
+            tool.start(self.kernel(""), tool.adt(), Path(FIRMWARE), NATIVE, tool.ARGUMENTS, 5, 0)
+
     def test_panic(self):
         """Also when it comes after the line of the driver. The rest of the panic is in the log."""
         for text in (f"{XNU}\r\n{PANIC}\r\n\1\1the end\r\n", f"{XNU}\r\n{DRIVER}\r\n\1{PANIC}\r\n\1\1the end\r\n"):
@@ -265,15 +271,15 @@ class Boot(unittest.TestCase):
             self.assertRegex(out.splitlines()[-1], r"^K5: failed: panic\(cpu 0 caller 0xfffffe0007040000\): made up")
 
     def test_no_driver(self):
-        status, out = self.boot(f"{XNU}\r\n", seconds=8)
+        status, out = self.boot(f"{XNU}\r\n", seconds=20)
         self.assertEqual(status, tool.LATE, out)
-        self.assertRegex(out.splitlines()[-1], r"^K5: failed: 8 seconds are over: XNU started, but MdrPeripherals "
+        self.assertRegex(out.splitlines()[-1], r"^K5: failed: 20 seconds are over: XNU started, but MdrPeripherals "
                                                r"wrote nothing \(stage kernel\)$")
 
     def test_silent_kernel(self):
-        status, out = self.boot("", seconds=8)
+        status, out = self.boot("", seconds=20)
         self.assertEqual(status, tool.LATE, out)
-        self.assertRegex(out.splitlines()[-1], r"8 seconds are over: .*XNU wrote nothing \(stage handoff\)$")
+        self.assertRegex(out.splitlines()[-1], r"20 seconds are over: .*XNU wrote nothing \(stage handoff\)$")
 
     def test_restart(self):
         status, out = self.boot(f"{XNU}\r\n\2")

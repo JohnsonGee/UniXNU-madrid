@@ -15,6 +15,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **目标接口**（`hid_target`）：用合成的内核、组件清单和符号表检查 [K3 核对工具](hid-target.md)，包括 51 个方法分别错位和证据缺失的反例。K3 的正式核对在 macOS 工作流里读取真实的 V57AP 组件。
 - **预链接**（`prelink`、`prelink_check`、`kernel_stack`）：用合成的内核和组件检查 [K4 回读工具](prelink-check.md)和工作流步骤；指定 `MDR_XNU` 后，从 XNU 源码核对栈的对齐。
 - **虚拟板**（`virtual_board`、`kernel_boot`）：把 [QEMU 专用设备树](virtual-board.md)与 QEMU、XNU 源码和发布树比较，再用自造的内核走一遍启动命令，检查通过、崩溃、重启和超时的判定。XNU 在这里不启动。
+- **K5 的工具**（`boot_tools`）：用替身检查在 Mac 上准备 QEMU 和 LLVM 的脚本，以及工作流只缓存这些工具。不下载，也不编译。
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
@@ -34,7 +35,7 @@ MDR_MODULES=/path/to/modules MDR_TREE=/path/to/merged.dtb python3 tools/check.py
 
 ## macOS 编译 IOKit 目标文件（K2.1）
 
-[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。推送时在两种主机上各跑一次：Intel 做到 K4；Apple 芯片的主机再做 K5，因为 QEMU 只有它有预编译包。手动运行可以只选一种。两者都为 `arm64e-apple-ios27.0` 编译。在干净目录运行：
+[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。推送时在 Intel 和 Apple 芯片的主机上各跑一次，步骤相同，从 K2 到 [K5](virtual-board.md#在-macos-运行机上启动)。手动运行可以只选一种。两者都为 `arm64e-apple-ios27.0` 编译。在干净目录运行：
 
 ```sh
 python3 tools/setup.py
