@@ -12,7 +12,13 @@
 
 ## Progress
 
-Updated 2027-01-02.
+Updated 2027-01-02. The port is at [M1, the kernel and its boot environment](docs/roadmap.md#m1-内核与启动环境), which is **not finished**:
+
+- **Passed:** K2 links the arm64e kernel, K3 checks the HID interface, and B1 verifies the firmware handoff in QEMU.
+- **K4 has not passed.** It prelinks the kernel with the system components of V57AP. The [last complete run on macOS](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53204383843/job/164758592259) stopped at 15 addresses without a counterpart. Reviewed pairs and kernel patches were added since, and there is no record of a pass yet.
+- **K5 has not run.** It starts XNU in QEMU from the output of K4, so no prelinked XNU has booted.
+
+`main` often takes in work in progress. It has to build and pass the tests first, which does not mean that a feature is finished. The status above and the [checklist](docs/roadmap.md) say what is.
 
 | Feature | Verified on a host or in simulation | Next |
 | --- | --- | --- |
@@ -29,11 +35,11 @@ Updated 2027-01-02.
 | UEFI and DarwinBoot | Reproducible build; [menu and ARM64 guest handoff in QEMU](docs/testing.md) with memory, framebuffer, 16 KiB page and timer interrupt checks | Boot prelinked XNU in QEMU |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present | [Prelink the system components](docs/prelink-check.md), then [boot in QEMU](docs/virtual-board.md) |
+| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present. The prelink has not passed | Finish the [prelink of the system components](docs/prelink-check.md) (K4), then [boot in QEMU](docs/virtual-board.md) (K5) |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The next step is [K4: prelink the kernel with the system components of V57AP 24A446](docs/prelink-check.md). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
+The current work is [K4: prelink the kernel with the system components of V57AP 24A446](docs/prelink-check.md). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

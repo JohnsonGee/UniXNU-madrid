@@ -7,7 +7,7 @@
 
 ## 从哪里开始
 
-**下一步是 [K4：预链接内核和系统组件](prelink-check.md)。** K2 已链接原生 XNU，K3 已用真实的 V57AP 组件核对 51 个 HID 跳板，B1 已在 QEMU 验证 UEFI 向独立 ARM64 程序交接。K4 通过后，[K5](virtual-board.md) 在 QEMU 中验证 XNU 启动和板级服务匹配。
+**正在进行的是 [K4：预链接内核和系统组件](prelink-check.md)，还没有通过。** K2 已链接原生 XNU，K3 已用真实的 V57AP 组件核对 51 个 HID 跳板，B1 已在 QEMU 验证 UEFI 向独立 ARM64 程序交接。[K5](virtual-board.md) 在 QEMU 中验证 XNU 启动和板级服务匹配，要等 K4 通过，**目前还没有运行过**。这两项都通过后，M1 才算完成。
 
 | 你熟悉的方向 | 可以先接的任务 | 入口和第一次检查 |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[prelink_check.py](../tools/prelink_check.py) 回读这份镜像和发射器写的 JSON 记录，核对组件、地址、文件范围和剩余空间。格式以固定版本 UniXNU 的 `kits/XnuPrelink`（`emit_prelink.py`、`fileset_segmented.py`）和 `scripts/unixnu/kernel.py` 实际写出的内容为准。
 
-**正式配置还没有生成过 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。[正式预链接](#正式运行)在 Actions 上运行过一次，当时没有[配对表](#配对表)，因 15 个地址没有对应项而停止。现在的配置在本机 Linux 上只差 [4 个接口](#未确认)。
+**正式配置还没有生成过 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。[正式预链接](#正式运行)在 Actions 上运行过一次，当时没有[配对表](#配对表)，因 15 个地址没有对应项而停止。加上配对表后，本机 Linux 上只差 [4 个接口](#未确认)。这 4 个接口随后由[内核补丁](../patches/xnu/image4-without-monitor.patch)定义并写进了配对表，**加上补丁的配置还没有运行记录**，下文仍是加补丁之前的结果。
 
 ## 本地运行
 

@@ -12,7 +12,13 @@
 
 ## 进度
 
-更新于 2027-01-02。
+更新于 2027-01-02。现在处于 [M1：内核与启动环境](docs/roadmap.md#m1-内核与启动环境)，**还没有完成**：
+
+- **已通过：** K2 链接 arm64e 内核，K3 核对 HID 接口，B1 在 QEMU 中验证固件交接。
+- **K4 还没有通过。** 这一步把内核和 V57AP 的系统组件预链接到一起。[最近一次完整的 macOS 运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53204383843/job/164758592259)停在 15 个没有对应项的地址上。之后加入了人工核对的配对表和内核补丁，还没有通过的记录。
+- **K5 还没有运行过。** 它要用 K4 的产物在 QEMU 中启动 XNU，所以目前没有预链接的 XNU 启动成功的记录。
+
+`main` 会经常并入进行中的工作。并入前要能构建并通过测试，但这不表示功能已经完成，以上面的状态和[任务清单](docs/roadmap.md)为准。
 
 | 功能 | 已经做到 | 接下来 |
 | --- | --- | --- |
@@ -29,11 +35,11 @@
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断 | 在 QEMU 启动预链接的 XNU |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全 | [预链接系统组件](docs/prelink-check.md)，再[在 QEMU 启动](docs/virtual-board.md) |
+| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全。预链接还没有通过 | 完成[预链接系统组件](docs/prelink-check.md)（K4），再[在 QEMU 启动](docs/virtual-board.md)（K5） |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
-下一步是 [K4：把内核和 V57AP 24A446 的系统组件预链接到一起](docs/prelink-check.md)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
+正在进行的是 [K4：把内核和 V57AP 24A446 的系统组件预链接到一起](docs/prelink-check.md)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
 
 ## 安全
 
