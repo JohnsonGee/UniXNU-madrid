@@ -58,11 +58,12 @@ jobs:
           python3 --version
       - name: Prepare pinned sources
         run: |
-          brew install cmake ninja
-          if ! command -v unifdef; then
-            brew install unifdef
-            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
-          fi
+          for tool in cmake ninja unifdef; do
+            if ! command -v "$tool"; then
+              brew install "$tool"
+              echo "$(brew --prefix "$tool")/bin" >> "$GITHUB_PATH"
+            fi
+          done
           python3 tools/setup.py
       - name: Compile arm64e DEVELOPMENT objects and list symbols
         run: python3 tools/iokit.py
