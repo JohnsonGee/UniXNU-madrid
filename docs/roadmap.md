@@ -7,13 +7,12 @@
 
 ## 从哪里开始
 
-**当前优先做 K2 内核链接。** 两个板级静态库和四个 IOKit 目标文件已编译。K3.2 已在模拟环境验证两屏 HID 的五个接口。固件和内存布局可并行推进。
+**当前优先做 K2 内核链接。** 两个板级静态库和四个 IOKit 目标文件已编译。K3.2 已在模拟环境验证两屏 HID 的五个接口。B2 的合成布局已通过主机检查；真实交接地址仍待确认。
 
 | 你熟悉的方向 | 可以先接的任务 | 入口和第一次检查 |
 | --- | --- | --- |
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
 | 构建、macOS | K2 链接 DEVELOPMENT 内核 | [编译和符号检查](../tools/iokit.py) · [复现步骤](testing.md) |
-| 设备树、内存 | B2 生成启动内存图和 Apple 设备树 | [内存清单](memory-map.md) · `python3 tools/check.py memory_map board smmu` |
 | 固件、QEMU | B1.1 构建 UEFI 并显示菜单 | [系统配置](../board.toml) · [架构](architecture.md) |
 | 存储、文件系统 | S2.1 用合成磁盘验证 GPT 读取 | [只读接口](../package/links/StorageQueue.h) · `python3 tools/check.py storage_queue` |
 | 图形、显示 | D1.1 双屏帧缓冲与模式校验，G1.1 GPU 接入模型 | [显示供电](power.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
@@ -50,7 +49,7 @@
 | K3.1 | 已验 | 校验 HID 跳板生成和重定向 | — | 设备 / 主机 | `hid_bindings` 覆盖 51 项、错误地址和重复项；使用合成数据 |
 | K3.2 | 已验 | 实现 `IOHIDDevice` 子类 | K3.1 | 设备 / 模拟 | `digitizer`、`touch_protocol` 验证注册、打开、报告、重试、关闭；双屏交错、拒收和重开无重复或串屏 |
 | K2 | 可接 | 用 `./unixnu` 链接内核 | K2.1、K3.2 | 设备 / 编译 | Actions 生成 DEVELOPMENT 内核；链接映射含两个库、外设、电池和触控实现，无缺失的板级符号 |
-| K3 | 等待 | 核对目标系统的 HID 接口 | K2 | 设备 / 编译 | 逐项比较已链接的 51 个跳板与 V57AP 24A446 的 IOHIDFamily，版本或地址不符时失败 |
+| K3 | 等待 | [核对目标系统的 HID 接口](hid-target.md) | K2 | 设备 / 编译 | 逐项比较已链接的 51 个跳板与 V57AP 24A446 的 IOHIDFamily，版本或地址不符时失败；工具目前只用合成样本验证 |
 | K4 | 等待 | 预链接内核和系统组件 | K3 | 设备 / 编译 | 回读组件清单、地址和段大小；报告剩余空间，越界或缺失组件被拒绝 |
 
 ### 板级数据、内存和启动交接
@@ -61,7 +60,7 @@
 | F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,074 项无差异；合成改动、缺项、重复项能定位到外设 |
 | F3 | 已验 | [核对本地构建所需的系统组件和固件](firmware-inputs.md) | F1 | 设备 / 主机 | 按[清单](../proprietary-files.txt)列出来源、用途和受影响功能；原厂 41 项摘要匹配。Apple 侧只用合成样本测试，未固定摘要的输入不能通过 |
 | B2.1 | 已验 | [清点 DRAM、固定和动态保留区](memory-map.md) | F1 | 设备 / 主机 | 逐段记录来源、用途和对齐，APPS SMMU 窗口一致。主 DRAM 和 12 项动态请求的落点未知 |
-| B2 | 可接 | 生成启动内存图和 Apple 设备树 | B2.1 | 设备 / 主机 | 内核、帧缓冲、启动参数、固件和日志区无冲突；重叠、溢出、未确定的必要范围均阻止打包 |
+| B2 | 已验 | [生成启动内存图和 Apple 设备树](boot-layout.md) | B2.1 | 设备 / 主机 | 合成布局回读通过；内核、帧缓冲、启动参数、固件和日志区无冲突。重叠、溢出或范围未知时拒绝生成，当前原厂树因 DRAM 占位被拒绝 |
 | B1.1 | 可接 | 构建 UEFI 和 DarwinBoot | — | 设备 / QEMU | 可重建固件，虚拟屏显示菜单；缺少启动项时能安全退出 |
 | B1 | 等待 | 验证 UEFI 向 ARM64 客体交接 | B1.1 | 设备 / QEMU | 测试程序读回内存描述和帧缓冲；验证 16 KiB 页表、计时器中断及坏参数拒绝 |
 | K5 | 等待 | 用预链接的 XNU 启动虚拟板 | B1、B2、K4 | 设备 / QEMU | 同次日志显示 XNU 进入 IOKit、匹配 `madrid-peripherals` 且无崩溃；隔离虚拟设备，发布配置仍关闭 |

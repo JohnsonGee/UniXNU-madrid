@@ -25,7 +25,7 @@
 | 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
 | 构建输入 | [核对了 2,074 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 用真实 V57AP 组件复验，补齐两份信任缓存的摘要 |
-| 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)，核对 APPS SMMU 窗口 | 确认 DRAM 范围、动态分配结果和帧缓冲 |
+| 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用合成布局[生成并回读 Apple 设备树](docs/boot-layout.md) | 确认 DRAM 范围、动态分配结果和帧缓冲 |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
 | 内核、固件和启动镜像 | 两套板级静态库已编译；外设、电池、触控和 HID 跳板通过 [macOS 编译检查](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | 链接 DEVELOPMENT 内核 |

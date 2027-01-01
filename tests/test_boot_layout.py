@@ -1,0 +1,313 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""Invented 1 GiB test bank above 4 GiB. No address, image size or display mode is a phone reading."""
+from copy import deepcopy
+from dataclasses import replace
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from unittest.mock import patch
+
+import sequence   # finds the tools
+from boot_layout import build, read_adt, write
+from build import ROOT, UNIXNU
+from memory_map import Region, inventory
+from test_memory_map import blob, memory, wide
+from tree import BOARD_DTS, compile_dts
+from unixnu.devicetree import generate, node
+
+BANK, CAPACITY, PAGE = 1 << 32, 1 << 30, 1 << 14
+ARGS, TREE = BANK + 0x523c000, BANK + 0x5240000
+PLAN = """
+kind = "synthetic"
+source = "test_boot_layout.py: synthetic handoff A"
+environment = "main"
+
+[kernel]
+source = "made-up loaded VM span, not file length"
+base = 0x104004000
+size = 0x1234567
+virtual_base = 0xffff000000004000
+window_size = 0x10000000
+
+[framebuffer]
+source = "synthetic 800x600 GOP with row padding"
+base = 0x132000000
+size = 0x400000
+width = 800
+height = 600
+stride = 3328
+format = "BGRX8888"
+
+[[firmware]]
+source = "test firmware"
+base = 0x131000000
+size = 0x40000
+
+[log]
+source = "last page of test bank"
+base = 0x13fffc000
+size = 0x4000
+
+[[dynamic]]
+source = "synthetic allocator result A"
+request = "/reserved-memory/pool:size"
+base = 0x120200000
+size = 0x200000
+alignment = 0x200000
+
+[sidecars]
+GpuAddon = 0x4000
+TrustCache = 0x5000
+RAMDisk = 0x2000000
+"""
+
+
+def synthetic():
+    pool = ("pool", {"size": wide(2 << 20), "alignment": wide(2 << 20),
+                     "alloc-ranges": wide(BANK + 0x20000000, 64 << 20)}, [])
+    fixed = ("fixed", {"reg": wide(BANK + 0x30001040, 0x4090), "no-map": b""}, [])
+    return blob(pool, fixed, nodes=[memory(wide(BANK, CAPACITY))], reservations=[(BANK, PAGE)])
+
+
+class Layout(unittest.TestCase):
+    def setUp(self):
+        self.found = inventory(synthetic())
+        self.plan = tomllib.loads(PLAN)
+
+    def reject(self, message, *, found=None, **changes):
+        with self.assertRaisesRegex(ValueError, message):
+            build(found or self.found, {**self.plan, **changes})
+
+    def test_real_adt_and_place_image(self):
+        before = deepcopy(self.found)
+        report, data = build(self.found, self.plan)
+        self.assertEqual(before, self.found)
+        self.assertEqual(report["kind"], "synthetic")
+        self.assertEqual(report["adt_sha256"], sha256(data).hexdigest())
+        rows = report["ranges"]
+        self.assertEqual(rows["boot_args"]["base"], ARGS)
+        self.assertEqual(rows["boot_args"]["size"], 0x480)
+        self.assertEqual((rows["device_tree"]["base"], rows["device_tree"]["size"]), (TREE, len(data)))
+        self.assertEqual(report["device_tree_virtual"], 0xffff000001240000)
+        self.assertEqual(rows["RAMDisk"]["base"], TREE + PAGE)
+        self.assertEqual(rows["TrustCache"]["base"], TREE + PAGE + 0x2000000)
+        self.assertEqual(rows["GpuAddon"]["base"], TREE + 3 * PAGE + 0x2000000)
+        self.assertEqual(report["top_of_kernel_data"], TREE + 4 * PAGE + 0x2000000)
+        self.assertEqual(rows["fixed[0]"]["base"], BANK)
+        self.assertEqual(rows["fixed[1]"]["protected_base"], BANK + 0x30000000)
+        self.assertEqual(rows["fixed[1]"]["protected_size"], 2 * PAGE)
+        self.assertEqual(rows["dynamic[0]"]["base"], BANK + 0x20200000)
+        self.assertEqual(rows["log"]["base"] + rows["log"]["size"], BANK + CAPACITY)
+        self.assertEqual(report["framebuffer"]["stride"], 3328)
+        self.assertIn("firmware[0]", rows)
+        self.assertNotIn("random-seed", json.dumps(report))
+
+        nodes = read_adt(data)
+        self.assertEqual(nodes["/"]["compatible"], b"V57AP\0iPhone18,3\0AppleARM\0xiaomi,madrid\0qcom,sm8975\0")
+        chosen = nodes["/chosen"]
+        self.assertEqual(struct.unpack("<Q", chosen["dram-base"]), (BANK,))
+        self.assertEqual(struct.unpack("<Q", chosen["dram-size"]), (CAPACITY,))
+        self.assertEqual(struct.unpack("<Q", chosen["darwinboot-memory-size"]), (256 << 20,))
+        self.assertEqual(chosen["osenvironment"], b"main\0")
+        self.assertEqual(len(chosen["random-seed"]), 256)
+        self.assertEqual(len(chosen["nvram-proxy-data"]), 8192)
+        self.assertEqual(nodes["/chosen/memory-map"], {"name": b"memory-map\0", "RAMDisk": bytes(16),
+                                                      "TrustCache": bytes(16), "GpuAddon": bytes(16)})
+        self.assertEqual(len([p for p in nodes if p.startswith("/cpus/cpu")]), 8)
+        self.assertEqual(nodes["/cpus/cpu0"]["state"], b"running\0")
+        self.assertEqual(nodes["/psci"]["method"], b"smc\0")
+        self.assertEqual([p for p in nodes if p.startswith("/arm-io/")], ["/arm-io/intc"])
+
+    def test_matches_unixnu_make_adt_except_random_seed(self):
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out)
+            tree, plan, output = folder / "tree.dtb", folder / "plan.toml", folder / "output"
+            tree.write_bytes(synthetic())
+            plan.write_text(PLAN, "utf8")
+            write(tree, plan, output, synthetic=True)
+            actual = (output / "kernel.macho.adt").read_bytes()
+            self.assertEqual(json.loads((output / "layout.json").read_text("utf8"))["adt_sha256"],
+                             sha256(actual).hexdigest())
+            # Independent input to the pinned standalone UniXNU tool. No call to the layout builder here.
+            source = folder / "public.dts"
+            source.write_text(f'/include/ "{BOARD_DTS.as_posix()}"\n'
+                              '/ { memory@100000000 { device_type = "memory"; reg = <1 0 0 0x40000000>; }; };\n',
+                              "utf8")
+            dtb, board, reference = folder / "public.dtb", folder / "board.toml", folder / "reference.adt"
+            dtb.write_bytes(compile_dts(source))
+            board.write_text((ROOT / "board.toml").read_text("utf8") +
+                             '\n[payload.adt]\nowned_memory_size = 0x10000000\n[adt.chosen.string]\n'
+                             'osenvironment = "main"\n', "utf8")
+            profile = ROOT / "os-profiles" / "ios-27.0.1-24A446-v57ap" / "profile.toml"
+            subprocess.run([sys.executable, UNIXNU / "scripts/make-adt.py", "--dtb", dtb, "--board", board,
+                            "--os-profile", profile, "--output", reference, "--data-ramdisk", "--gpu-addon",
+                            "--trust-cache"], check=True, capture_output=True)
+            expected = reference.read_bytes()
+            seed = read_adt(actual)["/chosen"]["random-seed"]
+            self.assertEqual(actual.replace(seed, read_adt(expected)["/chosen"]["random-seed"]), expected)
+            with self.assertRaisesRegex(ValueError, "new directory"):
+                write(tree, plan, output, synthetic=True)
+
+    def test_empty_or_large_sidecar_list(self):
+        report, data = build(self.found, {**self.plan, "sidecars": {}})
+        self.assertEqual(read_adt(data)["/chosen/memory-map"], {"name": b"memory-map\0"})
+        self.assertEqual(report["top_of_kernel_data"], TREE + PAGE)
+        self.plan["sidecars"]["RootPolicies"] = 0x8800
+        report, data = build(self.found, self.plan)
+        self.assertEqual(read_adt(data)["/chosen/memory-map"]["RootPolicies"], bytes(16))
+        self.assertEqual(report["top_of_kernel_data"], TREE + 7 * PAGE + 0x2000000)
+        self.reject("one block", sidecars={"RAMDisk": 220 << 20})
+        self.reject("overflows", sidecars={"RAMDisk": (1 << 64) - 1})
+        self.reject("unknown sidecar", sidecars={"Kernel": 1})
+        self.reject("TrustCache", sidecars={"TrustCache": (16 << 20) + 1})
+        self.reject("GpuAddon", sidecars={"GpuAddon": 23})
+
+    def test_larger_adt_moves_the_next_input(self):
+        def expanded(dtb, config, **inputs):
+            config["adt"]["options"] = {"bytes": {"test-only": "00" * PAGE}}
+            return generate(dtb, config, **inputs)
+
+        with patch("boot_layout.devicetree.generate", side_effect=expanded):
+            report, data = build(self.found, {**self.plan, "sidecars": {"RAMDisk": PAGE + 1}})
+        self.assertGreater(len(data), PAGE)
+        rows = report["ranges"]
+        self.assertEqual(rows["device_tree"]["protected_size"], 2 * PAGE)
+        self.assertEqual(rows["RAMDisk"]["base"], TREE + 2 * PAGE)
+        self.assertEqual(rows["RAMDisk"]["size"], 2 * PAGE)
+        self.assertEqual(report["top_of_kernel_data"], TREE + 4 * PAGE)
+
+    def test_additional_bank_must_be_entirely_reserved(self):
+        extra = ("cache", {"reg": wide(PAGE, PAGE)}, [])
+        banks = memory(wide(PAGE, PAGE, BANK, CAPACITY))
+        found = inventory(blob(extra, nodes=[banks]))
+        # The first byte after the XNU window is a valid start for an external log.
+        log = {**self.plan["log"], "base": 0x114004000}
+        report, _ = build(found, {**self.plan, "dynamic": [], "log": log})
+        self.assertEqual(report["dram"]["base"], BANK)
+        self.assertEqual(report["ranges"]["fixed[0]"]["base"], PAGE)
+        self.assertEqual(report["window"]["base"] + report["window"]["size"], log["base"])
+        more = memory(wide(PAGE, 2 * PAGE, BANK, CAPACITY))
+        self.reject("contiguous", found=inventory(blob(extra, nodes=[more])))
+
+    def test_no_output_for_invalid_or_unlabelled_input(self):
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out)
+            tree, plan, output = folder / "test.dtb", folder / "test.toml", folder / "output"
+            tree.write_bytes(synthetic())
+            for content, flag, reason in ((PLAN, False, "kind"), (PLAN.replace("synthetic", "handoff"), False, "FDT"),
+                                          (PLAN + "\n[log]\n", True, "twice"),
+                                          (PLAN.replace("0x13fffc000", hex(TREE)), True, "overlaps")):
+                plan.write_text(content, "utf8")
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    write(tree, plan, output, flag)
+                self.assertFalse(output.exists())
+
+    def test_unresolved_or_fragmented_dram(self):
+        with patch("boot_layout.generate_adt") as encoder:
+            for ram in (wide(0, 0), wide(0, 0, BANK, CAPACITY), wide(BANK, CAPACITY, 2 * BANK, PAGE),
+                        wide(BANK + 1, CAPACITY), wide(BANK, CAPACITY - 1)):
+                with self.subTest(ram=ram):
+                    self.reject("DRAM", found=inventory(blob(nodes=[memory(ram)])))
+            self.reject("DRAM", found=replace(self.found, memory=[]))
+            self.reject("unresolved", found=replace(self.found, unknown={"/reserved-memory/new": "no size"}))
+            self.reject("no placement", dynamic=[])
+            encoder.assert_not_called()
+
+    def test_all_required_evidence(self):
+        for key in self.plan:
+            reduced = self.plan.copy()
+            del reduced[key]
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                build(self.found, reduced)
+        for field in ("base", "size", "virtual_base", "window_size"):
+            for value in (0, -1, None, True, "1", 1 << 64):
+                with self.subTest(field=field, value=value):
+                    self.reject("invalid", kernel={**self.plan["kernel"], field: value})
+        self.reject("missing source", source="  ")
+        self.reject("missing ranges", firmware=[])
+        self.reject("unexpected", boot_args={"base": ARGS})
+        self.reject("unexpected", device_tree={"base": TREE})
+        for key in ("kernel", "framebuffer", "firmware", "log", "dynamic"):
+            original = self.plan[key]
+            entry = original[0] if isinstance(original, list) else original
+            for field in entry:
+                incomplete = entry.copy()
+                del incomplete[field]
+                value = [incomplete] if isinstance(original, list) else incomplete
+                with self.subTest(key=key, field=field):
+                    self.reject("missing", **{key: value})
+
+    def test_external_ranges_cannot_touch_any_part_of_window(self):
+        for location in (self.plan["kernel"]["base"], ARGS, TREE, TREE + PAGE, BANK + 0x14000000):
+            with self.subTest(location=location):
+                self.reject("overlaps", log={**self.plan["log"], "base": location})
+        self.reject("overlaps", framebuffer={**self.plan["framebuffer"], "base": TREE})
+        self.reject("overlaps", firmware=[{**self.plan["firmware"][0], "base": ARGS}])
+        self.reject("overlaps", firmware=self.plan["firmware"] * 2)
+        self.reject("overlaps", log={**self.plan["log"], "base": self.plan["framebuffer"]["base"]})
+
+    def test_fixed_and_dynamic_guards(self):
+        for location in (ARGS, TREE, BANK + 0x20200000, BANK + 0x30000000):
+            extra = Region("also occupied", "fixed", location, 1)
+            with self.subTest(location=location):
+                self.reject("overlaps", found=replace(self.found, fixed=[*self.found.fixed, extra]))
+        self.reject("outside known", found=replace(self.found, fixed=[Region("out", "fixed", BANK - PAGE, PAGE)]))
+        self.reject("no base", found=replace(self.found, fixed=[Region("unknown", "fixed", None, PAGE)]))
+        request = self.found.dynamic[0]
+        self.reject("duplicate", found=replace(self.found, dynamic=[request, request]))
+        self.reject("duplicate", dynamic=self.plan["dynamic"] * 2)
+        binding = self.plan["dynamic"][0]
+        for change, reason in (({"request": "other"}, "unknown"), ({"base": BANK + 0x24000000}, "alloc-ranges"),
+                               ({"size": PAGE}, "wrong size"), ({"base": binding["base"] + PAGE}, "misaligned"),
+                               ({"alignment": PAGE}, "weaker"), ({"alignment": 3 << 20}, "power of two")):
+            with self.subTest(change=change):
+                self.reject(reason, dynamic=[{**binding, **change}])
+        unconstrained = replace(self.found, dynamic=[replace(request, alloc_ranges=())])
+        for base, reason in ((BANK + CAPACITY, "outside DRAM"), (BANK + 0x4000000, "overlaps")):
+            self.reject(reason, found=unconstrained, dynamic=[{**binding, "base": base}])
+
+    def test_window_limits_and_arithmetic(self):
+        for change, reason in (({"base": BANK, "virtual_base": 0xffff000000000000}, "overlaps"),
+                               ({"base": BANK + 0x38004000}, "outside"),
+                               ({"base": BANK + 0x4000000}, "alignment"), ({"base": BANK + 0x4001}, "alignment"),
+                               ({"size": 255 << 20}, "loaded span"), ({"window_size": 128 << 20}, "window size"),
+                               ({"window_size": (256 << 20) + PAGE}, "window size"),
+                               ({"window_size": 17 << 30}, "window size"),
+                               ({"virtual_base": (1 << 64) - (32 << 20) + PAGE}, "overflows")):
+            with self.subTest(change=change):
+                self.reject(reason, kernel={**self.plan["kernel"], **change})
+        for change, reason in (({"size": 1}, "whole"), ({"base": BANK + CAPACITY}, "outside"),
+                               ({"base": (1 << 64) - PAGE, "size": 2 * PAGE}, "overflows")):
+            self.reject(reason, log={**self.plan["log"], **change})
+
+    def test_framebuffer_limits(self):
+        for change in ({"format": "RGB"}, {"stride": 3196}, {"stride": 3329}, {"height": 0}, {"width": True},
+                       {"size": PAGE}, {"base": BANK + 1}, {"stride": 4 * 0xffffffff, "height": 0xffffffff}):
+            with self.subTest(change=change):
+                self.reject("framebuffer|height|width", framebuffer={**self.plan["framebuffer"], **change})
+
+    def test_bad_adt_readback(self):
+        tree = node("device-tree", [("one", b"x")], [node("chosen")])
+        for damaged in (tree[:-1], tree + b"\0", b"\xff" * 8, node("bad-root"),
+                        node("device-tree", [("x", b""), ("x", b"")]),
+                        node("device-tree", children=[node("chosen"), node("chosen")])):
+            with self.subTest(length=len(damaged)), self.assertRaises(ValueError):
+                read_adt(damaged)
+        _, data = build(self.found, self.plan)
+        for field in (b"dram-base", b"TrustCache"):
+            damaged = bytearray(data)
+            damaged[damaged.index(field) + 36] ^= 1
+            with patch("boot_layout.devicetree.generate", return_value=bytes(damaged)):
+                self.reject("ADT")
+
+
+if __name__ == "__main__":
+    unittest.main()

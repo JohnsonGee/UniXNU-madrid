@@ -11,6 +11,8 @@ python3 tools/check.py supply links   # 只跑这两项
 
 - **设备树核对**（`supply`、`board`、`camera_power`）：把代码里的步骤、电压、引脚和等待时间与设备树和 [data](../data) 里的原厂记录逐项比较。
 - **构建输入**（`stock_diff`、`firmware_inputs`、`memory_map`）：使用公开资料和合成样本检查[属性差异](stock-diff.md)、[组件版本和摘要](firmware-inputs.md)、[内存保留区和硬件窗口](memory-map.md)。真实固件的离线复测命令见各页，私有输入和详细清单留在本机。
+- **启动布局**（`boot_layout`）：用合成内存图生成并回读 [Apple 设备树](boot-layout.md)，检查固件、内核、启动参数、帧缓冲和日志的范围。必要地址未知时不输出文件。
+- **目标接口**（`hid_target`）：用合成的内核、组件清单和符号表检查 [K3 核对工具](hid-target.md)，包括 51 个方法分别错位和符号缺失的反例。验收 K3 另需真实的 V57AP 输入。
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。

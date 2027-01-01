@@ -68,15 +68,16 @@ evidence = [
 id = "memory"
 status = "host-verified"
 components = ["ArmSmmu4K"]
-paths = ["package/power/SmmuOwner.*", "tests/smmu.cpp", "tests/SmmuModel.h", "tests/test_smmu.py", "tools/memory_map.py", "tests/test_memory_map.py"]
+paths = ["package/power/SmmuOwner.*", "tests/smmu.cpp", "tests/SmmuModel.h", "tests/test_smmu.py", "tools/memory_map.py", "tests/test_memory_map.py", "tools/boot_layout.py", "tests/test_boot_layout.py"]
 inputs = ["APPS SMMU at 0x2e00000 and the stream numbers of UFS, display, touch, PCIe, cameras and USB from the stock device tree."]
 configuration = ["package/power/SmmuOwner.c owns the APPS SMMU. Touch, PCIe and cameras get tables of their own. UFS and display keep the route of the boot firmware."]
-procedure = ["Run python3 tools/check.py memory_map board smmu. See docs/memory-map.md for the offline stock FDT check."]
+procedure = ["Run python3 tools/check.py boot_layout memory_map board smmu. See docs/memory-map.md for the offline stock FDT check and docs/boot-layout.md for the layout format."]
 findings = ["The pinned stock tree describes 64 fixed reservations, 12 dynamic requests and one IOVA-only entry. Its only nonempty memory declaration is fully reserved for LLCC TCM. The APPS SMMU, CMD-DB and SMEM windows match the board tables.", "The route that the firmware left for UFS must not be replaced. Another SM8975 phone lost its storage after such a change, so the code only reads and checks that route.", "The USB driver of V57AP hands over physical addresses, so its table maps all of DRAM to itself and nothing else."]
 completion = ["Each engine reaches its own buffers and nothing else, and faults are reported."]
 limits = ["The SMMU model cannot establish the firmware's DMA routes. Main DRAM is a placeholder and the dynamic reservations lack physical bases."]
-next_action = ["Check the boot layout and Apple device tree for B2. Require the actual DRAM banks, dynamic placements, framebuffer and firmware map before packaging."]
+next_action = ["Require the actual DRAM banks, dynamic placements, framebuffer, firmware map and K4 kernel span before packaging. Recheck the window at handoff."]
 evidence = [
+  { kind = "source", reference = "tools/boot_layout.py", result = "The layout tool protects all occupied 16 KiB pages, places the boot arguments and ADT after the loaded kernel, and reads back the encoded tree before writing either file." },
   { kind = "host", reference = "docs/memory-map.md", result = "The APPS SMMU window agreed across the stock tree, SoC, board and generated table. The inventory identified one DRAM placeholder and 12 dynamic bases as unknown.", command = "python3 tools/memory_map.py /path/to/merged-0.dtb", revision = "5b561463c58ea93336bf92761183a0bd390f277d" },
   { kind = "host", reference = "tests/smmu.cpp", result = "Routes are kept, created and removed in order on the simulated SMMU, with every access damaged once.", command = "python3 tools/check.py smmu", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]
@@ -116,15 +117,16 @@ evidence = []
 id = "input"
 status = "host-verified"
 components = ["QcomGeniSpi"]
-paths = ["package/touch/**", "package/iokit/Digitizer*", "package/iokit/MdrDigitizer.cpp", "package/iokit/abi/**", "tests/PowerBoard.h", "tests/touch_*", "tests/test_touch*", "tests/fixtures/**", "tests/digitizer.cpp", "tests/test_digitizer.py", "tests/test_hid_bindings.py", "tools/touch_*.py", "tools/hid_*.py"]
+paths = ["package/touch/**", "package/iokit/Digitizer*", "package/iokit/MdrDigitizer.cpp", "package/iokit/abi/**", "tests/PowerBoard.h", "tests/touch_*", "tests/test_touch*", "tests/fixtures/**", "tests/digitizer.cpp", "tests/test_digitizer.py", "tests/test_hid_bindings.py", "tests/test_hid_target.py", "tools/touch_*.py", "tools/hid_*.py"]
 inputs = ["Goodix GT9926 on the main screen and GT9615 on the rear screen, each on a serial engine with SPI firmware."]
 configuration = ["The peripherals node is disabled. Each touch node also needs xiaomi,confirmed-capture with the mailbox address, the rotation and the sensor number read on a phone."]
-procedure = ["Run python3 tools/check.py touch touch_protocol touch_replay touch_capture digitizer hid_bindings."]
+procedure = ["Run python3 tools/check.py touch touch_protocol touch_replay touch_capture digitizer hid_bindings hid_target. Follow docs/hid-target.md with a local kernel and the matching Apple files for K3."]
 findings = ["The hypervisor of the stock release does not allow FIFO on both SPI engines. The driver then uses the DMA of the serial engine with a table that maps four pages.", "SPI has to be ready before the reset is released, so that chip select stays idle while the controller starts.", "IOHIDDevice::start publishes the service itself. Each screen has its own work loop, location ID and report buffer. A refused frame keeps its timestamp. Once a release is accepted, a failed termination can be retried without reporting the release twice.", "The host test links all 51 thunks with a synthetic slide symbol using ld64.lld. It reads the relocated loads and targets and rejects a damaged instruction. The target IOHIDFamily still needs independent verification."]
 completion = ["Ten fingers on both screens reach iOS with the right position, and a restart of a controller goes unnoticed."]
 limits = ["The digitizer was exercised with simulated SPI and IOKit. The 51 addresses are specific to V57AP 24A446. No linked-kernel ABI check or iOS event delivery has been observed. Contacts are polled."]
 next_action = ["Link the digitizer (K2), then compare all linked thunks with IOHIDFamily in the V57AP fileset (K3)."]
 evidence = [
+  { kind = "source", reference = "tools/hid_target.py", result = "The offline checker accepts only the pinned raw KernelCache and named public definitions in the IOHIDFamily entry. Missing symbols stop verification. Only synthetic target files have been checked." },
   { kind = "host", reference = "tests/digitizer.cpp", result = "Simulated SPI and IOKit exercised both screens, failed starts and registration, backpressure, repeated shutdown and stale events after reopening. The protocol test decoded the report descriptors for both panels.", command = "python3 tools/check.py digitizer touch_protocol", revision = "d4717d07279a99d60d8730dbe426311820f8aa49" },
   { kind = "host", reference = "tests/touch_power.cpp", result = "Start, reports and stop of both screens hold their order with every register access damaged once.", command = "python3 tools/check.py touch", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]
