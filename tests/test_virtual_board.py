@@ -391,8 +391,8 @@ class VirtualBoard(unittest.TestCase):
         """The patches of this board come last and fit to what those of UniXNU leave. Class Xnu checks the source."""
         rows = patches()
         mine = [path for path in rows if not path.is_relative_to(UNIXNU)]
-        self.assertEqual([path.name for path in mine],
-                         ["madrid-peripherals-personality.patch", "pl011-serial-console.patch"])
+        self.assertEqual([path.name for path in mine], [
+            "madrid-peripherals-personality.patch", "pl011-serial-console.patch", "kernel-stack-shift.patch"])
         self.assertEqual(rows[-len(mine):], mine)
         before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
         after = [line[1:] for line in (UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch").read_text(
