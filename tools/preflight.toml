@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+# Record for one test on one phone, see docs/first-boot.md. Copy it out of the repository and fill in every field.
+# tools/preflight.py names what is missing. The commands in the comments only read.
+
+[test]
+date = ""                     # Day of the test, such as 2027-01-31 without quotes
+commit = ""                   # git rev-parse HEAD in the checkout that built the image
+approved = ""                 # The command that the owner of the phone allowed, word for word
+
+[phone]
+device = ""                   # adb shell getprop ro.product.device
+release = ""                  # adb shell getprop ro.build.version.incremental
+state = ""                    # adb shell getprop ro.boot.vbmeta.device_state
+spare = ""                    # true if nobody needs this phone in daily life
+battery = ""                  # Percent, as a number
+
+[slots]
+current = ""                  # adb shell getprop ro.boot.slot_suffix
+update_finished = ""          # true if no system update waits for a restart or is still being merged
+
+[backup]
+data_restored = ""            # true after the copied data was opened on another device
+before = ""                   # File with the output of: fastboot getvar all
+before_sha256 = ""
+
+[image]
+path = ""                     # File with the boot image
+sha256 = ""
+partition_bytes = ""          # fastboot getvar partition-size:boot_a, or boot_b for slot _b
+
+[recovery]
+fastboot_keys = ""            # true after the keys for fastboot were tried on this phone and the computer saw it
+package = ""                  # File with the complete stock firmware of the same release
+package_sha256 = ""
+package_release = ""
+
+[exit]
+forced_restart = ""           # true after a forced restart with the keys was tried on this phone
+minutes = ""                  # After this time without a new line of output the test ends, 1 to 30

@@ -14,6 +14,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
+- **启动准备**（`boot_image`、`boot_log`、`preflight`）：用合成的镜像、日志和记录检查[第一次临时启动](first-boot.md)要用的工具，并随机破坏输入。装有 `mkbootimg` 时，再与它生成的镜像逐字节比较，没有时跳过这一项。
 
 修改[任务清单](roadmap.md)时可以单独运行 `python3 tools/check.py roadmap`。它会检查任务编号是否唯一、前置任务是否排在前面、状态是否符合依赖关系，以及推荐给新贡献者的任务能否开始。
 
