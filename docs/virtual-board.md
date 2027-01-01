@@ -89,7 +89,7 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 **缺少 `AAPL,phandle` 时，XNU 会在 IOKit 启动时崩溃。** 带 `interrupts` 的节点要用它查找中断控制器，找不到时 `IODTGetICellCounts` 会读取空指针。UniXNU 的 enchilada 设备记录在真机上见过同一处崩溃，补上这个属性后通过。
 
 - **虚拟板**：`adt()` 为每个有 `phandle` 的节点补上 `AAPL,phandle`，测试核对每个中断都能找到控制器。
-- **手机**：**还没有处理。** SoC 仓库的 `intc` 带有 `interrupts = <1 9 4>`，发布的设备树因此有同样的问题。第一次在手机上启动 XNU 之前，要让生成器写出 `AAPL,phandle`，或不再导出这个中断。
+- **手机**：SoC 仓库的 `intc` 带有 `interrupts = <1 9 4>`，发布的设备树因此有同样的问题。[`tools/boot_layout.py`](boot-layout.md#中断控制器的编号) 现在会补上 `AAPL,phandle`。UniXNU 打包步骤生成的文件仍然缺少它。
 
 ## K5 开始前的状态
 
