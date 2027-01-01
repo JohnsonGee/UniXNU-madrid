@@ -2,7 +2,9 @@
 # Copyright (c) 2027, JohnsonGee
 
 """Inventory synthetic FDTs and compare the public board facts without a private firmware image."""
+from contextlib import redirect_stdout
 from dataclasses import asdict, replace
+from io import StringIO
 import json
 import struct
 import unittest
@@ -11,7 +13,7 @@ from unittest.mock import patch
 import sequence   # finds the tools
 import board
 from charging_tree import render
-from memory_map import check_board, inventory, soc_tree, stock_inventory, summary
+from memory_map import check_board, inventory, main, soc_tree, stock_inventory, summary
 from tree import board_tree
 
 
@@ -141,6 +143,18 @@ class MemoryMap(unittest.TestCase):
                        blob(reservations=[(8, 0)])):
             with self.subTest(length=len(broken)), self.assertRaises(ValueError):
                 inventory(broken)
+        # Each word of the header that places a block. A table read from the wrong place looks like memory.
+        words = struct.unpack_from(">10I", raw)
+        for at, value in ((1, len(raw) + 4), (2, words[2] + 2), (2, 56), (3, words[3] - 4), (3, len(raw)),
+                          (4, 32), (4, 44), (4, words[2]), (8, words[8] + 4), (9, words[9] + 4)):
+            broken = raw[:4 * at] + cells(value) + raw[4 * at + 4:]
+            with self.subTest(word=at, value=value), self.assertRaisesRegex(ValueError, "reservation|block boundaries"):
+                inventory(broken)
+
+    def test_disabled_parent(self):
+        off = {**bus(), "ranges": b"", "status": b"disabled\0"}
+        found = inventory(blob(("log", {"reg": wide(0x1000, 0x1000)}, []), parent=off))
+        self.assertEqual((found.fixed, set(found.unknown)), ([], {"/memory", "/reserved-memory"}))
 
     def test_overlaps_in_each_physical_address_space(self):
         left = ("first", {"reg": wide(0x8000, 0x200)}, [])
@@ -162,8 +176,10 @@ class MemoryMap(unittest.TestCase):
         self.assertEqual(found.iova[0].users, ("/bridge/dma",))
         self.assertEqual((len(found.fixed), len(found.dynamic)), (1, 0))
         self.assertNotIn("/reserved-memory/virtual", found.unknown)
-        for raw in (b"", cells(7, 0), cells(8, 1, 1), cells(7, 0, 0), cells(7, 0xffffffff, 2)):
-            with self.subTest(raw=raw), self.assertRaises(ValueError):
+        for raw, reason in ((b"", "empty"), (cells(7, 0), "short"), (cells(7, 0, 4, 7, 8), "short"),
+                            (cells(8, 1, 1), "target"), (cells(7, 0, 0), "zero size"),
+                            (cells(7, 0xffffffff, 2), "IOVA overflows")):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, reason):
                 inventory(blob(("bad", {"iommu-addresses": raw}, []), nodes=[bus_node]))
 
     def test_smmu_uses_physical_address(self):
@@ -173,6 +189,22 @@ class MemoryMap(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "translation"):
             inventory(blob(nodes=[apps(0x1000, 0x101, wide(0x1000, 1 << 35, 0x100))]))
 
+    def test_only_the_apps_smmu(self):
+        name, props, (controller,) = apps(0x1000, 0x100)
+        path, settings, _ = controller
+        other = ("apps-smmu@8000", {**settings, "reg": wide(0x8000, 0x100)}, [])
+        for nodes, reason in (([(name, props, [controller, other])], "multiple"),
+                              ([("gpu", props, [controller])], "unexpected"), ([controller], "unexpected"),
+                              ([(name, props, [(path, {**settings, "compatible": b"qcom,adreno-smmu\0"}, [])])],
+                               "unexpected"),
+                              ([(name, props, [(path, {**settings, "#iommu-cells": cells(1)}, [])])], "unexpected"),
+                              ([(name, props, [(path, {**settings, "reg": wide(0x1000, 0x100, 0x2000, 0x100)}, [])])],
+                               "one register window")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                inventory(blob(nodes=[*nodes, *([] if nodes[0][0] == "soc" else [("soc", props, [])])]))
+        gpu = ("kgsl-smmu@1000", settings, [])
+        self.assertIsNone(inventory(blob(nodes=[(name, props, [gpu])])).apps_smmu)
+
     def test_public_summary_omits_details(self):
         found = inventory(blob(("local", {"size": wide(20)}, []), nodes=[("chosen", {"bootargs": b"secret\0"}, [])]))
         self.assertNotIn("secret", json.dumps(asdict(found)))
@@ -180,6 +212,12 @@ class MemoryMap(unittest.TestCase):
         self.assertIn("local", json.dumps(asdict(found)))
         with self.assertRaisesRegex(ValueError, "expected the merged FDT"):
             stock_inventory(blob())
+        # Ranges and paths are printed on request only.
+        for options, keys in (([], {"summary"}), (["--details"], {"summary", "inventory"})):
+            with patch("sys.argv", ["memory_map.py", __file__, *options]), redirect_stdout(StringIO()) as output:
+                with patch("memory_map.stock_inventory", return_value=found):
+                    main()
+            self.assertEqual(json.loads(output.getvalue()).keys(), keys)
 
 
 class BoardFacts(unittest.TestCase):
@@ -216,6 +254,22 @@ class BoardFacts(unittest.TestCase):
             changed[i] = replace(row, size=row.size - 1)
             with self.subTest(source=row.source), self.assertRaisesRegex(ValueError, row.compatible[0]):
                 check_board(replace(self.stock, fixed=changed), self.device, self.soc, self.generated)
+            for changed in (self.stock.fixed[:i] + self.stock.fixed[i + 1:], [*self.stock.fixed, row],
+                            [replace(r, source="/reserved-memory/moved:reg[0]") if r is row else r
+                             for r in self.stock.fixed]):
+                with self.subTest(source=row.source), self.assertRaisesRegex(ValueError, row.compatible[0]):
+                    check_board(replace(self.stock, fixed=changed), self.device, self.soc, self.generated)
+
+    def test_driver_windows(self):
+        """The slots of the driver's table are checked on their own, also if the table matches the tree."""
+        rows = board.tables(self.device)
+        for slot, reason in ((4, "MDR_SMMU_WINDOW"), (9, "qcom,cmd-db"), (10, "qcom,smem")):
+            windows = list(rows["POWER_WINDOWS"])
+            windows[slot] = windows[slot - 1]
+            changed = {**rows, "POWER_WINDOWS": windows}
+            with self.subTest(slot=slot), patch.object(board, "tables", return_value=changed):
+                with self.assertRaisesRegex(ValueError, reason):
+                    check_board(self.stock, self.device, self.soc, board.render(changed).encode())
 
 
 if __name__ == "__main__":
