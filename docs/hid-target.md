@@ -6,7 +6,7 @@ K3 要核对三处地址：仓库里的 [51 个跳板目标](../package/iokit/ab
 | --- | --- |
 | 仓库表与真实的 V57AP `IOHIDFamily` | 51 项一致：49 个按虚表槽位，构造和析构函数各按调用关系 |
 | K2 内核中的跳板与仓库表 | 51 项一致，见 [`c3d0cdf` 的链接日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) |
-| 同一次运行读取 K2 内核和 `IOHIDFamily` | 只用合成内核测过。已写入 [iokit.yml](../.github/workflows/iokit.yml)，尚未在 Actions 运行 |
+| 同一次运行读取 K2 内核和 `IOHIDFamily` | 51 项一致，见 [`007ff60` 的核对日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53186924134/job/164703208555) |
 | 真机触控 | 未测 |
 
 ## 本地运行
