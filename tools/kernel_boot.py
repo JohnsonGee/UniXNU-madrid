@@ -45,9 +45,10 @@ BLOCK = 32 * MIB
 TREE = 64 << 10
 MAX_SPAN = WINDOW - BLOCK - boot_layout.PAGE - TREE
 ARGUMENTS = "-v serial=3 debug=0x14e"
-# These components panic without a property in /chosen that the system profile has.
+# These panic without a property in /chosen. The system profile has the first two, board.toml has the last.
 NEEDED = {"com.apple.driver.AppleMobileFileIntegrity": "amfi-only-platform-code",
-          "com.apple.security.AppleImage4": "crypto-hash-method"}
+          "com.apple.security.AppleImage4": "crypto-hash-method",
+          "com.apple.kernel": "kernel-ctrr-to-be-enabled"}
 DRIVER = "MdrPeripherals: no touch controller is confirmed"
 PLACED = re.compile(r"DARWINBOOT: ARM64 va=0x([0-9A-Fa-f]+) pa=0x([0-9A-Fa-f]+) .*owned=0x([0-9A-Fa-f]+)")
 CONFIG = """version = 1

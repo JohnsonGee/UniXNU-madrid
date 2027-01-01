@@ -122,19 +122,20 @@ class Inputs(unittest.TestCase):
             tool.check_kernel(b"kernel", [], self.tree)
 
     def test_chosen(self):
-        """Some components read properties of the system profile. A tree without one is refused before the start."""
+        """Some components need properties that iBoot writes. A tree without one is refused before the start."""
         nodes = boot_layout.read_adt(self.tree)
         for name, key in (("com.apple.driver.AppleMobileFileIntegrity", "amfi-only-platform-code"),
-                          ("com.apple.security.AppleImage4", "crypto-hash-method")):
+                          ("com.apple.security.AppleImage4", "crypto-hash-method"),
+                          ("com.apple.kernel", "kernel-ctrr-to-be-enabled")):
             report = self.report(components=[{"id": name}])
-            chosen = {**nodes["/chosen"], "amfi-only-platform-code": bytes(4), "crypto-hash-method": b"sha2-384\0"}
+            chosen = dict(nodes["/chosen"])
             tree = tool.encode({**nodes, "/chosen": chosen})
             self.assertEqual(tool.check_kernel(b"kernel", report, tree), CACHE)
             del chosen[key]
             tree = tool.encode({**nodes, "/chosen": chosen})
             with self.subTest(key), self.assertRaisesRegex(ValueError, f"{name} panics without /chosen/{key}"):
                 tool.check_kernel(b"kernel", report, tree)
-            self.assertEqual(tool.check_kernel(b"kernel", self.report(), tree), CACHE)
+            self.assertEqual(tool.check_kernel(b"kernel", self.report(components=[{"id": "another"}]), tree), CACHE)
 
     def test_window(self):
         """Any kernel that DarwinBoot reads leaves the two windows of the driver alone."""

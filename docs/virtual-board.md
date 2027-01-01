@@ -128,7 +128,19 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 
 `adt()` 还写入 `/defaults` 的 `vmm-present = 1`。AMFI 启动时等待 `ApplePMGRNub`，这是 Apple 电源管理硬件的驱动，虚拟板上永远不会出现。约 30 秒后 AMFI 以 `AMFI: No PMGR?` panic。XNU 从 `vmm-present` 得知自己在虚拟机里，AMFI 就跳过等待。
 
-**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。AMFI 还需要 `/chosen/amfi-only-platform-code`，AppleImage4 需要 `/chosen/crypto-hash-method`。两项都来自系统配置，这里只检查：内核含有这个组件而设备树缺少对应的一项时，命令拒绝启动。
+**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。
+
+## iBoot 写入的属性
+
+iPhone 上由 iBoot 在 `/chosen` 写下面三项，缺一项就会 panic。它们在手机和虚拟板的设备树里相同，命令在启动前检查，缺少时拒绝启动。
+
+| 属性 | 值 | 谁需要 | 定义在哪里 |
+| --- | --- | --- | --- |
+| `amfi-only-platform-code` | 1 | AMFI | 系统配置 |
+| `crypto-hash-method` | `sha2-384` | AppleImage4 | 系统配置 |
+| `kernel-ctrr-to-be-enabled` | 0 | DEVELOPMENT 内核 | [board.toml](../board.toml) |
+
+`kernel-ctrr-to-be-enabled` 说明启动程序是否用硬件锁住内核代码。SM8975 没有给 XNU 用的这种锁，所以是 0。缺少时内核在 `bsd_init` → `sdt_init` 里停下：`Assertion failed: _unsafe_kernel_text_initialized`。值为 0 时 dtrace 可以在内核代码里设探针，代码页本身仍是只读映射。UniXNU 有三份设备记录遇到同一处断言，也写 0。
 
 ## 中断控制器的编号
 
