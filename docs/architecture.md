@@ -38,6 +38,8 @@ UniXNU-sm8975-common   芯片的控制器驱动，不认识具体手机
 
 `package/uefi` 里目前只有给 QEMU 的平台。自己写的部分有两块：`HandoffLib` 接过引导程序给的设备树和 initrd，先核对地址再保留那段内存；`BootManagerLib` 接上屏幕和按键，没有东西可以启动时关机。菜单和内核加载用 UniXNU 和 DarwinBoot 的原样代码，其余来自 EDK II。手机的平台以后放在同一个包里，共用这条启动链。
 
+[B1](testing.md) 用独立 ARM64 程序验证上图最后一次交接。DarwinBoot 退出启动服务后，程序从 `x0` 取得启动参数，检查内存、设备树和帧缓冲，再启用 16 KiB 页表并接收计时器中断。启动预链接的 XNU 和匹配 `madrid-peripherals` 留给 K5 验证。
+
 ## 名字
 
 | 前缀 | 含义 |
@@ -50,4 +52,4 @@ UniXNU-sm8975-common   芯片的控制器驱动，不认识具体手机
 
 `tools/build.py` 为 `arm64e-apple-ios27.0` 编译两个静态库。`libmdr.a` 含板级代码、公共驱动和 UniXNU 的 SMMU、SPI 驱动。`libmdr-charging.a` 是充电模块的运行环境，单独编译，因为 Linux 代码不签名函数指针。两者都不能依赖列出之外的符号。
 
-把它们和 `package/iokit` 链接进内核是[下一个里程碑](roadmap.md)。
+[`tools/link_kernel.py`](../tools/link_kernel.py) 通过 UniXNU 将两个库、外设、电池、触控服务和 HID 跳板链接进 DEVELOPMENT 内核。K2 从内核回读跳板指令，检查 `_vm_kernel_slide` 和仓库记录的 51 个目标地址。系统组件在这一步尚未加入，地址还要由 [K3](hid-target.md) 对照目标系统的 IOHIDFamily 核实。
