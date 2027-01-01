@@ -26,11 +26,11 @@
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核、固件和启动镜像 | 已编译两套板级静态库，新增 [IOKit 编译检查](.github/workflows/iokit.yml) | 在 macOS 验证目标文件，再链接内核 |
+| 内核、固件和启动镜像 | 两套板级静态库已编译；外设、电池、触控和 HID 跳板通过 [macOS 编译检查](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | 链接 DEVELOPMENT 内核 |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
-当前优先验证 **K2.1 内核目标文件编译**，通过后做 **K2 内核链接**。第一次参与可以从 **T1.1 触控边界测试** 开始，以上都不需要手机。
+当前优先做 **K2 内核链接**。第一次参与可以从 **T1.1 触控边界测试** 开始，两项都不需要手机。
 
 ## 安全
 
@@ -60,7 +60,7 @@ python3 tools/check.py    # 编译并运行全部测试
 | [`package/links`](docs/links.md) | 存储、USB、PCIe、相机、I²C |
 | [`package/touch`](docs/touch.md) | 双屏触控 |
 | [`package/charging`](docs/charging.md) | 充电策略和原厂模块的运行环境 |
-| [`package/iokit`](package/iokit) | 内核里的服务，目前只在替身环境里测试过 |
+| [`package/iokit`](package/iokit) | 内核服务，已用 XNU 头文件编译；运行测试使用模拟环境 |
 | [`dts`](dts) | 设备树 |
 | [`tools`](tools)、[`tests`](docs/testing.md) | 生成、核对和测试 |
 

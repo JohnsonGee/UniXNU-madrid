@@ -26,11 +26,11 @@ Updated 2027-01-02.
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel, firmware and boot image | Both board archives built; [IOKit build check](.github/workflows/iokit.yml) added | Verify the objects on macOS and link the kernel |
+| Kernel, firmware and boot image | Both board archives built; [macOS built the IOKit services and HID thunks](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | Link the DEVELOPMENT kernel |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The next steps are **K2.1** (verify the IOKit objects on macOS) and then **K2** (link the kernel). **T1.1** (Goodix parser boundary tests) is a good first contribution. All three can be done without a phone.
+The next step is **K2** (link the kernel). **T1.1** (Goodix parser boundary tests) is a good first contribution. Neither requires a phone.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

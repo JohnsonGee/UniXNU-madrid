@@ -40,6 +40,8 @@ python3 tools/iokit.py
 
 检查编译 `Peripherals.cpp`、`Battery.cpp`、`MdrDigitizer.cpp` 和跳板，核对 Mach-O 架构、iOS 部署版本、五个接口的引用和定义、延迟初始化和 51 个跳板。运行日志列出工具链和符号，结果在构建树的 `build/madrid/iokit.json`。不下载 IPSW，不发布二进制。`python3 tools/check.py iokit` 只在主机验证版本、编译命令和符号检查逻辑。K2 的最终内核链接和 K3 的 V57AP 二进制核对各自验收。
 
+[`b916caf` 的干净构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141/job/164670228207)使用 macOS 26.7.3（x86_64）、Xcode 26.6（17F113）、Apple clang 21.0.0 和 Python 3.13.17。`MdrPeripherals.o`、`MdrBattery.o`、`MdrDigitizer.o` 和 `IOHIDBindings.o` 分别为 26472、30136、25008 和 6840 字节，均通过 `arm64e-apple-ios27.0` 检查。首轮 XNU 在未链接外部库时报告未定义符号，这是 K2.1 生成编译记录的阶段。
+
 ## 结果的含义
 
 | 说法 | 证明了什么 |
