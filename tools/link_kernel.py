@@ -6,11 +6,11 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import struct
 import subprocess
 import sys
 
 from build import ROOT, SOC, TRIPLE, UNIXNU
+import hid_bindings as hid
 import iokit
 from tree import require
 
@@ -36,7 +36,7 @@ def check_map(text):
 
 def check_symbols(objects, defined, undefined):
     iokit.audit(objects)
-    needed = {"_mdr_board_matches", "_linux_installed", iokit.hid.CONSTRUCTOR}
+    needed = {"_mdr_board_matches", "_linux_installed", hid.CONSTRUCTOR}
     for name in ("MdrPeripherals", "MdrBattery", "MdrDigitizer"):
         needed.add(f"__ZTV{len(name)}{name}")
     needed.update(objects["IOHIDBindings"]["defined"])
@@ -49,20 +49,18 @@ def check_symbols(objects, defined, undefined):
 def verify(work):
     out = work / "tree/build/madrid"
     kernel = work / "kernel/kernel.macho"
-    stage = json.loads(kernel.with_suffix(".json").read_text())
-    data = kernel.read_bytes()
-    magic, cpu, subtype, kind = struct.unpack_from("<4I", data)
-    require((magic, cpu, subtype & 255, kind) == (0xfeedfacf, 0x100000c, 2, 2), "expected arm64e MH_EXECUTE")
-    digest = hashlib.sha256(data).hexdigest()
-    require(stage["mode"] == "native-only" and stage["prelink_skipped"] and
-            digest == stage["candidate_sha256"] == stage["native_sha256"], "unexpected native kernel")
+    data = hid.native_kernel(work)
     check_map((out / "kernel.map").read_text())
     report = json.loads((out / "iokit.json").read_text())
     require(report["target"] == TRIPLE and report["sources"] == iokit.pins(), "IOKit build inputs")
     nm = iokit.DRIVER["nm"]
     names = check_symbols(report["symbols"], nm(kernel, "-U"), nm(kernel, "-u"))
-    print(json.dumps(dict(mode=stage["mode"], sha256=digest, bytes=len(data), target=TRIPLE,
-                          inputs=LIBRARIES + OBJECTS, verified_symbols=names), indent=2))
+    # This verifies what our own linker emitted. K3 separately needs the target IOHIDFamily.
+    image = hid.load_image(data)
+    checked = hid.check_methods(image, hid.linked_symbols(image), hid.read())
+    print(json.dumps(dict(mode="native-only", sha256=hashlib.sha256(data).hexdigest(), bytes=len(data), target=TRIPLE,
+                          inputs=LIBRARIES + OBJECTS, verified_symbols=names,
+                          thunks_matching_source_table=checked), indent=2))
 
 
 def build():

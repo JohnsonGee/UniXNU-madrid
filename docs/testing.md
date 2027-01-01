@@ -47,7 +47,9 @@ python3 tools/iokit.py
 
 同一工作流使用 `python3 tools/link_kernel.py`，在准备好依赖后调用 `./unixnu defconfig madrid_defconfig` 和 `./unixnu build kernel --skip-prelink`。驱动在生成编译记录后调用 `tools/build.py` 和 `tools/iokit.py --tree .`，最终链接使用 `configs/madrid_defconfig` 指定的两个库和四个目标文件。
 
-检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、四个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
+检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、四个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。还会核对 `kernel.json` 标记和摘要，回读 51 个跳板，确认其引用 `_vm_kernel_slide` 并与仓库的地址表一致。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
+
+`python3 tools/check.py hid_bindings iokit` 能单独检查链接结果的读取逻辑。安装了 `ld64.lld` 时，用真实跳板和合成的入口及滑移量符号链接小型 Mach-O 文件，再改坏一处指令，确认检查拒绝；没有该链接器时跳过这一项。Ubuntu 工作流安装 `lld-19`。读取 Mach-O 需要固定版本 UniXNU 的 `kits/XnuPrelink` 子模块，已有检出可在 UniXNU 目录运行 `git submodule update --init kits/XnuPrelink`。这些检查都不能证明目标系统里的方法地址正确。
 
 ## 结果的含义
 

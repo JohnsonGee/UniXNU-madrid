@@ -7,12 +7,14 @@ The kernel is linked before the fileset, so IOHIDBindings.S holds the address of
 release, as NativeIOA2Audio does for IOAudio2Family. The names get a prefix, so that they are not taken for
 the methods themselves. check() compares the thunks of a linked kernel with the class in the fileset.
 """
+import hashlib
+import json
 from pathlib import Path
 import re
 from struct import unpack
 import sys
 
-from tree import ROOT, require
+from tree import ROOT, UNIXNU, require
 
 PATH = ROOT / "package/iokit/abi/ios27-24A446-v57ap/IOHIDBindings.S"
 CONSTRUCTOR = "__GLOBAL__sub_I_MdrDigitizer.cpp"
@@ -75,13 +77,51 @@ def redirect(text, table):
     return METHOD.sub(PREFIX + r"\g<0>", text)
 
 
-def check(image, symbols, bindings):
-    """Compare the thunks in a linked kernel with the class of the fileset."""
+def native_kernel(work):
+    """Read exactly the unprelinked arm64e executable staged by UniXNU for K2."""
+    path = work / "kernel/kernel.macho"
+    stage = json.loads(path.with_suffix(".json").read_text("utf8"))
+    data = path.read_bytes()
+    require(len(data) >= 32, "truncated native kernel header")
+    magic, cpu, subtype, kind = unpack("<4I", data[:16])
+    require((magic, cpu, subtype & 255, kind) == (0xfeedfacf, 0x100000c, 2, 2), "expected arm64e MH_EXECUTE")
+    digest = hashlib.sha256(data).hexdigest()
+    require(isinstance(stage, dict) and stage.get("mode") == "native-only" and stage.get("format") == "MH_EXECUTE"
+            and stage.get("prelink_skipped") is True and stage.get("kernelcache_kexts_added") is False
+            and stage.get("candidate_bytes") == len(data)
+            and digest == stage.get("candidate_sha256") == stage.get("native_sha256"), "unexpected native kernel")
+    return data
+
+
+def load_image(data):
+    """Read a Mach-O file using the same reader as the pinned prelinker."""
+    sys.path.insert(0, str(UNIXNU / "kits/XnuPrelink"))
+    try:
+        from kc_image import Image
+    finally:
+        sys.path.pop(0)
+    return Image(data)
+
+
+def linked_symbols(image):
+    """Only the Madrid thunks and the kernel slide have to be unique."""
+    symbols = {}
+    for address, names in image.symbols().items():
+        for name in names:
+            if name.startswith(PREFIX) or name == "_vm_kernel_slide":
+                require(symbols.setdefault(name, address) == address, f"ambiguous kernel symbol {name}")
+    require("_vm_kernel_slide" in symbols, "no kernel slide symbol")
+    return symbols
+
+
+def check_methods(image, symbols, methods):
+    """Check the linked instructions and relocations against a method table."""
     installed = {name.removeprefix(PREFIX): address for name, address in symbols.items() if name.startswith(PREFIX)}
-    require(installed.keys() | {METACLASS} == bindings.keys() and METACLASS not in installed,
-            "HID thunks in the kernel")
+    require(installed and installed.keys() == methods.keys() and METACLASS not in installed, "HID thunks in the kernel")
     for name, start in installed.items():
-        code = unpack("<9I", image.read(start, 36))
+        raw = image.read(start, 36)
+        require(len(raw) == 36 and not start % 4, "invalid HID thunk extent " + name)
+        code = unpack("<9I", raw)
         page = ((code[1] >> 5 & 0x7ffff) << 2) | (code[1] >> 29 & 3)
         page -= (page & 0x100000) << 1
         slide = (start + 4 & ~4095) + page * 4096 + (code[2] >> 10 & 4095) * 8
@@ -89,8 +129,14 @@ def check(image, symbols, bindings):
         moves = tuple(word & ~(0xffff << 5) for word in code[3:7])
         require(code[0] == 0xd503245f and code[1] & 0x9f00001f == 0x90000010 and code[2] & 0xffc003ff == 0xf9400210
                 and moves == (0xd2800011, 0xf2a00011, 0xf2c00011, 0xf2e00011) and code[7:] == (0x8b110210, 0xd61f0200)
-                and slide == symbols["_vm_kernel_slide"] and target == bindings[name], "HID thunk " + name)
+                and slide == symbols.get("_vm_kernel_slide") and target == methods[name], "HID thunk " + name)
     return len(installed)
+
+
+def check(image, symbols, bindings):
+    """Compare the linked kernel with independently supplied IOHIDFamily definitions."""
+    require(METACLASS in bindings, "missing IOHIDDevice metaclass")
+    return check_methods(image, symbols, {name: value for name, value in bindings.items() if name != METACLASS})
 
 
 def late_object(text, tree):

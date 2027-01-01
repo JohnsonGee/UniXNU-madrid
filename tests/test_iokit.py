@@ -5,6 +5,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+from struct import pack
 import subprocess
 import tempfile
 import unittest
@@ -65,6 +66,28 @@ class IOKit(unittest.TestCase):
         for missing in inputs:
             with self.assertRaises(ValueError, msg=missing):
                 link.check_map(text.replace(missing, "unrelated.o") + f"# Dead Stripped Symbols:\n[  9] {missing}\n")
+
+    def test_native_stage(self):
+        with tempfile.TemporaryDirectory() as out:
+            work = Path(out)
+            original, dest = work / "native", work / "kernel/kernel.macho"
+            # Use the real staging routine so the checks track UniXNU's metadata.
+            header = pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, 2, 0, 0, 0, 0)
+            original.write_bytes(header)
+            iokit.kernel.stage_native(original, dest)
+            self.assertEqual(iokit.hid.native_kernel(work), header)
+            metadata = dest.with_suffix(".json")
+            stage = json.loads(metadata.read_text())
+            for key, value in (("mode", "prelinked"), ("prelink_skipped", False), ("kernelcache_kexts_added", True),
+                               ("candidate_bytes", 0), ("candidate_sha256", ""), ("native_sha256", "")):
+                metadata.write_text(json.dumps({**stage, key: value}))
+                with self.assertRaises(ValueError, msg=key):
+                    iokit.hid.native_kernel(work)
+            metadata.write_text(json.dumps(stage))
+            for bad in (header[:12], header[:-1] + b"\1", header[:8] + bytes(4) + header[12:]):
+                dest.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    iokit.hid.native_kernel(work)
 
     def test_recipe(self):
         with tempfile.TemporaryDirectory() as out:

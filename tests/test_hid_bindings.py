@@ -3,7 +3,9 @@
 
 """Check the thunks that lead from the kernel into IOHIDFamily. Apple's fileset is not needed."""
 from pathlib import Path
+import shutil
 from struct import pack, pack_into
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -92,6 +94,39 @@ class Bindings(unittest.TestCase):
         lost = {name: at for name, at in image.symbols.items() if name != hid.PREFIX + FREE}
         with self.assertRaises(ValueError):
             hid.check(image, lost, bindings)
+
+    def test_ambiguous_symbols(self):
+        image = Image(TABLE)
+        original = {addr: [name] for name, addr in image.symbols.items()}
+        image.symbols = lambda: original
+        self.assertEqual(set(hid.linked_symbols(image)), {"_vm_kernel_slide", hid.PREFIX + START, hid.PREFIX + FREE})
+        for extra in ("_vm_kernel_slide", hid.PREFIX + START):
+            original[SLIDE + 8] = [extra]
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                hid.linked_symbols(image)
+        del original[SLIDE + 8], original[SLIDE]
+        with self.assertRaisesRegex(ValueError, "slide"):
+            hid.linked_symbols(image)
+
+    @unittest.skipUnless(shutil.which("ld64.lld"), "needs LLVM's Mach-O linker")
+    def test_linked_table(self):
+        # Exercise the real Mach-O reader on all 51 assembled methods without an SDK or a kernelcache.
+        with tempfile.TemporaryDirectory() as scratch:
+            stub = Path(scratch) / "stub.S"
+            stub.write_text(".text\n.globl _start\n_start:\n  b _start\n.data\n.globl _vm_kernel_slide\n"
+                            ".p2align 3\n_vm_kernel_slide:\n  .quad 0\n", "ascii")
+            objects = compile_all([stub, hid.PATH], KERNEL_FLAGS, scratch)
+            out = Path(scratch) / "linked"
+            subprocess.run([shutil.which("ld64.lld"), "-arch", "arm64e", "-platform_version", "ios", "27.0", "27.0",
+                            "-e", "_start", "-o", out, *objects], check=True)
+            data = bytearray(out.read_bytes())
+        image = hid.load_image(data)
+        symbols = hid.linked_symbols(image)
+        self.assertEqual(hid.check_methods(image, symbols, hid.read()), 51)
+        # Damage one relocated slide load in the linked bytes.
+        data[image.offset(symbols[hid.PREFIX + START] + 8)] ^= 1
+        with self.assertRaisesRegex(ValueError, START):
+            hid.check_methods(image, symbols, hid.read())
 
     def test_assembly(self):
         """Clang makes the code that the check expects, except for the address that the linker fills in."""
