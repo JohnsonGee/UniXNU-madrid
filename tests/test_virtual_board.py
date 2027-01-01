@@ -13,7 +13,6 @@ import struct
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all
 import board
@@ -21,17 +20,17 @@ import boot_layout
 from boot_log import STAGES
 from build import SOC, UNIXNU
 import iokit
-from memory_map import Region
+from kernel_boot import DRIVER, GIC, MEMORY, VIRT, WINDOW, adt, encode, generate, private
 import qemu
 from tree import BOARD_DTS, Tree, board_tree, compile_dts, require
-from unixnu.devicetree import node as apple_node, physical, registers
+from unixnu.devicetree import physical, registers
 from unixnu.util import Error
 
-VIRT = ROOT / "tests/virtual_board/virt.dts"
-GIC, KERNEL_MIB = 3, 256
+KERNEL_MIB = WINDOW >> 20
+
 # What `-M virt,gic-version=3 -cpu max -m 2048` of QEMU 10.0.13 has. test_machine compares it with the QEMU at hand.
 MACHINE = {
-    "memory": [(0x40000000, 0x80000000)], "cpus": [0], "psci": ["hvc"], "gic": "arm,gic-v3",
+    "memory": [MEMORY], "cpus": [0], "psci": ["hvc"], "gic": "arm,gic-v3",
     "gic registers": [(0x8000000, 0x10000), (0x80a0000, 0xf60000)], "interrupt cells": 3,
     "timer": [(1, 13, 4), (1, 14, 4), (1, 11, 4), (1, 10, 4)],
     "serial": [(0x9000000, 0x1000)], "serial interrupt": [(0, 1, 4)],
@@ -39,14 +38,11 @@ MACHINE = {
 CNTFRQ = 1000000000
 # The registers of QEMU that change something when they are read or written, from the GIC to the last virtio device
 DEVICES = (0x8000000, 0xa004000)
-# The window of the XNU image in the log of B1, see docs/testing.md
-B1_WINDOW = (0x4a000000, KERNEL_MIB << 20)
 # Everything that may be in the tree. Any other name is a device that this board does not have.
 KNOWN = {"xiaomi,madrid", "unixnu,madrid-virtual", "arm,armv8", "arm,psci-1.0", "arm,armv8-timer", "fixed-clock",
          "arm,gic-v3", "arm,pl011", "arm,primecell", "xiaomi,madrid-peripherals"}
 HEADERS = ("IOKit/IOBufferMemoryDescriptor.h", "IOKit/IODeviceTreeSupport.h", "IOKit/IOLib.h", "IOKit/IOService.h",
            "IOKit/IOTimerEventSource.h", "IOKit/IOWorkLoop.h", "kern/clock.h", "libkern/c++/OSData.h")
-IDLE = "MdrPeripherals: no touch controller is confirmed"
 # "./unixnu fetch" puts the source here. It is only read.
 XNU = Path(os.environ.get("MDR_XNU") or ROOT / "build/refer/xnu")
 
@@ -131,34 +127,6 @@ def check(tree, phone):
     found = resources(tree)
     for key, value in MACHINE.items():
         require(found[key] == value, f"{key}: QEMU has {value}, the tree {found[key]}")
-
-
-def generate(source, memory, window=KERNEL_MIB << 20):
-    """The kernel.macho.adt that UniXNU makes. DarwinBoot chooses the address of the window."""
-    with patch.object(boot_layout, "BOARD_DTS", source):
-        return boot_layout.generate_adt(Region("test", "memory", *memory), Region("test", "XNU", 0, window),
-                                        {"environment": "main", "sidecars": {}})
-
-
-def encode(nodes, path="/"):
-    """The opposite of boot_layout.read_adt."""
-    above = path.rstrip("/")
-    return apple_node(path.rpartition("/")[2] or "device-tree",
-                      [(key, value) for key, value in nodes[path].items() if key != "name"],
-                      [encode(nodes, below) for below in nodes if below != "/" and below.rpartition("/")[0] == above])
-
-
-def adt(source=VIRT, window=KERNEL_MIB << 20):
-    """The kernel.macho.adt of the virtual board, with two things that UniXNU does not write.
-
-    XNU finds a node only by AAPL,phandle. Without it an interrupt has no controller, which ends in a null pointer
-    in IODTGetICellCounts. And the log goes to the serial port that /defaults/serial-device names."""
-    nodes = boot_layout.read_adt(generate(source, MACHINE["memory"][0], window))
-    for properties in nodes.values():
-        if "phandle" in properties:
-            properties["AAPL,phandle"] = properties["phandle"]
-    nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
-    return encode(nodes)
 
 
 @cache
@@ -294,20 +262,25 @@ class VirtualBoard(unittest.TestCase):
         self.assertFalse([row for row in rows if overlap(row, devices)])
         for row in MACHINE["gic registers"] + MACHINE["serial"]:
             self.assertTrue(devices[0] <= row[0] and row[0] + row[1] <= sum(devices))
-        memory = [row for row in rows if overlap(row, MACHINE["memory"][0])]
-        self.assertEqual(memory, [(0x81c60000, 0x20000), (0x82700000, 0x400000)])
         # XNU must not own these two, or the driver would map memory of the kernel once more, uncached.
-        self.assertFalse([row for row in memory if overlap(row, B1_WINDOW)])
-        self.assertTrue([row for row in memory if overlap(row, (0x80000000, KERNEL_MIB << 20))])
+        memory = [row for row in rows if overlap(row, MEMORY)]
+        self.assertEqual(memory, [(0x81c60000, 0x20000), (0x82700000, 0x400000)])
+        self.assertEqual([(row.base, row.size) for row in private()], memory)
 
     def test_apple_tree(self):
         """The board becomes a tree that has what ArmDTPlatform, ArmCpu, IOKit and the serial driver ask for."""
         nodes = virtual()
-        plain = generate(VIRT, MACHINE["memory"][0])
+        plain = generate(VIRT, MEMORY)
         self.assertEqual(encode(boot_layout.read_adt(plain)), plain)
         check_references(nodes)
-        with self.assertRaisesRegex(ValueError, "uart0: no interrupt controller"):
-            check_references(boot_layout.read_adt(plain))
+        for key, value in (("intc", "phandle"), ("uart0", "interrupt-parent")):
+            path = f"/arm-io/{key}"
+            row = {name: data for name, data in nodes[path].items() if value not in name}
+            with self.subTest(path), self.assertRaisesRegex(ValueError, "no interrupt controller"):
+                check_references({**nodes, path: row})
+        # Without it AMFI panics, because the board has no power manager of Apple.
+        self.assertEqual(nodes["/defaults"]["vmm-present"], struct.pack("<I", 1))
+        self.assertEqual(nodes["/chosen"]["darwinboot-memory-size"], struct.pack("<Q", WINDOW))
         self.assertEqual({path for path in nodes if path.startswith("/arm-io/")},
                          {"/arm-io/intc", "/arm-io/uart0", "/arm-io/madrid-peripherals"})
         self.assertEqual(map_gic(nodes), MACHINE["gic registers"])
@@ -352,7 +325,8 @@ class VirtualBoard(unittest.TestCase):
         for name in ("/peripherals", "/charger"):
             self.assertEqual(self.phone[name].strings("status"), ["disabled"])
         nodes = self.published()
-        self.assertNotIn("serial-device", nodes["/defaults"])
+        # Only a virtual machine may say that it is one: programs of iOS can read this value, too.
+        self.assertFalse({"serial-device", "vmm-present"} & nodes["/defaults"].keys())
         self.assertEqual([path for path in nodes if path.startswith("/arm-io/")], ["/arm-io/intc"])
         self.assertEqual(map_gic(nodes)[0][0], 0x17000000)
         self.assertFalse([path for path in nodes if "madrid" in path])
@@ -434,8 +408,8 @@ class Driver(unittest.TestCase):
         """It starts, says that there is no touch controller, and never looks again. It reads no register."""
         code, lines = self.start("idle")
         started = "start 1, registered 1, stopped 0, timer 1"
-        self.assertEqual((code, lines), (0, [*self.windows, started, IDLE, "next 0"]))
-        self.assertTrue(dict(STAGES)["board"].search(IDLE))
+        self.assertEqual((code, lines), (0, [*self.windows, started, DRIVER, "next 0"]))
+        self.assertTrue(dict(STAGES)["board"].search(DRIVER))
 
     def test_other_board(self):
         """The name of the board in the root node decides, and a refusal leaves no line in the log."""

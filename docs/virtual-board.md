@@ -3,26 +3,29 @@
 
 # QEMU 虚拟板（K5 的准备）
 
-**XNU 还没有在虚拟机里启动过。** 预链接内核要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接和 XNU 的日志出口，并列出还要在 macOS 构建和 Firmware 工作流里确认的部分。
+**XNU 还没有在虚拟机里启动过。** 预链接内核要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令只用自造的内核运行过。
 
 | 文件 | 内容 |
 | --- | --- |
 | [virt.dts](../tests/virtual_board/virt.dts) | QEMU `virt` 的 CPU、内存、时钟、中断、计时器和串口，加上启用的 `madrid-peripherals`。只有测试使用 |
 | [start.cpp](../tests/virtual_board/start.cpp) | 在 IOKit 替身上运行真实的 [Peripherals.cpp](../package/iokit/Peripherals.cpp)，碰到任何寄存器就崩溃 |
 | [serial.c](../tests/virtual_board/serial.c) | 在 QEMU 里单独运行 XNU 自带的串口驱动和设备树读取代码，其余部分是替身 |
-| [patches/xnu](../patches/xnu/series) | 两个内核补丁：`MdrPeripherals` 的匹配条件和 PL011 串口 |
+| [patches/xnu](../patches/xnu/series) | 内核补丁，其中两个供 K5 使用：`MdrPeripherals` 的匹配条件和 PL011 串口 |
 | [test_virtual_board.py](../tests/test_virtual_board.py) | 把设备树与 QEMU、手机设备树、ArmCpu 的要求、内核补丁和驱动逐项比较 |
+| [kernel_boot.py](../tools/kernel_boot.py) | 生成虚拟板的 Apple 设备树，在 QEMU 里启动预链接内核并判定 |
+| [test_kernel_boot.py](../tests/test_kernel_boot.py) | 用[自造的内核](../tests/virtual_board/kernel.S)走完整条命令，包括各种失败 |
 
 ## 本地复现
 
 ```sh
-python3 tools/check.py virtual_board
+python3 tools/check.py virtual_board kernel_boot
 ```
 
 需要 clang、`dtc`、固定版本的 UniXNU 和 SoC 仓库。缺少下面的工具或源码时，相应的项目会跳过：
 
 - 没有 `qemu-system-aarch64`：跳过与运行中的 QEMU 比较的两项，其余各项使用测试里记录的 QEMU 10.0.13 资源。
 - 没有 XNU 源码：跳过 `Xnu` 的两项。它们把全部补丁按顺序应用到 `unixnu.lock` 固定的提交，再运行 XNU 的串口驱动。源码默认在 `build/refer/xnu`，也可以用 `MDR_XNU` 指定一个 git 检出目录，测试只读取它。串口一项还需要 `ld.lld` 和 QEMU。
+- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 6 项，只运行判定和输入检查。
 
 ## 虚拟机的资源
 
@@ -62,7 +65,23 @@ MdrPeripherals: no touch controller is confirmed
 - **地址不相交。** 虚拟板的设备不与手机 `/soc` 的寄存器或 13 个窗口重叠。QEMU 的 GIC、串口、RTC、`fw_cfg`、GPIO 和 virtio 设备也不在任何窗口里。
 - **发布树不变。** [madrid.dts](../dts/madrid.dts) 的两个节点仍为 `disabled`。用它生成的 Apple 设备树在 `/arm-io` 下只有 `intc`，没有节点符合匹配条件。测试把 `madrid-peripherals` 改为 `okay` 后才会出现匹配对象。
 
-窗口在虚拟机里落在闪存、空的 PCIe 区、没有设备的地址，以及两段内存：`0x81c60000`（128 KiB）和 `0x82700000`（4 MiB）。XNU 的内存窗口不能包含这两段，否则同一块内存会有两种缓存属性。B1 记录的窗口 `0x4a000000` 到 `0x5a000000` 不与它们重叠，K5 要按当次日志再核对。
+窗口在虚拟机里落在闪存、空的 PCIe 区、没有设备的地址，以及两段内存：`0x81c60000`（128 KiB）和 `0x82700000`（4 MiB）。XNU 的内存窗口不能包含这两段，否则同一块内存会有两种缓存属性。
+
+## 内存窗口
+
+XNU 得到 **512 MiB**。B1 用的 256 MiB 装下约 110 MiB 的内核和 32 MiB 尾部后，只剩约 114 MiB。512 MiB 是否够用，要等 K5 运行后才知道。
+
+DarwinBoot 取能放下窗口的最低空闲地址，载荷卷越大，窗口越靠后。用真实固件测得：
+
+| 内核文件 | 窗口起点 | 窗口终点 |
+| --- | --- | --- |
+| 约 1 MiB | `0x4b000000` | `0x6b000000` |
+| 111 MiB | `0x51000000` | `0x71000000` |
+| 241 MiB | `0x59000000` | `0x79000000` |
+
+文件到 256 MiB 上限时，窗口仍在 `0x81c60000` 之前结束。命令在启动前按最坏情况计算一次，启动后再按日志里的实际地址核对一次。
+
+`prelink_check.py` 的 `--max-span` 取 **503234560**：512 MiB 减去 32 MiB 尾部、16 KiB 启动参数和留给设备树的 64 KiB。现在的设备树约 11 KiB。DarwinBoot 自己的 254 MiB 上限更小，所以这个值不会先起作用。它只适用于虚拟板，不能用于手机。
 
 ## 日志出口
 
@@ -80,9 +99,15 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 2. 设备树的 `/defaults/serial-device` 写明串口节点的编号。
 3. 串口节点有同值的 `AAPL,phandle`。XNU 只用这个属性查找节点。
 
-后两处 UniXNU 的生成器都不写，由测试里的 `adt()` 补上。手机的设备树没有 `serial-device`，`serial_init` 直接返回，不会访问串口。
+后两处 UniXNU 的生成器都不写，由 `kernel_boot.py` 的 `adt()` 补上。手机的设备树没有 `serial-device`，`serial_init` 直接返回，不会访问串口。
 
 `Xnu.test_serial_port` 已在 QEMU 里验证：XNU 的这份驱动从虚拟板的 Apple 设备树找到串口并写出文字；去掉补丁、`AAPL,phandle` 或 `serial-device` 中的任何一处都会停下。运行的只有这份驱动，不是 XNU。
+
+## 声明为虚拟机
+
+`adt()` 还写入 `/defaults` 的 `vmm-present = 1`。AMFI 启动时等待 `ApplePMGRNub`，这是 Apple 电源管理硬件的驱动，虚拟板上永远不会出现。约 30 秒后 AMFI 以 `AMFI: No PMGR?` panic。XNU 从 `vmm-present` 得知自己在虚拟机里，AMFI 就跳过等待。
+
+**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。AMFI 需要的另一项 `/chosen/amfi-only-platform-code` 来自系统配置，这里只检查：内核含 AMFI 而设备树缺少它时，命令拒绝启动。
 
 ## 中断控制器的编号
 
@@ -96,8 +121,9 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 | 项目 | 已在本机验证 | 还要在哪里验证 |
 | --- | --- | --- |
 | 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点 | macOS 构建：内核编译并链接，`MdrPeripherals` 在内核里 |
-| GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27 | Firmware 工作流：`Handoff.test_handoff_gicv3` 经过 UEFI 和 DarwinBoot 再做一次，使用虚拟板的设备树 |
+| GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27。经过 UEFI 和 DarwinBoot 的 `Handoff.test_handoff_gicv3` 也通过，用的是虚拟板的设备树。[Firmware 工作流](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435251)结果相同 | 无 |
 | 日志出口 | XNU 的串口驱动在 QEMU 里写出文字 | macOS 构建：补丁在完整内核中编译。K5：控制台切换到串口 |
+| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确 | macOS 运行机：固件构建和整条命令 |
 
 以后为 `MdrBattery` 添加匹配条件时必须写明 `madrid-charger`。缺少名称时，它会匹配任意平台设备并访问寄存器，因为它自己不核对机型。
 
@@ -106,46 +132,115 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 以下来自 DarwinBoot `e27fa7b` 和 UniXNU 的检查。
 
 - **格式**：arm64 或 arm64e 的 64 位 Mach-O，类型为 `MH_EXECUTE`，或含 `com.apple.kernel` 且入口一致的 `MH_FILESET`。恰好一个 `LC_UNIXTHREAD`，入口四字节对齐，位于可执行段的文件内容里。最多 64 段，互不重叠。
-- **大小**：文件不超过 256 MiB，加载跨度不超过 254 MiB。内核、启动参数、设备树和随附文件合计至少比内存窗口小 32 MiB。窗口为 256 MiB 到 16 GiB，步长 2 MiB。K4 要报告最低和最高虚拟地址。
+- **大小**：文件不超过 256 MiB，加载跨度不超过 254 MiB。内核、启动参数、设备树和随附文件合计至少比内存窗口小 32 MiB。窗口为 256 MiB 到 16 GiB，步长 2 MiB，这里[用 512 MiB](#内存窗口)。
 - **地址**：物理基址与虚拟基址在 32 MiB 块内的偏移相同。窗口避开上面两段内存。
-- **内容**：含 `ArmDTPlatform`、`ArmCpu`、`MdrPeripherals`，并用 `patches/xnu/series` 的两个补丁构建。没有这两个补丁的内核不能用于 K5：驱动不会启动，日志也读不出来。
-- **启动参数**：ASCII，合并后不超过 1000 字节。先用 `-v serial=3 debug=0x14e`，`serial=3` 必须保留，否则没有日志。这是 UniXNU 在自己的 QEMU 测试里用的参数，在本机型上未验证。
-- **文件**：`EFI/UniXNU/Payloads/kernel.macho`、同目录的 `kernel.macho.adt` 和 `EFI/UniXNU/unixnu.toml`。内核和由它生成的镜像留在本机，不提交。
+- **内容**：含 `ArmDTPlatform`、`ArmCpu`、`MdrPeripherals`，并用 `patches/xnu/series` 的全部补丁构建。缺少匹配条件或 PL011 补丁的内核不能用于 K5：驱动不会启动，或日志读不出来。
+- **启动参数**：ASCII，合并后不超过 1000 字节。命令默认用 `-v serial=3 debug=0x14e`，可以用 `--args` 改。`serial=3` 必须保留，否则没有日志。这是 UniXNU 在自己的 QEMU 测试里用的参数，在本机型上未验证。
+- **文件**：`EFI/UniXNU/Payloads/kernel.macho`、同目录的 `kernel.macho.adt` 和 `EFI/UniXNU/unixnu.toml`，由命令生成。不要直接用 UniXNU 生成的 `kernel.macho.adt`，它缺少 `AAPL,phandle`、`serial-device` 和 `vmm-present`。内核和由它生成的镜像留在本机，不提交。
 
-## K5 验收步骤
+## 启动和判定
 
-1. 确认上表右列的 macOS 构建和 Firmware 工作流已通过，再运行 `python3 tools/check.py virtual_board`。设置 `MDR_XNU`，不能有跳过的项目。
-2. 在仓库根目录用 `adt()` 生成虚拟板的 `kernel.macho.adt`。不要直接使用 UniXNU 生成的文件，它缺少 `AAPL,phandle` 和 `serial-device`。窗口不是 256 MiB 时，给 `adt()` 传入 `window=字节数`：
+```sh
+python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/uefi/MADRID_QEMU.fd
+```
 
-   ```python
-   import sys
-   from pathlib import Path
-   sys.path.insert(0, "tests")
-   from test_virtual_board import adt
+`report.json` 是 `prelink_check.py` 对这份内核的输出。命令依次做这些事：
 
-   Path("/path/to/payload/EFI/UniXNU/Payloads/kernel.macho.adt").write_bytes(adt())
-   ```
+1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
+2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚。
+4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
-3. 按 [test_handoff.py](../tests/test_handoff.py) 的 `machine()` 组成 FAT 卷并启动固件，改用 `cpu="max", gic=3`。保存完整串口日志。
-4. 从日志的 `DARWINBOOT: ARM64 va=… pa=… owned=…` 取得窗口，确认不与上面两段内存重叠。
-5. 运行 `python3 tools/boot_log.py serial.log`。
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 通过 |
+| 1 | 启动后失败：panic、异常、DarwinBoot 拒绝、重启、虚拟机退出，或窗口不符 |
+| 2 | 参数错误 |
+| 3 | 没有启动：输入不符，或缺少工具、固件 |
+| 4 | 时间到。原因里写明停在哪个阶段。只到 `handoff` 或 `kernel` 都是这种情况 |
 
-**同一次启动**的日志满足全部条件才算通过：
+只有 0 算通过。**同一次启动**的日志满足全部条件才算通过：
 
 | 判据 | 依据 |
 | --- | --- |
 | 有 `Darwin Kernel Version` | XNU 已运行，`kernel` 不为空 |
 | 有 `MdrPeripherals: no touch controller is confirmed` | IOKit 匹配并启动了驱动，阶段为 `board` |
 | 没有 `panic(`、`Synchronous Exception` 或 `boot refused` | 没有崩溃，`failure` 为空 |
-| 发布树检查仍通过 | 发布配置没有启用外设 |
+| 发布树检查仍通过 | 发布配置没有启用外设，也没有 `vmm-present` |
 
 只到 `handoff` 说明固件已跳转，不能说明 XNU 已启动。这时先查启动参数、`serial-device` 和内核是否含 PL011 补丁，再用调试器读取内核内存日志。只到 `kernel` 说明没有看到匹配，先查内核是否含匹配条件，再查根节点名称。
+
+## 在 macOS 运行机上启动
+
+内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传。** 以下步骤还没有在 macOS 上运行过。
+
+**建议把这个 job 改到 `macos-26`（Apple 芯片）。** 两种运行机都没有自带 QEMU、mtools、dtc 和 LLD 19：
+
+| 运行机 | 安装 |
+| --- | --- |
+| `macos-26` | Homebrew 对所需软件都有预编译包 |
+| `macos-26-intel` | Homebrew 没有 `qemu`、`mtools`、`llvm@19` 及多个依赖的 Intel 预编译包，要从源码编译。LLVM 可以改用官方的 `LLVM-19.1.7-macOS-X64.tar.xz`（1.5 GB），QEMU 仍要自己编译，耗时没有测过 |
+
+UniXNU 自己的 macOS 工作流也默认用 `macos-26` 构建内核。本仓库的内核在 Apple 芯片上还没有构建记录，切换前先手动运行一次。
+
+### 步骤
+
+前两步放在 `Prepare pinned sources` 之后、编译内核之前。它们几分钟就能失败，不必等内核。
+
+1. 安装工具，构建固件：
+
+   ```sh
+   brew install qemu mtools dtc llvm@19 lld@19
+   PATH="$(brew --prefix llvm@19)/bin:$(brew --prefix lld@19)/bin:$PATH" \
+     python3 tools/firmware.py "$RUNNER_TEMP/uefi" --setup
+   ```
+
+   LLVM 只在这一条命令里排在前面，内核仍用 Xcode 的编译器，不要写进 `GITHUB_PATH`。
+
+2. 用自造的内核走一遍整条命令，并核对这个版本的 QEMU 与记录的资源一致：
+
+   ```sh
+   export MDR_FIRMWARE="$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
+   export PATH="$(brew --prefix llvm@19)/bin:$(brew --prefix lld@19)/bin:$PATH"
+   python3 tests/test_kernel_boot.py -v
+   python3 tests/test_virtual_board.py -v VirtualBoard Qemu
+   ```
+
+   输出里不能有 `skipped`。测试遇到不符的 QEMU 会失败，这时先更新记录的资源，不要跳过。
+
+3. K4 通过之后、清理之前：
+
+   ```sh
+   python3 tools/kernel_boot.py \
+     build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+     --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
+   ```
+
+4. 清理步骤另外删除 `$RUNNER_TEMP/uefi`。
+
+### 耗时
+
+| 步骤 | 时间 | 依据 |
+| --- | --- | --- |
+| 安装工具 | 未知 | 都是预编译包，主要是下载 |
+| 固件 | 估计 2 到 4 分钟 | Ubuntu 运行机上连同下载、构建两次共 97 秒。本机下载并构建一次 49 秒 |
+| 自造内核的测试 | 约 1 分钟 | 本机 60 秒 |
+| K5 | 最多约 11 分钟 | 600 秒加 45 秒观察。本机启动 111 MiB 的自造内核用 4 秒，XNU 要多久未知 |
+
+给第 1、2 步各设 15 分钟上限，第 3 步设 20 分钟。
+
+### 可能要处理的问题
+
+- **固件摘要可能不同。** Linux 上的摘要是 `a301fc44…`，编译器是 Debian 的 19.1.7。Homebrew 的 19.1.7 未必给出相同的字节，这不算失败。证据要写命令打印的实际摘要。
+- **EDK II 的主机工具**在 macOS 上由 Xcode 的 clang 编译。它比这版 EDK II 新，所以 `firmware.py` 在 macOS 上不把警告当作错误。这些工具只在构建时运行，不进入固件。
+- **QEMU 版本更新。** 写这份文档时 Homebrew 提供 11.2，记录用的是 10.0.13。第 2 步会发现资源变化，发现不了 CPU 特性的变化。
 
 ## 未知项
 
 - **完整的 XNU 能否写 QEMU 的串口。** 串口驱动单独运行正常，控制台切换和内存映射没有运行过。
 - **ArmCpu 在 QEMU 的 GICv3 上**能否收到计时器中断。独立客体用同一个中断号收到过，驱动本身没有运行过。
 - **`max` 型号的其他 CPU 特性**是否会让 arm64e 内核停下。
+- **512 MiB 的窗口**是否够 XNU 启动到 IOKit 匹配。
 - **真实 IOKit 的行为。** 替身只说明驱动代码的路径，不说明类布局、匹配顺序或映射结果。
 
 不要使用启动参数 `platform-stage` 和 `platform-panic`。`ArmDTPlatform` 会用 `smc` 复位，这台虚拟机的 PSCI 只接受 `hvc`。测试结束时直接停止 QEMU。

@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""Start a prelinked kernel in QEMU and decide whether it got to MdrPeripherals (K5).
+
+usage: kernel_boot.py KERNEL --report FILE [--firmware FILE] [--seconds N] [--settle N] [--args LINE]
+
+FILE is what tools/prelink_check.py printed about KERNEL. The kernel gets the virtual board of docs/virtual-board.md.
+The tool prints the log of the serial port without identifiers and then its verdict. It copies the kernel only to a
+temporary folder. Needs qemu-system-aarch64, mtools and dtc.
+
+Exit status: 0 passed, 1 the boot failed, 2 wrong arguments, 3 nothing was started, 4 the time was over.
+"""
+import argparse
+from dataclasses import asdict
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import boot_layout
+from board import windows
+from boot_log import LARGEST, boots, clean, cut, redact
+from memory_map import Region, disjoint
+from qemu import CRASH, FIRMWARE, MEMORY_MIB, Machine, Stopped, volume
+from tree import BOARD_DTS, ROOT, board_tree, require
+from unixnu.devicetree import node
+from unixnu.util import Error
+
+PASSED, FAILED, _, NOT_STARTED, LATE = range(5)
+VIRT = ROOT / "tests/virtual_board/virt.dts"
+GIC, CPU, MIB = 3, "max", 1 << 20
+MEMORY = 0x40000000, MEMORY_MIB * MIB
+# What XNU gets. DarwinBoot takes the lowest free place, which is behind the volume that QEMU puts at INITRD.
+WINDOW, INITRD = 512 * MIB, 0x48000000
+# DarwinBoot keeps the last 32 MiB of the window free and starts the kernel in a block of this size.
+BLOCK = 32 * MIB
+# Room for the device tree behind the kernel and boot_args. The rest is for the kernel: prelink_check.py --max-span.
+TREE = 64 << 10
+MAX_SPAN = WINDOW - BLOCK - boot_layout.PAGE - TREE
+ARGUMENTS = "-v serial=3 debug=0x14e"
+AMFI = "com.apple.driver.AppleMobileFileIntegrity"
+DRIVER = "MdrPeripherals: no touch controller is confirmed"
+PLACED = re.compile(r"DARWINBOOT: ARM64 va=0x([0-9A-Fa-f]+) pa=0x([0-9A-Fa-f]+) .*owned=0x([0-9A-Fa-f]+)")
+CONFIG = """version = 1
+[boot]
+timeout = 1
+default = "xnu"
+[kits]
+autoload = false
+[[entry]]
+id = "xnu"
+title = "XNU"
+type = "xnu"
+path = "Payloads/kernel.macho"
+args = "{args}"
+"""
+
+
+def generate(source, memory, window=WINDOW):
+    """The kernel.macho.adt that UniXNU makes. DarwinBoot chooses the address of the window."""
+    saved, boot_layout.BOARD_DTS = boot_layout.BOARD_DTS, source
+    try:
+        return boot_layout.generate_adt(Region("QEMU", "memory", *memory), Region("QEMU", "XNU", 0, window),
+                                        {"environment": "main", "sidecars": {}})
+    finally:
+        boot_layout.BOARD_DTS = saved
+
+
+def encode(nodes, path="/"):
+    """The opposite of boot_layout.read_adt."""
+    above = path.rstrip("/")
+    return node(path.rpartition("/")[2] or "device-tree",
+                [(key, value) for key, value in nodes[path].items() if key != "name"],
+                [encode(nodes, below) for below in nodes if below != "/" and below.rpartition("/")[0] == above])
+
+
+def adt(source=VIRT, window=WINDOW):
+    """The kernel.macho.adt of the virtual board, with what UniXNU does not write.
+
+    XNU finds a node only by AAPL,phandle. Without it an interrupt has no controller, which ends in a null pointer
+    in IODTGetICellCounts. The log goes to the serial port that /defaults/serial-device names. And AMFI waits for
+    ApplePMGRNub, which only hardware of Apple has. It panics after about 30 seconds unless this is a virtual machine.
+    """
+    nodes = boot_layout.read_adt(generate(source, MEMORY, window))
+    for properties in nodes.values():
+        if "phandle" in properties:
+            properties["AAPL,phandle"] = properties["phandle"]
+    nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
+    nodes["/defaults"]["vmm-present"] = (1).to_bytes(4, "little")
+    return encode(nodes)
+
+
+def check_phone():
+    """The published tree of the phone must not get anything of this board."""
+    nodes = boot_layout.read_adt(generate(BOARD_DTS, (1 << 32, 1 << 30)))
+    require(not {"serial-device", "vmm-present"} & nodes["/defaults"].keys(), "the tree of the phone has our /defaults")
+    require([path for path in nodes if path.startswith("/arm-io/")] == ["/arm-io/intc"],
+            "the tree of the phone has a device switched on")
+
+
+def check_kernel(data, report, tree):
+    """Only the image that prelink_check.py passed may start, and it has to fit."""
+    require(type(report) is dict and report.get("result") == "passed", "the report has no result \"passed\"")
+    require(report.get("sha256") == sha256(data).hexdigest(), "the report is about another kernel")
+    try:
+        span, base = int(report["span"]), int(report["virtual_base"], 16)
+        names = {row["id"] for row in report["components"]}
+    except (LookupError, TypeError, ValueError):
+        raise ValueError("the report lacks span, virtual_base or components") from None
+    require(0 < span <= MAX_SPAN, f"the kernel needs {span} bytes, this board has {MAX_SPAN}")
+    require(len(tree) <= TREE, "the device tree is too large")
+    require(AMFI not in names or "amfi-only-platform-code" in boot_layout.read_adt(tree)["/chosen"],
+            "AMFI panics without /chosen/amfi-only-platform-code")
+    return base
+
+
+def private():
+    """The windows of MdrPeripherals that are memory in QEMU. XNU must not own them."""
+    rows = [Region("a window of MdrPeripherals", "driver", *(int(value, 16) for value in row))
+            for row in windows(board_tree())]
+    return [row for row in rows if MEMORY[0] <= row.base < sum(MEMORY)]
+
+
+def check_window(base, size):
+    require(size == WINDOW, f"XNU got {size:#x} bytes")
+    disjoint([Region("the memory of XNU", "window", base, size), *private()])
+
+
+def mebibytes(size):
+    """The size of a FAT volume for so many bytes."""
+    return (size + size // 64) // MIB + 8
+
+
+def latest(size, base):
+    """Where the window starts at the latest: behind the volume and the device tree that QEMU puts there."""
+    end = INITRD + size + 4 * MIB
+    return (end + BLOCK - 1) // BLOCK * BLOCK + base % BLOCK
+
+
+def judge(lines, base):
+    """The exit status and its reason. Before the time is over, LATE means that nothing is decided yet."""
+    found = boots(lines)
+    if not found:
+        return LATE, "the firmware wrote nothing"
+    boot = found[0]
+    if boot.failure:
+        return FAILED, f"{boot.failure} (after the stage {boot.stage})"
+    if len(found) > 1:
+        return FAILED, f"it started again after the stage {boot.stage}"
+    if not boot.kernel and (crash := next(filter(None, map(CRASH.search, lines)), None)):
+        return FAILED, f"{crash[0]} (after the stage {boot.stage})"
+    if place := next(filter(None, map(PLACED.search, lines)), None):
+        va, pa, size = (int(value, 16) for value in place.groups())
+        try:
+            require(va == base, f"DarwinBoot loaded a kernel for {va:#x}")
+            check_window(pa, size)
+        except ValueError as error:
+            return FAILED, str(error)
+    if boot.kernel and any(DRIVER in line for line in lines):
+        return PASSED, "XNU started MdrPeripherals, which found no confirmed touch controller and stopped"
+    missing = {"kernel": "XNU started, but MdrPeripherals wrote nothing",
+               "board": "a driver of this port wrote something else than expected",
+               "handoff": "DarwinBoot started the kernel, but XNU wrote nothing"}
+    return LATE, missing.get(boot.stage, "the kernel was not started") + f" (stage {boot.stage})"
+
+
+def rest(machine, quiet=3, longest=30):
+    """The log once nothing was added for a while. A panic is long, and its first line comes first."""
+    end = time.monotonic() + longest
+    size, since = -1, 0
+    while (now := time.monotonic()) < end and (machine.serial.stat().st_size != size or now - since < quiet):
+        if machine.serial.stat().st_size != size:
+            size, since = machine.serial.stat().st_size, now
+        time.sleep(0.2)
+    return clean(machine.serial.read_bytes()[:LARGEST])
+
+
+def watch(machine, base, seconds, settle):
+    """Collect the log until the boot failed, the time is over, or nothing went wrong for a while after the driver."""
+    start, passed = time.monotonic(), None
+    while True:
+        ended = machine.process.poll() is not None
+        data = machine.serial.read_bytes() if machine.serial.exists() else b""
+        if len(data) > LARGEST:
+            return clean(data[:LARGEST]), (FAILED, f"the log has more than {LARGEST >> 20} MiB")
+        lines = clean(data)
+        status, reason = judge(lines, base)
+        now = time.monotonic()
+        if ended and status != FAILED:
+            machine.reader.join()
+            return lines, (FAILED, f"the machine ended, {machine.reason or 'without a reason'}. Before: {reason}")
+        if status == FAILED:
+            return rest(machine), (status, reason)
+        if status == PASSED:
+            passed = passed or now
+            if now - passed >= settle:
+                return lines, (status, reason)
+        elif now - start >= seconds:
+            return lines, (status, f"{seconds:g} seconds are over: {reason}")
+        time.sleep(0.5)
+
+
+def start(data, tree, firmware, base, args, seconds, settle):
+    with tempfile.TemporaryDirectory(prefix="k5.") as scratch:
+        folder = Path(scratch)
+        root = folder / "payload/EFI/UniXNU"
+        (root / "Payloads").mkdir(parents=True)
+        (root / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
+        (root / "Payloads/kernel.macho").write_bytes(data)
+        (root / "Payloads/kernel.macho.adt").write_bytes(tree)
+        disk = volume(folder / "payload", folder / "payload.img", mebibytes(len(data) + len(tree)))
+        check_window(latest(disk.stat().st_size, base), WINDOW)
+        with Machine(firmware, initrd=disk, cpu=CPU, gic=GIC) as machine:
+            release = machine.ask("query-version")["qemu"]
+            print(f"K5: QEMU {release['major']}.{release['minor']}.{release['micro']}, firmware",
+                  sha256(firmware.read_bytes()).hexdigest(), flush=True)
+            print(f"K5: kernel {sha256(data).hexdigest()}, {len(data)} bytes, arguments {args}", flush=True)
+            return watch(machine, base, seconds, settle)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("kernel", type=Path)
+    parser.add_argument("--report", type=Path, required=True, help="the output of tools/prelink_check.py")
+    parser.add_argument("--firmware", type=Path, default=FIRMWARE, help="the image of tools/firmware.py")
+    parser.add_argument("--seconds", type=float, default=600, help="time until the line of the driver")
+    parser.add_argument("--settle", type=float, default=45, help="time without a panic after that line")
+    parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
+    options = parser.parse_args()
+    if options.seconds <= 0 or options.settle < 0:
+        parser.error("--seconds and --settle need a time")
+    if not re.fullmatch(r"[ !#-\[\]-~]{1,1000}", options.args) or "serial=3" not in options.args.split():
+        parser.error("--args takes up to 1000 plain characters and needs serial=3, or there is no log")
+    try:
+        for name in ("qemu-system-aarch64", "mformat", "mcopy", "dtc"):
+            require(shutil.which(name), f"{name} is not in PATH")
+        require(options.firmware.is_file(), f"{options.firmware} is missing, run tools/firmware.py")
+        check_phone()
+        data, tree = options.kernel.read_bytes(), adt()
+        base = check_kernel(data, json.loads(options.report.read_text("utf8")), tree)
+        lines, verdict = start(data, tree, options.firmware, base, options.args, options.seconds, options.settle)
+    except (OSError, ValueError, Error, Stopped, subprocess.CalledProcessError) as error:
+        print(f"K5: not started: {error}\n{getattr(error, 'stderr', None) or ''}".strip())
+        return NOT_STARTED
+    status, reason = verdict
+    lines = redact(lines)
+    # The mark keeps a line of the kernel from being a command for the runner of a workflow.
+    print("\n".join(f"| {cut(line)}" for line in lines))
+    print(json.dumps([asdict(boot) for boot in boots(lines)], indent=2))
+    print(f"K5: {'passed' if status == PASSED else 'failed'}: {cut(redact([reason])[0])}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -17,10 +17,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from boot_log import boots
+import firmware
 from qemu import MENU, Machine, main_screen, volume
 
 FIRMWARE = os.environ.get("MDR_FIRMWARE")
@@ -55,6 +57,50 @@ def selected(picture):
     colour = max((colour for colour, _ in areas), key=lambda colour: max(colour) - min(colour))
     rows = [y for y in range(height) if pixels[3 * width * y:3 * width * (y + 1)].count(colour) > width / 2]
     return sum(rows) / len(rows) / height
+
+
+class Tools(unittest.TestCase):
+    """The LLVM for EDK II, in the folders that Homebrew makes. Does not need MDR_FIRMWARE."""
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for name, said in (("Cellar/llvm/clang", "clang version 19.1.7"), ("Cellar/llvm/llvm-ar", "LLVM"),
+                           ("Cellar/llvm/llvm-rc", "LLVM"), ("Cellar/lld/lld", "LLD 19.1.7"),
+                           ("xcode/clang", "Apple clang version 21.0.0")):
+            self.program(name, said)
+        for link, name in (("llvm/llvm-lib", "llvm/llvm-ar"), ("llvm/llvm-rc", "llvm/llvm-rc"),
+                           ("llvm/clang", "llvm/clang"), ("lld/lld-link", "lld/lld")):
+            (self.folder / "opt" / link).parent.mkdir(parents=True, exist_ok=True)
+            (self.folder / "opt" / link).symlink_to(self.folder / "Cellar" / name)
+
+    def program(self, name, said):
+        path = self.folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/sh\necho {said}\n", "ascii")
+        path.chmod(0o755)
+
+    def compiler(self, *folders):
+        path = os.pathsep.join(str(self.folder / name) for name in folders)
+        with patch.dict(os.environ, {"PATH": path}):
+            return firmware.compiler(self.folder / "out")
+
+    def test_two_folders(self):
+        """The clang of Xcode comes first in PATH and is not taken. A second build may use the same folder."""
+        for _ in range(2):
+            made = self.compiler("xcode", "opt/llvm", "opt/lld")
+            self.assertEqual({path.name for path in made.iterdir()}, {"clang", "lld-link", "llvm-lib", "llvm-rc"})
+            self.assertEqual(firmware.version(made / "clang"), "clang version 19.1.7")
+
+    def test_refused(self):
+        with self.assertRaisesRegex(firmware.Failed, "^lld-link is not in PATH"):
+            self.compiler("opt/llvm")
+        with self.assertRaisesRegex(firmware.Failed, "^llvm-lib, llvm-rc is not in PATH"):
+            self.compiler("xcode", "opt/lld")
+        self.program("Cellar/lld/lld", "LLD 20.1.8")
+        with self.assertRaisesRegex(firmware.Failed, "not of one release"):
+            self.compiler("opt/llvm", "opt/lld")
+        (self.folder / "Cellar/llvm/clang").unlink()
+        with self.assertRaisesRegex(firmware.Failed, "clang is missing"):
+            self.compiler("opt/llvm", "opt/lld")
 
 
 @unittest.skipUnless(FIRMWARE, "MDR_FIRMWARE is not set")
