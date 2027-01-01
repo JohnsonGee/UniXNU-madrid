@@ -65,6 +65,7 @@
         interrupts = <0 1 4>;
         clocks = <&clk24mhz>, <&clk24mhz>;
         clock-names = "uartclk", "apb_pclk";
+        phandle = <0x10>;  // for /defaults/serial-device of the Apple device tree
         unixnu,adt-name = "uart0";
     };
 

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""Check the virtual board for the first start of XNU: against QEMU, the phone, ArmCpu and the real driver.
+"""Check the virtual board for the first start of XNU: against QEMU, the phone, ArmCpu, the patches and the real driver.
 
-No XNU runs here. Everything that needs QEMU is skipped without it, see docs/virtual-board.md."""
+No XNU starts here. What needs QEMU or the source of XNU is skipped without them, see docs/virtual-board.md."""
 from functools import cache
+import os
 from pathlib import Path
 import re
 import shutil
@@ -18,11 +19,12 @@ from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all
 import board
 import boot_layout
 from boot_log import STAGES
-from build import UNIXNU
+from build import SOC, UNIXNU
+import iokit
 from memory_map import Region
 import qemu
 from tree import BOARD_DTS, Tree, board_tree, compile_dts, require
-from unixnu.devicetree import physical, registers
+from unixnu.devicetree import node as apple_node, physical, registers
 from unixnu.util import Error
 
 VIRT = ROOT / "tests/virtual_board/virt.dts"
@@ -45,6 +47,8 @@ KNOWN = {"xiaomi,madrid", "unixnu,madrid-virtual", "arm,armv8", "arm,psci-1.0", 
 HEADERS = ("IOKit/IOBufferMemoryDescriptor.h", "IOKit/IODeviceTreeSupport.h", "IOKit/IOLib.h", "IOKit/IOService.h",
            "IOKit/IOTimerEventSource.h", "IOKit/IOWorkLoop.h", "kern/clock.h", "libkern/c++/OSData.h")
 IDLE = "MdrPeripherals: no touch controller is confirmed"
+# "./unixnu fetch" puts the source here. It is only read.
+XNU = Path(os.environ.get("MDR_XNU") or ROOT / "build/refer/xnu")
 
 
 def overlap(one, other):
@@ -129,16 +133,76 @@ def check(tree, phone):
         require(found[key] == value, f"{key}: QEMU has {value}, the tree {found[key]}")
 
 
-def adt(source=VIRT, memory=MACHINE["memory"][0], window=KERNEL_MIB << 20):
-    """The kernel.macho.adt for a device tree. DarwinBoot chooses the address of the window."""
+def generate(source, memory, window=KERNEL_MIB << 20):
+    """The kernel.macho.adt that UniXNU makes. DarwinBoot chooses the address of the window."""
     with patch.object(boot_layout, "BOARD_DTS", source):
         return boot_layout.generate_adt(Region("test", "memory", *memory), Region("test", "XNU", 0, window),
                                         {"environment": "main", "sidecars": {}})
 
 
+def encode(nodes, path="/"):
+    """The opposite of boot_layout.read_adt."""
+    above = path.rstrip("/")
+    return apple_node(path.rpartition("/")[2] or "device-tree",
+                      [(key, value) for key, value in nodes[path].items() if key != "name"],
+                      [encode(nodes, below) for below in nodes if below != "/" and below.rpartition("/")[0] == above])
+
+
+def adt(source=VIRT, window=KERNEL_MIB << 20):
+    """The kernel.macho.adt of the virtual board, with two things that UniXNU does not write.
+
+    XNU finds a node only by AAPL,phandle. Without it an interrupt has no controller, which ends in a null pointer
+    in IODTGetICellCounts. And the log goes to the serial port that /defaults/serial-device names."""
+    nodes = boot_layout.read_adt(generate(source, MACHINE["memory"][0], window))
+    for properties in nodes.values():
+        if "phandle" in properties:
+            properties["AAPL,phandle"] = properties["phandle"]
+    nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
+    return encode(nodes)
+
+
 @cache
 def virtual():
     return boot_layout.read_adt(adt())
+
+
+def check_references(nodes):
+    """What IODTMapInterrupts and serial_init of XNU look up. They stop the kernel if it is missing."""
+    handles = {value["AAPL,phandle"]: value for value in nodes.values() if "AAPL,phandle" in value}
+    for path, properties in nodes.items():
+        if "interrupts" in properties:
+            parent = handles.get(properties.get("interrupt-parent"), {})
+            require("interrupt-controller" in parent, f"{path}: no interrupt controller with this AAPL,phandle")
+            width = 4 * int.from_bytes(parent["#interrupt-cells"], "little")
+            require(len(properties["interrupts"]) % width == 0, f"{path}: interrupts")
+    if "serial-device" in nodes["/defaults"]:
+        port = handles.get(nodes["/defaults"]["serial-device"], {})
+        require(port.get("compatible", b"").split(b"\0")[0] == b"arm,pl011", "/defaults: serial-device is no PL011")
+        require(len(port["reg"]) == 16, "the serial port needs one register range")
+
+
+def matches(nodes, name):
+    """The nodes that an IONameMatch finds: IODTCompareNubName of XNU compares these four properties."""
+    return [path for path, properties in nodes.items() if name.encode() in b"\0".join(
+        properties.get(key, b"") for key in ("name", "compatible", "device_type", "model")).split(b"\0")]
+
+
+@cache
+def patches():
+    """Every patch of the kernel in the order of UniXNU."""
+    with tempfile.TemporaryDirectory() as folder:
+        local = Path(folder) / "empty.toml"
+        local.write_text("[build]\n", "ascii")
+        options = ["status", "-D", str(ROOT), "--out", folder, "--config", str(local),
+                   "--local-module", f"soc:sm8975={SOC}"]
+        ctx = iokit.cli.Context(iokit.cli.parser().parse_args(options))
+        return iokit.patches.plan(ctx, iokit.cli.feeds.resolve(ctx))
+
+
+def apply(folder, rows, *options):
+    for path in rows:
+        done = subprocess.run(["git", "apply", *options, path], cwd=folder, capture_output=True, text=True)
+        require(done.returncode == 0, f"{path.name}: {done.stderr}")
 
 
 def map_gic(nodes):
@@ -237,8 +301,13 @@ class VirtualBoard(unittest.TestCase):
         self.assertTrue([row for row in memory if overlap(row, (0x80000000, KERNEL_MIB << 20))])
 
     def test_apple_tree(self):
-        """UniXNU turns the board into a tree that has what ArmDTPlatform and ArmCpu ask for."""
+        """The board becomes a tree that has what ArmDTPlatform, ArmCpu, IOKit and the serial driver ask for."""
         nodes = virtual()
+        plain = generate(VIRT, MACHINE["memory"][0])
+        self.assertEqual(encode(boot_layout.read_adt(plain)), plain)
+        check_references(nodes)
+        with self.assertRaisesRegex(ValueError, "uart0: no interrupt controller"):
+            check_references(boot_layout.read_adt(plain))
         self.assertEqual({path for path in nodes if path.startswith("/arm-io/")},
                          {"/arm-io/intc", "/arm-io/uart0", "/arm-io/madrid-peripherals"})
         self.assertEqual(map_gic(nodes), MACHINE["gic registers"])
@@ -282,30 +351,59 @@ class VirtualBoard(unittest.TestCase):
         """The phone still gets no device of this port: both nodes stay off and the kernel sees neither."""
         for name in ("/peripherals", "/charger"):
             self.assertEqual(self.phone[name].strings("status"), ["disabled"])
-        nodes = boot_layout.read_adt(adt(BOARD_DTS, (1 << 32, 1 << 30)))
+        nodes = self.published()
+        self.assertNotIn("serial-device", nodes["/defaults"])
         self.assertEqual([path for path in nodes if path.startswith("/arm-io/")], ["/arm-io/intc"])
         self.assertEqual(map_gic(nodes)[0][0], 0x17000000)
         self.assertFalse([path for path in nodes if "madrid" in path])
         for path in (BOARD_DTS, ROOT / "board.toml", *(ROOT / "configs").iterdir()):
             self.assertNotIn("virtual", path.read_text("utf8"), path)
 
+    def published(self, **status):
+        """The Apple device tree of the phone, here with some nodes switched on."""
+        text = f'/include/ "{BOARD_DTS.as_posix()}"\n' + "".join(
+            f'/ {{ {name} {{ status = "{value}"; }}; }};\n' for name, value in status.items())
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "board.dts"
+            source.write_text(text, "utf8")
+            return boot_layout.read_adt(generate(source, (1 << 32, 1 << 30)))
+
     def test_personality(self):
-        """IOKit starts a driver only for a personality. If there is one, it has to name the node."""
-        example = UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch"
-        found = {row["IOClass"]: row for row in personalities(example.read_text("utf8"))}
+        """IOKit starts MdrPeripherals on the one node, and on no node of a tree that leaves it off."""
+        rows = {path: personalities(path.read_text("utf8")) for path in patches()}
+        found = {row["IOClass"]: row for path in rows for row in rows[path] if path.is_relative_to(UNIXNU)}
         self.assertEqual(found["ArmDTPlatform"]["IONameMatch"], "device-tree")
         self.assertEqual(found["ArmCpu"]["IOProviderClass"], "IOPlatformDevice")
-        rows = [row for folder in ("patches", "os-profiles") for series in sorted((ROOT / folder).rglob("series"))
-                for name in series.read_text("utf8").splitlines() if name.strip() and not name.startswith("#")
-                for row in personalities((series.parent / name.strip()).read_text("utf8"))
+        mine = [row for path in rows if path.is_relative_to(ROOT) for row in rows[path]
                 if row.get("IOClass", "").startswith("Mdr")]
-        for row in rows:
-            name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger"}[row["IOClass"]]
-            self.assertEqual(row["IOProviderClass"], "IOPlatformDevice")
+        for row in mine:
             # Without a name the battery would start on any node and read registers.
-            self.assertIn(row.get("IONameMatch"), (name, "xiaomi," + name))
-        if "MdrPeripherals" not in {row["IOClass"] for row in rows}:
-            self.skipTest("no patch has a personality for MdrPeripherals, so XNU cannot start it yet (K5)")
+            name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger"}[row["IOClass"]]
+            self.assertEqual((row["IOProviderClass"], row.get("IONameMatch")), ("IOPlatformDevice", name))
+        self.assertEqual([row["IOClass"] for row in mine], ["MdrPeripherals"])
+        name = mine[0]["IONameMatch"]
+        self.assertEqual(matches(virtual(), name), ["/arm-io/madrid-peripherals"])
+        self.assertEqual(matches(self.published(), name), [])
+        self.assertEqual(matches(self.published(charger="okay"), name), [])
+        self.assertEqual(matches(self.published(peripherals="okay"), name), ["/arm-io/madrid-peripherals"])
+
+    def test_patches(self):
+        """The patches of this board come last and fit to what those of UniXNU leave. Class Xnu checks the source."""
+        rows = patches()
+        mine = [path for path in rows if not path.is_relative_to(UNIXNU)]
+        self.assertEqual([path.name for path in mine],
+                         ["madrid-peripherals-personality.patch", "pl011-serial-console.patch"])
+        self.assertEqual(rows[-len(mine):], mine)
+        before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
+        after = [line[1:] for line in (UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch").read_text(
+            "utf8").splitlines() if re.match(r'[ +]\s*"', line)]
+        self.assertEqual(len(before), 6)
+        self.assertIn("\n".join(before), "\n".join(after))
+        # UniXNU makes this header, so it needs no source of XNU.
+        header = "pexpert/pexpert/arm64/BCM2837.h"
+        with tempfile.TemporaryDirectory() as folder:
+            apply(folder, [path for path in rows if header in path.read_text("utf8")], f"--include={header}")
+            self.assertEqual((Path(folder) / header).read_text("utf8").count("#define PL011_UART\n"), 1)
 
 
 class Driver(unittest.TestCase):
@@ -389,6 +487,82 @@ class Qemu(unittest.TestCase):
         self.assertEqual(behind, {"virt.flash0", "gpex_mmio_window", "mach-virt.ram"})
         stateful = [row for row in rows if DEVICES[0] <= row[0] < DEVICES[1]]
         self.assertEqual(max(start + size for start, size, _ in stateful), DEVICES[1])
+
+
+class Xnu(unittest.TestCase):
+    """The pinned source of XNU with every patch. Only its serial driver and its device tree reader run, in QEMU."""
+    @classmethod
+    def setUpClass(cls):
+        commit = iokit.pins()["xnu"]
+        if subprocess.run(["git", "-C", XNU, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True).returncode:
+            raise unittest.SkipTest(f"no source of XNU {commit[:12]} in {XNU}, see MDR_XNU")
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(temp.cleanup)
+        cls.out = Path(temp.name)
+        cls.tree = cls.out / "xnu"
+        cls.tree.mkdir()
+        source = subprocess.run(["git", "-C", XNU, "archive", commit, "iokit", "pexpert", "osfmk", "bsd", "libkern",
+                                 "config", "makedefs", "security", "san", "libsa", "EXTERNAL_HEADERS", "libsyscall",
+                                 "tools", "Makefile"], check=True, capture_output=True).stdout
+        subprocess.run(["tar", "-x", "-C", cls.tree], input=source, check=True)
+        apply(cls.tree, patches())
+
+    def test_kernel_table(self):
+        table = (self.tree / "iokit/KernelConfigTables.cpp").read_text("utf8")
+        rows = personalities(re.sub("^", " ", table, flags=re.M))
+        self.assertEqual([row["IOClass"] for row in rows][:5],
+                         ["ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "IOPanicPlatform"])
+
+    def port(self, tree, header=None):
+        """What comes out of the serial port if the driver of XNU gets this Apple device tree."""
+        stand = self.out / "stand"
+        shutil.rmtree(stand, ignore_errors=True)
+        real = ("pexpert/device_tree.h", "pexpert/arm/pl011.h", "pexpert/arm64/BCM2837.h")
+        files = [self.tree / "pexpert" / name for name in ("arm/pe_serial.c", "gen/device_tree.c", *real)]
+        include = re.compile(r"^\s*#\s*include <(.+?)>", re.M)
+        names = {name for path in files for name in include.findall(path.read_text("utf8"))}
+        for name in names - set(real) - {"stdint.h", "stdbool.h", "stddef.h"}:
+            (stand / name).parent.mkdir(parents=True, exist_ok=True)
+            (stand / name).touch()
+        (stand / "pexpert/arm64/board_config.h").write_text("#include <pexpert/arm64/BCM2837.h>\n", "ascii")
+        if header is not None:
+            (stand / "pexpert/arm64/BCM2837.h").write_text(header, "utf8")
+        objects = []
+        for source in (ROOT / "tests/handoff/Start.S", ROOT / "tests/virtual_board/serial.c"):
+            objects.append(self.out / f"{source.stem}.o")
+            subprocess.run(["clang", "--target=aarch64-none-elf", "-mgeneral-regs-only", "-mstrict-align",
+                            "-ffreestanding", "-fno-stack-protector", "-fpie", "-O2", "-D__APPLE_API_PRIVATE",
+                            f"-I{stand}", f"-I{self.tree / 'pexpert'}", f"-I{self.tree}", "-c", source,
+                            "-o", objects[-1]], check=True)
+        binary, script, base, size = self.out / "serial.bin", self.out / "serial.ld", 0x48000000, 1 << 20
+        # The driver has a table of functions, so the program is linked for the address where QEMU puts it.
+        script.write_text(f"SECTIONS {{ . = {base:#x}; .text : {{ *(.text.start) *(.text*) }}"
+                          f" .rodata : {{ *(.rodata*) }} .data : {{ *(.data*) }} .bss (NOLOAD) : {{ *(.bss*) }}"
+                          f" stack_top = {base + size:#x};"
+                          " /DISCARD/ : { *(.comment .note* .eh_frame*) } }\n", "ascii")
+        subprocess.run(["ld.lld", "-T", script, "--oformat=binary", *objects, "-o", binary], check=True)
+        # movz x0, #hi16(data), lsl #16; b _start
+        data = struct.pack("<II", 0xd2a00000 | (base + size) >> 16 << 5, 0x14000001) + binary.read_bytes().ljust(
+            size, b"\0") + struct.pack("<Q", len(tree)) + tree
+        binary.write_bytes(data)
+        machine = qemu.Machine(None, cpu="max", gic=GIC)
+        path = str(binary).replace(",", ",,")
+        machine.command += ["-device", f"loader,file={path},addr={base - 8:#x},cpu-num=0,force-raw=on"]
+        with machine:
+            return machine.wait(r"XNU pe_serial.c: ready|STOP: .+", seconds=10)
+
+    @unittest.skipUnless(shutil.which("ld.lld") and shutil.which("qemu-system-aarch64"), "needs ld.lld and QEMU")
+    def test_serial_port(self):
+        """The driver finds the port in the Apple device tree of the virtual board and prints."""
+        self.assertEqual(self.port(adt()), "XNU pe_serial.c: ready")
+        nodes = virtual()
+        handle = {**nodes["/arm-io/uart0"]}
+        del handle["AAPL,phandle"]
+        self.assertIn("Unable to find a devicetree node", self.port(encode({**nodes, "/arm-io/uart0": handle})))
+        # The phone names no serial port, so its kernel does not look for one.
+        self.assertEqual(self.port(generate(BOARD_DTS, (1 << 32, 1 << 30))), "STOP: no serial device")
+        header = (self.tree / "pexpert/pexpert/arm64/BCM2837.h").read_text("utf8").replace("#define PL011_UART\n", "")
+        self.assertIn("Unable to find serial device driver", self.port(adt(), header))
 
 
 if __name__ == "__main__":
