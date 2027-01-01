@@ -301,6 +301,8 @@ def linked(work):
 def verify(apple, work=None, log=print):
     """Check the table against the release, and with a K2 kernel also its thunks. Return the number of thunks."""
     kernel = linked(work) if work else None
+    if kernel:
+        log(f"Native kernel: {len(kernel[0].data)} bytes, SHA-256 {sha256(kernel[0].data).hexdigest()}")
     found = identify(kernelcache(apple))
     rows = list(judge(hid.read(), found))
     for state, name, address, evidence in rows:

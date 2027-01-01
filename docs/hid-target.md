@@ -6,7 +6,7 @@ K3 要核对三处地址：仓库里的 [51 个跳板目标](../package/iokit/ab
 | --- | --- |
 | 仓库表与真实的 V57AP `IOHIDFamily` | 51 项一致：49 个按虚表槽位，构造和析构函数各按调用关系 |
 | K2 内核中的跳板与仓库表 | 51 项一致，见 [`c3d0cdf` 的链接日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) |
-| 同一次运行读取 K2 内核和 `IOHIDFamily` | 只用合成内核测过。工作流不保留内核，需在本机 macOS [重新链接](testing.md) |
+| 同一次运行读取 K2 内核和 `IOHIDFamily` | 只用合成内核测过。已写入 [iokit.yml](../.github/workflows/iokit.yml)，尚未在 Actions 运行 |
 | 真机触控 | 未测 |
 
 ## 本地运行
@@ -21,6 +21,18 @@ python3 tools/hid_target.py --apple /path/to/extracted-ipsw --work /path/to/k2-w
 - 需要 Python 3.11 或更新版本、项目固定版本的 UniXNU 和 `kits/XnuPrelink`。UniXNU 的解压接口在 macOS 使用 `compression_tool`，在 Linux 使用本地 `lzfse`。Windows 可以运行合成测试。
 
 [hid_target.py](../tools/hid_target.py) 按[系统配置](../os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)核对版本、构建号、机型、设备类别、芯片和板号，再检查原始文件名和 SHA-256。每次解压都使用新建的仓库外临时目录，退出时清理。工具不连接网络，不改动输入，不生成预链接镜像。原始文件和中间产物留在本机。
+
+只有 [hid_fetch.py](../tools/hid_fetch.py) 连接网络。没有解包的 IPSW 时，它从系统配置固定的苹果地址用 HTTP 分段请求读取压缩包目录、`BuildManifest.plist` 和 `KernelCache`，不下载整个文件：
+
+```sh
+python3 tools/hid_fetch.py /path/to/new-folder      # 之后把这个目录交给 --apple
+```
+
+目标目录须是仓库外的新目录。`KernelCache` 与固定的 SHA-256 不符时，工具删除该文件并以 `1` 退出。
+
+## 在 Actions 里核对
+
+`IOKit objects` 工作流链接 K2 内核后，在同一台 macOS 运行机上取得这两个文件并运行完整的 K3。核对必须排在预链接之前，因为 K4 会覆盖 `kernel/kernel.macho`。文件和解压结果只放在 `RUNNER_TEMP`，这一步结束时删除；内核和 Apple 文件不上传，也不进缓存。公开日志只有符号名、地址、统计、长度和 SHA-256。任何一项不一致或无法证明，工作流就失败。
 
 ## 表里为什么是 `0xfffffff0…`
 
@@ -56,4 +68,4 @@ python3 tools/hid_target.py --apple /path/to/extracted-ipsw --work /path/to/k2-w
 python3 tools/check.py hid_target
 ```
 
-测试临时构造清单、IM4P 容器、带签名指针链的组件集合和 K2 文件，替换外部 LZFSE 解码器。它逐个改错 51 个地址、交换任意两个方法，并改坏类名、大小、虚表、构造和析构的调用关系、执行权限和文件结构；还用 UniXNU 的 `rebase_collection()` 确认换基前后结论相同，用 clang 核对全部区分值。无需 Apple 文件或内核编译。
+测试临时构造清单、IM4P 容器、带签名指针链的组件集合和 K2 文件，替换外部 LZFSE 解码器。它逐个改错 51 个地址、交换任意两个方法，并改坏类名、大小、虚表、构造和析构的调用关系、执行权限和文件结构；还用 UniXNU 的 `rebase_collection()` 确认换基前后结论相同，用 clang 核对全部区分值。取文件的部分用本机回环服务器测试，确认只读取两个文件，并拒绝摘要不符、路径越界和缺少文件的压缩包。无需 Apple 文件或内核编译。

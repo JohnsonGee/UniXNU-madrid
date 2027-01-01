@@ -7,7 +7,8 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
 from hashlib import sha256
-from io import StringIO
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import plistlib
@@ -16,13 +17,16 @@ from struct import pack, pack_into
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import CLANG, TRIPLE, UNIXNU
 import hid_bindings as hid
+import hid_fetch
 import hid_target as target
 import test_hid_bindings as made
 
@@ -373,6 +377,8 @@ class Offline(unittest.TestCase):
             target.main()
             target.main()
         self.assertEqual(log.getvalue().count("51 linked HID thunks match"), 2)
+        kernel = (self.work / "kernel/kernel.macho").read_bytes()
+        self.assertIn(f"Native kernel: {len(kernel)} bytes, SHA-256 {sha256(kernel).hexdigest()}\n", log.getvalue())
         self.assertNotIn("private", log.getvalue())
         self.assertEqual(len(set(self.caches)), 2)
         self.assertFalse(any(path.exists() for path in self.caches))
@@ -472,6 +478,97 @@ class Offline(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, made.START):
             target.verify(self.apple, self.work, log=self.log)
         self.assertFalse(self.caches[0].exists())
+
+
+class Fetch(unittest.TestCase):
+    """The two files out of an archive on a local server."""
+    NAME = "kernelcache.release.v57"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.config, groups = target.inputs.inventory()
+        self.item, = (item for item in groups["apple"] if item.name == "KernelCache")
+        self.raw = bytes(range(256)) * 64
+        self.path, self.ranges, self.partial = self.NAME, [], True
+        test = self
+
+        class Archive(BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(test.archive)))
+                self.end_headers()
+
+            def do_GET(self):
+                first, last = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"]).groups())
+                test.ranges.append((first, last))
+                data = test.archive[first:last + 1]
+                self.send_response(206 if test.partial else 403)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(test.archive)}")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), Archive))
+        self.addCleanup(server.shutdown)
+        Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True).start()
+        self.url = f"http://127.0.0.1:{server.server_port}/made-up.ipsw"
+        self.enterContext(patch.object(hid_fetch, "BLOCK", 4096))
+
+    def fetch(self, folder="ipsw", members=None, pin=None):
+        """Run the command, and return its exit code and what it printed."""
+        entry = {"Info": {"DeviceClass": self.config["device_class"]}, "ApChipID": hex(self.config["chip_id"]),
+                 "ApBoardID": hex(self.config["board_id"]), "Manifest": {"KernelCache": {"Info": {"Path": self.path}}}}
+        manifest = plistlib.dumps({
+            "ProductVersion": self.config["version"], "ProductBuildVersion": self.config["build"],
+            "SupportedProductTypes": [self.config["product"]], "BuildIdentities": [entry]})
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("root.dmg", bytes(1 << 20), zipfile.ZIP_STORED)
+            for name, data in (members or {"BuildManifest.plist": manifest, self.path: self.raw}).items():
+                archive.writestr(name, data)
+            archive.writestr("other.dmg", bytes(1 << 20), zipfile.ZIP_STORED)
+        self.archive = buffer.getvalue()
+        item = replace(self.item, expected_sha256=pin or sha256(self.raw).hexdigest())
+        inventory = {**self.config, "url": self.url}, {"apple": [item]}
+        with (patch.object(target.inputs, "inventory", return_value=inventory),
+              patch.object(sys, "argv", ["tool", str(self.root / folder)]), redirect_stdout(StringIO()) as log):
+            try:
+                hid_fetch.main()
+            except SystemExit as stop:
+                return stop.code
+        return log.getvalue()
+
+    def test_only_two_files_are_read(self):
+        text = self.fetch()
+        digest = sha256(self.raw).hexdigest()
+        self.assertEqual(text, f"{self.NAME}: {len(self.raw)} bytes, SHA-256 {digest} as pinned\n")
+        self.assertEqual({path.name for path in (self.root / "ipsw").iterdir()}, {"BuildManifest.plist", self.NAME})
+        self.assertEqual((self.root / "ipsw" / self.NAME).read_bytes(), self.raw)
+        self.assertLess(sum(last - first + 1 for first, last in self.ranges), 1 << 17)
+        self.assertEqual(self.fetch(), "K3: the folder exists already")
+
+    def test_refuse_other_files(self):
+        self.assertEqual(self.fetch(pin="0" * 64), "K3: KernelCache: sha256-mismatch")
+        self.assertEqual([path.name for path in (self.root / "ipsw").iterdir()], ["BuildManifest.plist"])
+        for n, (path, reason) in enumerate({"../" + self.NAME: "unsafe-path", "/" + self.NAME: "unsafe-path",
+                                            "kernelcache.research.v57": "wrong-component"}.items()):
+            self.path = path
+            self.assertEqual(self.fetch(str(n)), "K3: KernelCache: " + reason)
+        self.assertFalse((self.root / self.NAME).exists())
+
+    def test_refuse_other_archives(self):
+        self.assertEqual(self.fetch("1", {"another": b""}), "K3: BuildManifest.plist is not in the archive")
+        self.assertEqual(self.fetch("2", {"BuildManifest.plist": b"text"}), "K3: BuildManifest.plist: invalid-manifest")
+        self.partial = False
+        self.assertRegex(self.fetch("3"), "^K3: IPSW bytes 0-0 failed: HTTP 403")
+        with patch.object(hid_fetch, "LIMIT", 16):
+            self.partial = True
+            self.assertEqual(self.fetch("4"), "K3: BuildManifest.plist is too large")
+        self.assertEqual(self.fetch(target.ROOT / "ipsw"), "K3: select a folder outside the repository")
+        self.assertFalse((target.ROOT / "ipsw").exists())
 
 
 if __name__ == "__main__":
