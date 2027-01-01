@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""A storage device with made-up contents for the code in package/links, and GUID partition tables for it.
+
+The tables are written here from the UEFI specification, apart from the reader in links/PartitionTable.c.
+"""
+import ctypes
+from ctypes import POINTER, c_bool, c_uint, c_uint8, c_uint16, c_uint32, c_uint64
+import struct
+import uuid
+import zlib
+
+from sequence import HOST_FLAGS, PACKAGE, ROOT, compile_all, shared_library
+
+PAGE = 16384
+LINUX_DATA = uuid.UUID("0fc63daf-8483-4772-8e79-3d69d8477de4")
+Blocks = ctypes.CFUNCTYPE(c_uint64, c_uint, POINTER(c_uint32))
+Read = ctypes.CFUNCTYPE(c_bool, c_uint, c_uint64, c_uint32, POINTER(c_uint8))
+
+
+class Unit(ctypes.Structure):
+    _fields_ = [("generation", c_uint64), ("blocks", c_uint64), ("block_bytes", c_uint32), ("number", c_uint8)]
+
+
+class Partition(ctypes.Structure):
+    _fields_ = [("type", c_uint8 * 16), ("id", c_uint8 * 16), ("first", c_uint64), ("blocks", c_uint64),
+                ("attributes", c_uint64), ("entry", c_uint32), ("name", c_uint16 * 36)]
+
+
+class Table(ctypes.Structure):
+    _fields_ = [("unit", Unit), ("disk", c_uint8 * 16), ("first", c_uint64), ("last", c_uint64),
+                ("entries", c_uint32), ("count", c_uint32), ("list", Partition * 256), ("backup", c_bool),
+                ("entry", c_uint32)]
+
+
+def load(out, sources, exports):
+    """Compile sources of package/ with the fixture. The caller adds the types of its functions."""
+    paths = [*(PACKAGE / f"links/{name}.c" for name in ("StorageQueue", *sources)), ROOT / "tests/storage_fixture.c"]
+    objects = compile_all(paths, ["-O2", *HOST_FLAGS], out)
+    code = ctypes.CDLL(str(shared_library(out, "storage", objects, ["test_storage", "mdr_queue_unit", *exports])))
+    code.test_storage.argtypes = [Blocks, Read]
+    code.test_storage.restype = ctypes.c_void_p
+    code.mdr_queue_unit.argtypes = [ctypes.c_void_p, c_uint, POINTER(Unit)]
+    code.mdr_queue_unit.restype = c_bool
+    return code
+
+
+class Device:
+    """Logical units by number, each a pair of its contents and the size of a block"""
+
+    def __init__(self, code, units):
+        self.code, self.units, self.reads, self.fail_at = code, units, [], None
+        self._calls = Blocks(self._blocks), Read(self._read)
+        self.restart()
+
+    def restart(self):
+        """Start the link again, which ends all units that were opened before."""
+        self.queue = self.code.test_storage(*self._calls)
+
+    def _blocks(self, unit, block_bytes):
+        if unit not in self.units:
+            return 0
+        data, size = self.units[unit]
+        block_bytes[0] = size
+        return len(data) // size
+
+    def _read(self, unit, first, blocks, out):
+        self.reads.append((unit, first, blocks))
+        if self.fail_at is not None and len(self.reads) > self.fail_at:
+            return False
+        data, size = self.units[unit]
+        part = bytes(data[first * size:(first + blocks) * size])
+        ctypes.memmove(out, part, len(part))
+        return len(part) == blocks * size
+
+    def unit(self, number):
+        unit = Unit()
+        return unit if self.code.mdr_queue_unit(self.queue, number, unit) else None
+
+
+def entry(name, first, last, *, kind=LINUX_DATA, identity=None, attributes=0):
+    """One partition. Its identity comes from the name unless it is given."""
+    identity = uuid.uuid5(uuid.NAMESPACE_URL, name) if identity is None else identity
+    return struct.pack("<16s16s3Q72s", kind.bytes_le, identity.bytes_le, first, last, attributes,
+                       name.encode("utf-16-le"))
+
+
+def header(fields, block, size=92):
+    """A header from the values of fields, with its checksum"""
+    data = struct.pack("<8sIIII4Q16sQIII", b"EFI PART", fields.get("revision", 0x10000), size, 0,
+                       fields.get("reserved", 0), fields["self"], fields["other"], fields["first"], fields["last"],
+                       fields["disk"], fields["list"], fields["count"], fields["entry_bytes"], fields["sum"])
+    data = data.ljust(size, b"\0")
+    return (data[:16] + struct.pack("<I", zlib.crc32(data)) + data[20:]).ljust(block, b"\0")
+
+
+def protection(block, records=None):
+    """Block 0, which keeps tools without an idea of GPT away"""
+    records = [struct.pack("<B3sB3sII", 0, b"\0\2\0", 0xee, b"\xff" * 3, 1, 0xffffffff)] if records is None else records
+    return (bytes(446) + b"".join(records).ljust(64, b"\0") + b"\x55\xaa").ljust(block, b"\0")
+
+
+def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, primary=None, backup=None, fill=0):
+    """The contents of a unit with both copies of a table. primary and backup change fields of their headers."""
+    listing = b"".join(e.ljust(entry_bytes, b"\0") for e in entries).ljust(entry_bytes * count, b"\0")
+    span = -(-len(listing) // block)
+    fields = {"first": 2 + span, "last": blocks - span - 2, "disk": uuid.UUID(int=0x1234 << 64 | 5).bytes_le,
+              "count": count, "entry_bytes": entry_bytes, "sum": zlib.crc32(listing)}
+    data = bytearray(bytes([fill]) * (blocks * block))
+
+    def put(at, part):
+        data[at * block:at * block + len(part)] = part
+    put(0, protection(block))
+    put(1, header({**fields, "self": 1, "other": blocks - 1, "list": 2, **(primary or {})}, block, size))
+    put(2, listing)
+    put(blocks - 1 - span, listing)
+    put(blocks - 1, header({**fields, "self": blocks - 1, "other": 1, "list": blocks - 1 - span, **(backup or {})},
+                           block, size))
+    return data

@@ -4,7 +4,7 @@
 
 | 模块 | 打开后得到什么 | 还缺什么 |
 | --- | --- | --- |
-| [StoragePort](../package/links/StoragePort.c) | 能读盘的 UFS 链路 | iOS 块设备 |
+| [StoragePort](../package/links/StoragePort.c) | 能读盘的 UFS 链路 | iOS 块设备，见[分区和磁盘](storage.md) |
 | [UsbPort](../package/links/UsbPort.c) | 设备模式的 USB 控制器 | 端点和协议 |
 | [RadioPort](../package/links/RadioPort.c) | 已建链的无线芯片 `17cb:1111` | 固件加载、MSI 中断 |
 | [CameraCapture](../package/links/CameraCapture.c) | 写进内存的 RAW 图像 | 传感器设置、图像处理 |
@@ -31,6 +31,8 @@
 [StorageQueue](../package/links/StorageQueue.h) 提供查询容量和读取两种请求，**没有写入**。每个请求都核对应答的类型、编号和长度，可疑的数据不会交给调用者。
 
 关闭时先让芯片保存状态，断电前再拉低复位。
+
+分区表的读取和校验见[分区和磁盘](storage.md)。
 
 ## USB
 

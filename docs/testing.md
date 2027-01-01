@@ -17,6 +17,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **虚拟板**（`virtual_board`、`kernel_boot`）：把 [QEMU 专用设备树](virtual-board.md)与 QEMU、XNU 源码和发布树比较，再用自造的内核走一遍启动命令，检查通过、崩溃、重启和超时的判定。XNU 在这里不启动。
 - **K5 的工具**（`boot_tools`）：用替身检查在 Mac 上准备 QEMU 和 LLVM 的脚本，以及工作流只缓存这些工具。不下载，也不编译。
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
+- **分区表**（`partition_table`）：用按规范另写的合成分区表检查[读取和拒绝条件](storage.md)，装有 `sfdisk` 时再对照它生成的表。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
