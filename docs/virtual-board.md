@@ -52,6 +52,12 @@ python3 tools/check.py virtual_board kernel_boot
 - **固件不受影响。** 在真实的 QEMU 里，UEFI 的 4 秒倒计时仍是 4 秒，DarwinBoot 交接和 INTID 27 也正常。B1 的 GICv2 用例仍用 1 GHz。
 - **有 0.16% 的误差。** QEMU 把一个周期取整为 52 纳秒，实际约 19.23 MHz。
 
+### 计时上限
+
+DEVELOPMENT 内核按实际时间检查自己：关中断超过 625 微秒，或关抢占超过 6.25 毫秒，就 panic。QEMU 逐条翻译指令，还会被主机上的其他程序打断，正常的代码也会超时。2027-01-02 在有编译任务的本机上，预链接内核不加下面的参数启动两次，都在驱动写出它的那一行之前停下：一次关中断 6.1 毫秒，一次关抢占 9.9 毫秒。加上以后三次都通过。
+
+虚拟板因此加启动参数 `ml-timeout-global-scale=100`，把这类上限都放大 100 倍。它们仍然有效：内核真正卡住时还是会 panic，判定标准也没有变。**手机不要用这个参数**，那里超时是真正的缺陷。
+
 ### 诊断内核的结果
 
 [诊断内核](linux-kernel.md#单独启动-k2-的内核)是在 Linux 上另外链接的原生内核，没有 AppleImage4、AMFI 等原厂组件，也没有经过预链接和 K4 的核对。2027-01-02 在 QEMU 10.0.13 上用 `kernel_boot.py` 的启动代码运行，只改变频率：
@@ -169,7 +175,7 @@ iPhone 上由 iBoot 在 `/chosen` 写下面三项，缺一项就会 panic。它�
 - **大小**：文件不超过 256 MiB，加载跨度不超过 254 MiB。内核、启动参数、设备树和随附文件合计至少比内存窗口小 32 MiB。窗口为 256 MiB 到 16 GiB，步长 2 MiB，这里[用 512 MiB](#内存窗口)。
 - **地址**：物理基址与虚拟基址在 32 MiB 块内的偏移相同。窗口避开上面两段内存。
 - **内容**：含 `ArmDTPlatform`、`ArmCpu`、`MdrPeripherals`，并用 `patches/xnu/series` 的全部补丁构建。缺少匹配条件或 PL011 补丁的内核不能用于 K5：驱动不会启动，或日志读不出来。
-- **启动参数**：ASCII，合并后不超过 1000 字节。命令默认用 `-v serial=3 debug=0x14e`，可以用 `--args` 改。`serial=3` 必须保留，否则没有日志。这是 UniXNU 在自己的 QEMU 测试里用的参数，在本机型上未验证。
+- **启动参数**：ASCII，合并后不超过 1000 字节。命令默认用 `-v serial=3 debug=0x14e ml-timeout-global-scale=100`，可以用 `--args` 改。`serial=3` 必须保留，否则没有日志。最后一项见[计时上限](#计时上限)。这是 UniXNU 在自己的 QEMU 测试里用的参数，在本机型上未验证。
 - **文件**：`EFI/UniXNU/Payloads/kernel.macho`、同目录的 `kernel.macho.adt` 和 `EFI/UniXNU/unixnu.toml`，由命令生成。不要直接用 UniXNU 生成的 `kernel.macho.adt`，它缺少 `AAPL,phandle`、`serial-device` 和 `vmm-present`。内核和由它生成的镜像留在本机，不提交。
 
 ## 启动和判定
@@ -182,7 +188,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
 2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
-3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：虚拟板没有磁盘，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。
 4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
 | 退出码 | 含义 |

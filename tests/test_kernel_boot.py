@@ -11,6 +11,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -235,11 +236,11 @@ class Boot(unittest.TestCase):
         self.assertEqual(status, tool.PASSED, out)
         self.assertIn(f"| {DRIVER}\n", out)
         self.assertIn('"stage": "board"', out)
-        self.assertRegex(out, r"(?m)^\| DARWINBOOT: command line: -v serial=3 debug=0x14e$")
+        self.assertRegex(out, rf"(?m)^\| DARWINBOOT: command line: {re.escape(tool.ARGUMENTS)}$")
         self.assertRegex(out.splitlines()[-1], "^K5: passed: ")
         # What the evidence has to name
         self.assertRegex(out, r"(?m)^K5: QEMU \d+\.\d+\.\d+, firmware [0-9a-f]{64}$")
-        self.assertRegex(out, r"(?m)^K5: kernel [0-9a-f]{64}, \d+ bytes, arguments -v serial=3 debug=0x14e$")
+        self.assertRegex(out, rf"(?m)^K5: kernel [0-9a-f]{{64}}, \d+ bytes, arguments {re.escape(tool.ARGUMENTS)}$")
         # Nothing that identifies a phone, and no line that the runner of a workflow would obey
         self.assertNotIn("MADEUP12345", out)
         self.assertNotRegex(out, r"(?m)^::")

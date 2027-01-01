@@ -44,7 +44,13 @@ BLOCK = 32 * MIB
 # Room for the device tree behind the kernel and boot_args. The rest is for the kernel: prelink_check.py --max-span.
 TREE = 64 << 10
 MAX_SPAN = WINDOW - BLOCK - boot_layout.PAGE - TREE
-ARGUMENTS = "-v serial=3 debug=0x14e"
+# A DEVELOPMENT kernel panics when interrupts are off for 625 us or preemption for 6.25 ms of real time. QEMU translates
+# the code and shares the processor with other programs, so the board gets all limits of this kind a hundredfold.
+# They stay in force, and a kernel that hangs still panics.
+ARGUMENTS = "-v serial=3 debug=0x14e ml-timeout-global-scale=100"
+# How long to go on after the line of the driver. AMFI panics after 30 seconds if it misses something. This board has no
+# disk, for which a kernel of iOS waits 60 seconds and then panics as well.
+SETTLE = 45
 # These panic without a property in /chosen. The system profile has the first two, board.toml has the last.
 NEEDED = {"com.apple.driver.AppleMobileFileIntegrity": "amfi-only-platform-code",
           "com.apple.security.AppleImage4": "crypto-hash-method",
@@ -254,7 +260,7 @@ def main():
     parser.add_argument("--report", type=Path, required=True, help="the output of tools/prelink_check.py")
     parser.add_argument("--firmware", type=Path, default=FIRMWARE, help="the image of tools/firmware.py")
     parser.add_argument("--seconds", type=float, default=600, help="time until the line of the driver")
-    parser.add_argument("--settle", type=float, default=45, help="time without a panic after that line")
+    parser.add_argument("--settle", type=float, default=SETTLE, help="time without a panic after that line")
     parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
     options = parser.parse_args()
     if options.seconds <= 0 or options.settle < 0:
