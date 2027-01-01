@@ -169,6 +169,10 @@ class Offline(unittest.TestCase):
         self.enterContext(patch.object(target.ipsw, "RangeFile", side_effect=AssertionError("network")))
         self.enterContext(patch.object(target.ipsw.platform, "system", return_value="Linux"))
         self.enterContext(patch.object(target.ipsw, "lzfse", return_value="test-lzfse"))
+        # The made-up collection takes the place of the one that board.toml pins.
+        board = target.tomllib.loads((target.ROOT / "board.toml").read_text("utf8"))
+        pin = board["kernel"]["prelink"]["kernelcache_sha256"]
+        self.enterContext(patch.object(target.ipsw, "sha256_file", return_value=pin))
         self.decoder = self.enterContext(patch.object(target.ipsw.subprocess, "run", side_effect=self.decode))
 
     def stage(self, data, **changes):

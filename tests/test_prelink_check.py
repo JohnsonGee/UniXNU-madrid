@@ -17,8 +17,10 @@ import unittest
 from unittest.mock import patch
 
 from prelink_fixture import ALPHA, BETA, GAMMA, KPI, NATIVE, P, native_kernel, prelink
+from build import ROOT, SOC, UNIXNU   # prelink_fixture put tools/ on the path
 import prelink_check as tool
-from unixnu.kernel import stage_native
+from unixnu import cli, kernel
+from unixnu.util import Error
 
 KERNEL = tool.KERNEL
 BUDGET = 64 << 20, "synthetic budget"
@@ -313,7 +315,7 @@ class Record(Case):
             source, output = Path(folder, "native"), Path(folder, "kernel/kernel.macho")
             source.write_bytes(native_kernel())
             with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-                stage_native(source, output)
+                kernel.stage_native(source, output)
             data, record = output.read_bytes(), json.loads(output.with_suffix(".json").read_text("utf8"))
         with self.assertRaisesRegex(tool.Refused, "native-only staging"):
             tool.check(data, record, [ALPHA], BUDGET)
@@ -534,6 +536,54 @@ class CommandLine(Case):
             status, _, log = self.run_tool(self.image, "--root", ALPHA, "--record", other)
             self.assertEqual((status, log), (1, "K4: cannot read the image or its JSON record"))
         self.assertEqual(self.run_tool(self.folder / "absent", "--root", ALPHA)[0], 1)
+
+
+class Board(unittest.TestCase):
+    """What UniXNU does with [kernel.prelink] of board.toml. Nothing is built or prelinked here."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.cache = self.folder / "cache"
+        self.cache.write_bytes(b"not the kernelcache")
+
+    def context(self, *options):
+        args = ["-D", str(ROOT), "--out", str(self.folder / "out"), "--local-module", f"soc:sm8975={SOC}"]
+        cli.cmd_defconfig(cli.Context(cli.parser().parse_args(["defconfig", "madrid_defconfig", *args])))
+        ctx = cli.Context(cli.parser().parse_args(["build", "prelink", *options, *args]))
+        native = ctx.tree / ctx.board["kernel"]["prelink"]["kernel"]
+        native.parent.mkdir(parents=True)
+        native.write_bytes(native_kernel())
+        return ctx, native
+
+    def test_command(self):
+        ctx, native = self.context("--kernelcache", str(self.cache))
+        with patch.object(kernel, "run") as run:
+            with self.assertRaisesRegex(Error, "does not match the kernelcache"):
+                kernel.prelink(ctx)
+            run.assert_not_called()
+            pin = ctx.board["kernel"]["prelink"]["kernelcache_sha256"]
+            with patch.object(kernel, "sha256_file", return_value=pin), self.assertRaisesRegex(Error, "candidate"):
+                kernel.prelink(ctx)
+        command = [str(part) for part in run.call_args.args[0]]
+        self.assertEqual(command[1:-2], [
+            str(ctx.tree / "kits/XnuPrelink/emit_prelink.py"), "--kernel", str(native), "--prelinked", str(self.cache),
+            "--slide=0", "--root", "com.apple.iokit.IOHIDFamily",
+            "--early-security-init", "com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092329cc",
+            "--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf",
+            "--page-size", str(tool.PAGE)])
+        # The reviewed pairs of the pinned kit are for the same collection.
+        pairs = json.loads((UNIXNU / "kits/XnuPrelink/fixtures/fileset-24A446-v57ap-symbols.json").read_text("utf8"))
+        self.assertIn(pin, pairs["inputs"].values())
+
+    def test_native_only(self):
+        ctx, native = self.context("--skip-prelink", "--kernelcache", str(self.cache))
+        with patch.object(kernel, "run") as run:
+            output = kernel.prelink(ctx)
+        run.assert_not_called()
+        self.assertEqual(output.read_bytes(), native.read_bytes())
+        self.assertEqual(json.loads(output.with_suffix(".json").read_text("utf8"))["mode"], "native-only")
 
 
 if __name__ == "__main__":
