@@ -29,6 +29,7 @@ CACHE, NATIVE = 0xfffffe0007004000, 0xfffffff007004000
 ALPHA, BETA, GAMMA, KPI = (f"org.example.{name}" for name in ("alpha", "beta.", "gamma", "kpi.."))
 OLD_FUNCTION, NEW_FUNCTION = CACHE + 15 * P, NATIVE + 4 * P + 0x10   # one more function follows 16 bytes later
 OLD_DATA = CACHE + 24 * P
+SITE, TARGET = CACHE + 23 * P + 0x20, CACHE + 13 * P + 0x2040   # a pointer of alpha into beta
 # Of the native kernel: number of the section and address
 SYMBOLS = {"_function": (3, NEW_FUNCTION), "_second": (3, NEW_FUNCTION + 0x10), "_inside": (3, NEW_FUNCTION + 4),
            "_constant": (1, NATIVE + P), "_data": (4, NATIVE + 8 * P)}
@@ -120,7 +121,9 @@ def collection():
     call = 0x94000000 | (OLD_FUNCTION - CACHE - 13 * P) // 4   # alpha calls a function of the old kernel
     put(image, (0, header(12, commands)), (2 * P, header(2, old)), (13 * P, pack("<I", call)),
         (22 * P, plistlib.dumps({"_PrelinkInfoDictionary": info}) + b"\0"),
-        (26 * P, pack("<9I", 0, 28, 28, 28, 0, 1, 0, 1, 0)),
+        # One chain in __DATA, with one pointer
+        (SITE - CACHE, pack("<Q", TARGET - CACHE)),
+        (26 * P, pack("<9I", 0, 28, 28, 28, 0, 1, 0, 1, 8) + pack("<I2HQI2H", 24, P, 8, 23 * P, 0, 1, SITE % P)),
         (26 * P + 64, uleb(OLD_FUNCTION - CACHE - 2 * P) + uleb(0x10)))
     return bytes(image)
 

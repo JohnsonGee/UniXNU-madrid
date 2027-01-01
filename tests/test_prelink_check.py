@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from prelink_fixture import ALPHA, BETA, GAMMA, KPI, NATIVE, P, native_kernel, prelink
+from prelink_fixture import ALPHA, BETA, GAMMA, KPI, NATIVE, P, SITE, TARGET, native_kernel, prelink
 from build import ROOT, SOC, UNIXNU   # prelink_fixture put tools/ on the path
 import prelink_check as tool
 from unixnu import cli, kernel
@@ -139,7 +139,42 @@ class Components(Case):
     def test_required(self):
         self.refuse(f"{BETA}: required component missing", roots=(ALPHA, BETA))
         self.refuse(f"{GAMMA}: excluded, but present", roots=(ALPHA, "!" + GAMMA))
+        self.record["left_out"] = {}
         self.check(roots=(ALPHA, GAMMA, "!" + BETA))
+
+    def test_left_out(self):
+        """The pinned emitter keeps the pointer of alpha into beta, which is not in the image."""
+        reviewed, without = [{"site": hex(SITE), "target": hex(TARGET), "evidence": ""}], (ALPHA, "!" + BETA)
+        self.assertEqual(self.check()["left_out"], [])   # no root was excluded, and the record says nothing
+        self.refuse("does not say which pointers lead to an excluded component", roots=without)
+        self.refuse(f"{SITE:#x}: the reviewed pointer to {TARGET:#x} is not in the record", left_out=reviewed)
+
+        self.record["left_out"] = {hex(SITE): hex(TARGET)}
+        report = self.check(roots=without, left_out=reviewed)
+        self.assertEqual(report["left_out"], [{"site": hex(SITE), "target": hex(TARGET)}])
+        unknown = f"{SITE:#x}: points to {TARGET:#x} in a component that was left out, and nobody reviewed that"
+        self.refuse(unknown, roots=without)
+        self.refuse(unknown)   # also if no root names the component
+        self.refuse(unknown, left_out=[{**reviewed[0], "target": hex(TARGET + 4)}])
+        self.record["left_out"][hex(SITE + 8)] = hex(TARGET)
+        self.refuse(f"{SITE + 8:#x}: points to", roots=without, left_out=reviewed)
+
+        more = [*reviewed, {"site": hex(SITE + 8), "target": hex(TARGET)}]
+        self.refuse(f"{SITE + 8:#x}: the image has another pointer than the record", left_out=more)
+        self.record["left_out"] = {hex(SITE): hex(TARGET + 4)}
+        self.refuse("the image has another pointer", left_out=[{**reviewed[0], "target": hex(TARGET + 4)}])
+        for value in ([], {"x": "0"}, {hex(SITE): 1}, {hex(SITE): None}):
+            self.record["left_out"] = value
+            self.refuse("invalid pointers to components that were left out", left_out=reviewed)
+        self.record["left_out"] = {hex(SITE): hex(TARGET)}
+        del self.record["collection_slide"]
+        self.refuse("invalid pointers to components that were left out", left_out=reviewed)
+
+    def test_unreadable_pointers(self):
+        self.record["left_out"] = {hex(SITE): hex(TARGET)}
+        at = next(at for command, at, _ in self.cache.commands if command == 0x80000034)
+        pack_into("<I", self.data, at + 8, len(IMAGE) - 4)
+        self.refuse("collection: unreadable pointers", left_out=[{"site": hex(SITE), "target": hex(TARGET)}])
 
     def rename(self, old, new):
         self.assertEqual(len(old), len(new))
@@ -534,8 +569,14 @@ class CommandLine(Case):
         for text in ("", "{", "\udcff", "[" * 100000):
             other.write_bytes(text.encode("utf8", "surrogateescape"))
             status, _, log = self.run_tool(self.image, "--root", ALPHA, "--record", other)
-            self.assertEqual((status, log), (1, "K4: cannot read the image or its JSON record"))
+            self.assertEqual((status, log), (1, "K4: cannot read the image, its JSON record or the reviewed pairs"))
         self.assertEqual(self.run_tool(self.folder / "absent", "--root", ALPHA)[0], 1)
+        other.write_text("{}", "utf8")
+        self.assertEqual(self.run_tool(self.image, "--root", ALPHA, "--pairs", other)[0], 1)
+        pairs = ROOT / "scripts/prelink_pairs.json"
+        status, _, log = self.run_tool(self.image, "--root", ALPHA, "--pairs", pairs)
+        self.assertEqual(status, 1)   # its pointers are not in this image
+        self.assertIn(json.loads(pairs.read_text("utf8"))["left_out"][0]["site"], log)
 
 
 class Board(unittest.TestCase):

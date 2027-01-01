@@ -15,8 +15,8 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from prelink_fixture import (ALPHA, KIT, MATCHER_VERSION, NEW_FUNCTION, OLD_DATA, OLD_FUNCTION, P, SYMBOLS, Image,
-                             collection, matcher_signature, native_kernel)
+from prelink_fixture import (ALPHA, BETA, GAMMA, KIT, KPI, MATCHER_VERSION, NEW_FUNCTION, OLD_DATA, OLD_FUNCTION, P,
+                             SITE, SYMBOLS, TARGET, Image, collection, matcher_signature, native_kernel)
 from build import ROOT
 
 SECOND = OLD_FUNCTION + 0x10
@@ -173,6 +173,24 @@ class Review(unittest.TestCase):
             tool.review(automatic(), table((OLD_FUNCTION, "_function")), CACHE + b"\0", NATIVE)
 
 
+class LeftOut(unittest.TestCase):
+    def test_pointers(self):
+        found = {hex(SITE): hex(TARGET)}
+        self.assertEqual(tool.left_out(CACHE, [ALPHA, GAMMA, KPI]), found)
+        self.assertEqual(tool.left_out(CACHE, [ALPHA, BETA, GAMMA, KPI]), {})
+        self.assertEqual(tool.left_out(CACHE, [GAMMA, KPI]), {})   # alpha is not in the image
+
+    def test_other_targets(self):
+        """A pointer to the kernel has a pair or is a gap. One that leads to nothing is no better than one to beta."""
+        nothing = OLD_FUNCTION - 14 * P + 0x3000   # after the headers of the components
+        tables = SITE + 3 * P   # the components share __LINKEDIT
+        for target, expected in ((OLD_FUNCTION, {}), (OLD_DATA, {}), (SITE, {}), (TARGET, {}),
+                                 *((address, {hex(SITE): hex(address)}) for address in (nothing, tables, 0x1000))):
+            with self.subTest(target=hex(target)), \
+                    patch.object(tool.Image, "fixups", lambda image: {SITE: (target, 0, None, None, None)}):
+                self.assertEqual(tool.left_out(CACHE, [ALPHA, BETA, GAMMA]), expected)
+
+
 class Run(unittest.TestCase):
     """The whole script, with the unchanged emit_prelink.py behind it."""
 
@@ -205,6 +223,8 @@ class Run(unittest.TestCase):
         # UniXNU moves the map only if the record names this path.
         self.assertEqual(record["map"], str(self.saved.resolve()))
         self.assertEqual(record["reviewed_pairs_sha256"], sha256(json.dumps(rows).encode()).hexdigest())
+        self.assertEqual(record["left_out"], {hex(SITE): hex(TARGET)})
+        self.assertEqual(record["reviewed_pairs_corrected"], [])
 
     def test_gap(self):
         """An address without a pair still stops the prelink, and the record with the gaps is kept."""
@@ -255,6 +275,9 @@ class Table(unittest.TestCase):
         self.assertTrue(all(row["evidence"] and row.get("automatic") != row["native_symbol"] for row in pairs))
         self.assertTrue(all(len(row["original_sha256"]) == 64 for row in rows["functions"]))
         self.assertTrue(all(row["note"] for row in rows["unconfirmed"]))
+        self.assertTrue(all(row["evidence"] and int(row["site"], 16) and int(row["target"], 16)
+                            for row in rows["left_out"]))
+        self.assertEqual(len({row["site"] for row in rows["left_out"]}), len(rows["left_out"]))
 
         # The same form as the reviews of the kit, and no address of them
         kit = json.loads((KIT / "fixtures/fileset-24A446-v57ap-symbols.json").read_text("utf8"))

@@ -6,12 +6,14 @@
 
 The pinned kit first pairs the functions and the data of the two kernels by itself. That result stays next to the
 output as .map.json, as it does without this script. The table adds what the kit did not find, and corrects it only
-where the table names the wrong symbol too. The unchanged emit_prelink.py gets the result with --fileset-map.
+where the table names the wrong symbol too. The unchanged emit_prelink.py gets the result with --fileset-map. The
+record also gets the pointers into components that were left out, which tools/prelink_check.py compares with the table.
 docs/prelink-check.md has the rules for the table.
 
 This cannot be a fixture of the kit: the matcher starts from its fixtures, and with these pairs in them it lost others.
 """
 import argparse
+from bisect import bisect_right
 from collections import Counter
 from hashlib import sha256
 import json
@@ -129,6 +131,25 @@ def review(pairs, table, original, native):
     return lines
 
 
+def left_out(original, closure):
+    """Return the pointers of the components in the closure that lead to another component, as address and target.
+
+    The emitter keeps the old value of such a pointer without a word. Something else may be there by then.
+    """
+    cache = Image(original)
+    extents = sorted((segment["va"], segment["va"] + segment["size"], name)
+                     for name, (_, at) in cache.entries.items() for segment in Image(original, at).segments
+                     if segment["size"] and segment["name"] != "__LINKEDIT")
+    starts = [start for start, _, _ in extents]
+
+    def owner(address):
+        start, end, name = extents[bisect_right(starts, address) - 1]
+        return name if start <= address < end else None
+
+    return {hex(site): hex(target) for site, (target, *_) in sorted(cache.fixups().items())
+            if owner(site) in closure and owner(target) not in {*closure, "com.apple.kernel"}}
+
+
 def main():
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     for name in ("--kernel", "--prelinked", "--output", "--fileset-reference"):
@@ -150,7 +171,8 @@ def main():
         done = subprocess.run([sys.executable, KIT / "emit_prelink.py", *sys.argv[1:], "--fileset-map", final])
     if record.is_file():   # also after a failure, with the gaps
         report = json.loads(record.read_text("utf8"))
-        report.update(map=str(saved.resolve()), reviewed_pairs_sha256=sha256(TABLE.read_bytes()).hexdigest())
+        report.update(map=str(saved.resolve()), reviewed_pairs_sha256=sha256(TABLE.read_bytes()).hexdigest(),
+                      reviewed_pairs_corrected=lines, left_out=left_out(original, report["closure"] or ()))
         record.write_text(json.dumps(report, indent=2) + "\n", "utf8")
     return done.returncode
 

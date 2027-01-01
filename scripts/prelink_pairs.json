@@ -1,5 +1,5 @@
 {
-  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
+  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. \"left_out\" has the pointers that components in the image have into ApplePMGR, which is not in it. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
   "inputs": {
     "kernelcache_sha256": "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3",
     "entry": "com.apple.kernel"
@@ -952,6 +952,23 @@
       "original": "0xfffffe000b7b34a8",
       "native_symbol": "__NSConcreteGlobalBlock",
       "evidence": "Read: isa of 217 constant blocks, signed with the discriminator 0x6ae1 that the blocks of the native kernel have for __NSConcreteGlobalBlock."
+    }
+  ],
+  "left_out": [
+    {
+      "site": "0xfffffe000812d450",
+      "target": "0xfffffe00092dab04",
+      "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. The call at 922c184 is behind the cast of the service, which panics first if there is none."
+    },
+    {
+      "site": "0xfffffe000812d458",
+      "target": "0xfffffe00092d8554",
+      "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. The call at 922c190 is behind the cast of the service, which panics first if there is none."
+    },
+    {
+      "site": "0xfffffe000812db78",
+      "target": "0xfffffe0008142cc8",
+      "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. 922c174 reads the class to cast to from there before the cast, also if there is no service. Without ApplePMGR that reads something else or faults."
     }
   ],
   "unconfirmed": [
