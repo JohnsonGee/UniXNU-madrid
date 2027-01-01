@@ -1,0 +1,16 @@
+Build the PL011 driver that XNU has for its own virtual machine, so that the
+kernel can write its log to the serial port of QEMU. It is used only if the
+device tree names it in /defaults/serial-device. The phone has no such entry.
+
+diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
+index 015fe983..f0a03425 100644
+--- a/pexpert/pexpert/arm64/BCM2837.h
++++ b/pexpert/pexpert/arm64/BCM2837.h
+@@ -33,6 +33,7 @@
+ #endif
+ 
+ #ifndef ASSEMBLER
++#define PL011_UART
+ #define PLATFORM_PANIC_LOG_DISABLED
+ /* Apple CPMU registers are implementation defined; counters stay off and
+  * this only sizes the per-CPU counter state. */

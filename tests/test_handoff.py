@@ -13,10 +13,13 @@ from test_firmware import CONFIG, FIRMWARE, MENU, REFUSED, Machine, volume
 from boot_layout import PAGE, Region, generate_adt, read_adt, up
 from boot_log import boots
 from qemu import MEMORY_MIB
+from test_virtual_board import adt as virtual_adt
 
 SOURCE = Path(__file__).resolve().with_name("handoff")
 VM, SPAN, WINDOW = 0xfffffff000000000, 1 << 20, 256 << 20
 LD = shutil.which("ld.lld")
+# The guest takes the physical timer on the GICv2 and, as ArmCpu of UniXNU, the virtual one on the GICv3.
+TIMER = {2: "B1: TIMER IRQ OK", 3: "B1: TIMER IRQ 27 GICV3 OK"}
 STOP = rf"B1: (?:PASS|FAIL (?:memory|framebuffer|timer or translation|unexpected exception)|REJECT command)|{REFUSED}|EBS FAIL"
 
 
@@ -77,19 +80,21 @@ class Payload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             binary = Path(folder) / "direct.bin"
             data = entry + guest(Path(folder)).ljust(SPAN, b"\0")
-            for offset, expected in ((96, "FAIL memory"), (56, "FAIL framebuffer"), (108, "REJECT command"),
-                                     (None, "PASS")):
-                with self.subTest(expected=expected):
+            for gic, offset, expected in ((2, 96, "FAIL memory"), (2, 56, "FAIL framebuffer"),
+                                          (2, 108, "REJECT command"), (2, None, "PASS"), (3, None, "PASS")):
+                with self.subTest(expected=expected, gic=gic):
                     altered = page.copy()
                     if offset is not None:
                         altered[offset] ^= 1
                     binary.write_bytes(data + altered + tree)
-                    machine = Machine(None, cpu="max", gic=2)
+                    machine = Machine(None, cpu="max", gic=gic)
                     path = str(binary).replace(",", ",,")
                     machine.command += ["-device", f"loader,file={path},addr={base - 8:#x},cpu-num=0,force-raw=on",
                                         "-device", f"loader,addr={green:#x},data=0xff00ff00,data-len=4"]
                     with machine:
                         self.assertIn("B1: " + expected, machine.wait(STOP, seconds=10))
+                        if offset is None:
+                            self.assertIn(TIMER[gic], machine.log().splitlines())
 
 
 @unittest.skipUnless(FIRMWARE, "MDR_FIRMWARE is not set")
@@ -100,7 +105,7 @@ class Handoff(unittest.TestCase):
             cls.kernel = executable(guest(Path(folder)))
         cls.tree = adt()
 
-    def machine(self, command="madrid-b1", tree=None):
+    def machine(self, command="madrid-b1", tree=None, gic=2):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         folder = Path(scratch.name)
@@ -112,21 +117,28 @@ class Handoff(unittest.TestCase):
         (root / "Payloads/kernel.macho.adt").write_bytes(self.tree if tree is None else tree)
         disk = volume(folder / "payload", folder / "payload.img")
         # A72 lacks the 16 KiB granule. ramfb gives DarwinBoot a linear GOP buffer.
-        return Machine(FIRMWARE, initrd=disk, cpu="max", gic=2)
+        return Machine(FIRMWARE, initrd=disk, cpu="max", gic=gic)
 
     def test_handoff(self):
-        with self.machine() as machine:
+        self.handoff(2, self.tree)
+
+    def test_handoff_gicv3(self):
+        """The machine and the device tree that XNU will get, see docs/virtual-board.md."""
+        self.handoff(3, virtual_adt())
+
+    def handoff(self, gic, tree):
+        with self.machine(tree=tree, gic=gic) as machine:
             line = machine.wait(STOP)
             log = machine.log()
             self.assertIn("B1: PASS", line, log[-3000:])
             self.assertEqual([item.stage for item in boots(log.splitlines())], ["handoff"])
             lines = [row for row in log.splitlines() if row.startswith("B1: ")]
             self.assertEqual([row.split()[1] for row in lines], ["ENTRY", "MEMORY", "VIDEO", "MMU", "TIMER", "PASS"])
-            self.assertEqual(lines[3:5], ["B1: MMU 16K OK", "B1: TIMER IRQ OK"])
+            self.assertEqual(lines[3:5], ["B1: MMU 16K OK", TIMER[gic]])
             base, size, top, length = (int(field, 16) for field in lines[1].split()[2:])
             fb, row, width, height = (int(field, 16) for field in lines[2].split()[2:])
             start = base + SPAN + PAGE
-            self.assertEqual((size, top, length), (WINDOW, up(start + len(self.tree)), len(self.tree)))
+            self.assertEqual((size, top, length), (WINDOW, up(start + len(tree)), len(tree)))
             self.assertTrue(0x40000000 <= base <= 0x40000000 + (MEMORY_MIB << 20) - size)
             self.assertGreaterEqual(row, width * 4)
             self.assertTrue(fb + row * height <= base or fb >= base + size)
@@ -135,7 +147,7 @@ class Handoff(unittest.TestCase):
             data = saved.read_bytes()
             self.assertEqual(struct.unpack_from("<4Q", data, 8), (VM, base, size, top))
             self.assertEqual(struct.unpack_from("<6Q", data, 40), (fb, 1, row, width, height, 32))
-            self.assertEqual(data[PAGE:], self.tree)
+            self.assertEqual(data[PAGE:], tree)
             w, h, pixels = machine.picture()
             self.assertEqual((w, h), (width, height))
             for y in range(8):
