@@ -614,7 +614,7 @@ class Loader(Case):
         yield (f"{KERNEL} __TEXT: file range differs from collection __PRELINK_TEXT",
                lambda: self.quad(self.command("__PRELINK_TEXT") + FILESIZE, P + 31))
         yield f"ambiguous fileset entry {KERNEL}", lambda: pack_into("24s", self.data, entry + 32, KERNEL.encode())
-        yield (f"{KERNEL}: CPU subtype 0x80000002, but 0x2 in the collection",
+        yield (f"{KERNEL}: CPU subtype 0x80000002, but 0xc0000002 in the collection",
                lambda: self.word(self.kernel + 8, 0x80000002))
         yield f"{KERNEL}: header flags 0x200001 without 0x80000000", lambda: self.word(self.kernel + 24, 0x200001)
         yield (f"another address than {KERNEL}",
