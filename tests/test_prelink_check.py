@@ -568,7 +568,7 @@ class Board(unittest.TestCase):
                 kernel.prelink(ctx)
         command = [str(part) for part in run.call_args.args[0]]
         self.assertEqual(command[1:-2], [
-            str(ctx.tree / "kits/XnuPrelink/emit_prelink.py"), "--kernel", str(native), "--prelinked", str(self.cache),
+            str(ctx.tree / "scripts/prelink_pairs.py"), "--kernel", str(native), "--prelinked", str(self.cache),
             "--slide=0", "--root", "com.apple.iokit.IOHIDFamily",
             "--early-security-init", "com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092329cc",
             "--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf",
