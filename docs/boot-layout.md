@@ -56,13 +56,29 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 1. 按 [board.toml](../board.toml) 的 16 KiB CPU 页向外保护每个保留区。即使两个字节范围不相交，共用同一保护页也会失败。当前只支持 DarwinBoot 的连续窗口，整个窗口都不能覆盖帧缓冲、固件、日志、固定或动态保留区。窗口为 256 MiB 到 16 GiB，步长 2 MiB。内核跨度上限 254 MiB。
 2. 用 UniXNU `status` 的只读配置解析器加载架构、SoC、V57AP 和本设备配置，指定本地 SoC 及空的私有构建配置。临时 DTS 引用公开的 [madrid.dts](../dts/madrid.dts)，只补已验证的内存声明。内存窗口大小和 `osenvironment` 仅在此次生成中设置，遇到配置冲突即停止。保持默认禁用的外设不变。
-3. 调用与 `scripts/unixnu/payload.py` 格式 2 相同的 `unixnu.devicetree.generate()`。按小端节点计数、32 字节属性名、长度和 4 字节填充回读 **`kernel.macho.adt`**。核对 `/chosen` 的 DRAM、窗口大小、系统环境和 `/chosen/memory-map` 的随附文件占位符。每个占位符是 16 个零字节，留给 DarwinBoot 写入地址和长度。
+3. 调用与 `scripts/unixnu/payload.py` 格式 2 相同的 `unixnu.devicetree.generate()`。按小端节点计数、32 字节属性名、长度和 4 字节填充回读 **`kernel.macho.adt`**。核对 `/chosen` 的 DRAM、窗口大小、系统环境和 `/chosen/memory-map` 的随附文件占位符。每个占位符是 16 个零字节，留给 DarwinBoot 写入地址和长度。最后补上 [`AAPL,phandle`](#中断控制器的编号)，核对每个中断，再编码并回读一次。
 4. 按 `DarwinBoot.c` 的 `PlaceImage` 计算位置：内核末尾向上对齐，下一页放 `boot_args`（结构长 `0x480`），再下一页开始放 ADT，按实际 ADT 长度继续对齐。后面依次放 RAM 盘、信任缓存、GPU 附件和根策略。所有边界为 16 KiB；窗口尾部至少保留 32 MiB。启动参数和 ADT 位置由此算出，不接受手填覆盖。
 5. **`layout.json`** 记录样本类型、来源、DRAM、XNU 窗口、各区的 `base/size` 和 `protected_base/protected_size`、帧缓冲参数、ADT 虚拟地址与 SHA-256、内核数据顶端及窗口余量。只有两份产物均生成且校验成功，才发布到指定目录。JSON 供后续核对；DarwinBoot 实际接收的是 ADT，并在交接时形成 `boot_args`。
 
+## 中断控制器的编号
+
+**`669e3a1` 之前生成的 `kernel.macho.adt` 都缺少 `AAPL,phandle`，不能用来启动 XNU，需要重新生成。** 固定版本的 UniXNU 只写 `phandle`，而 XNU 的 `IODeviceTreeSupport.cpp` 只按 `AAPL,phandle` 查找中断控制器。SoC 仓库的 `intc` 自己带有 `interrupts = <1 9 4>`，所以 XNU 处理旧的发布树时，会在 `IODTGetICellCounts` 读取空指针。
+
+`add_handles()` 现在处理这一项，遇到下列情况即停止：
+
+- **编号**：每个有 `phandle` 的节点得到同值的 `AAPL,phandle`。编号为零、重复，或两个属性不一致时拒绝。
+- **中断**：`interrupt-parent` 指向的节点必须在 Apple 设备树里，并且是中断控制器，`interrupts` 的长度必须完整。UniXNU 只在硬件设备树里核对引用，目标节点没有导出时也会放行，XNU 仍会读取空指针。
+- **中断映射**：拒绝指向 `interrupt-map` 节点的中断。UniXNU 不导出这个属性，XNU 的查找循环因此不会结束。
+
+`clocks` 和 `iommus` 不在检查范围内，XNU 的设备树代码不解析它们。
+
+`generate_adt()` 仍返回 UniXNU 的原始输出。其他代码要得到 XNU 可用的树，依次调用 `read_adt()`、`add_handles()` 和 `encode_adt()`。UniXNU 自己的打包步骤也会生成 `kernel.macho.adt`，那一份没有 `AAPL,phandle`，打包手机镜像（B3）时要换成本工具的产物。
+
 ## 验证边界
 
-2027-01-02 在 Windows、Python 3.13.5、dtc 1.8.1 上，13 项 `boot_layout` 测试通过。合成 ADT 共 12,660 字节、19 个节点。测试用另一份配置调用固定版 UniXNU 的 `scripts/make-adt.py`，除每次重新生成的 256 字节随机种子外，输出逐字节一致。两个入口共用编码器，另用 `read_adt()` 独立解析结果。还测了跨页 ADT、额外保留内存、缺失和重复输入、页内冲突、窗口尾部冲突、越界、溢出、损坏的 ADT 和失败时无产物。
+2027-01-02 在 Linux、Python 3.13.5 上，`669e3a1` 的 19 项 `boot_layout` 测试通过。合成 ADT 共 12,700 字节、19 个节点，比补上 `AAPL,phandle` 之前多 40 字节。此前的 13 项测试在 Windows、Python 3.13.5、dtc 1.8.1 上通过，但没有发现缺少这一项。测试用另一份配置调用固定版 UniXNU 的 `scripts/make-adt.py`，除每次重新生成的 256 字节随机种子和 `intc` 的 `AAPL,phandle` 外，输出逐字节一致。两个入口共用编码器，另用 `read_adt()` 独立解析结果。还测了跨页 ADT、额外保留内存、缺失和重复输入、页内冲突、窗口尾部冲突、越界、溢出、损坏的 ADT 和失败时无产物。
+
+中断查找另用一次性程序核对过，程序不在仓库里：把 XNU `ac9718fb` 的 `IODTMapInterruptsSharing` 及其调用的函数原样编译到主机上，只替换 libkern 的容器类。旧的发布树在 `intc` 处段错误，新树找到了控制器；控制器没有导出时同样段错误，指向 `interrupt-map` 节点时不返回。测试里的 `iokit_interrupts()` 得出相同结果。XNU 本身没有启动过。
 
 尚未取得同次交接的主 DRAM、完整固件内存图、动态分配、帧缓冲、加载窗口和日志区记录。这里没有选择 UEFI 实际分配地址、生成启动镜像、启动客体或验证硬件。后续打包须再核对 K4 的内核和全部随附文件，并确认最终 UEFI 内存图中整个窗口确实可用；未列出的空隙不能直接当作空闲内存。
 
