@@ -3,7 +3,7 @@
 
 """A made-up fileset with the structure of the release and a made-up K2 kernel. Only the local LZFSE decoder is
 replaced in the IPSW reader."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
 from hashlib import sha256
@@ -172,6 +172,16 @@ class PublicTable(unittest.TestCase):
         for name, method in methods:
             self.assertEqual(function(name), function(method[1:]))
 
+    def test_malformed_table(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "made.slots"
+            path.write_text("# comment\n\n_declaration\n_declaration _method\n", "ascii")
+            with patch.object(target, "SLOTS", path):
+                self.assertEqual(target.slots.__wrapped__(), (("_declaration", None), ("_declaration", "_method")))
+                path.write_text("_declaration _method more\n", "ascii")
+                with self.assertRaisesRegex(target.Refused, "invalid class table"):
+                    target.slots.__wrapped__()
+
     def test_discriminators(self):
         """The compiler signs with the same numbers."""
         names = [name for name, _ in SLOTS] + ["1234567", "12345678", "_ZTV15OSMetaClassBase"]
@@ -186,6 +196,63 @@ class PublicTable(unittest.TestCase):
         self.assertEqual([i for i, number in enumerate(numbers) if numbers.count(number) > 1], [85, 174])
 
 
+class LoadCommands(unittest.TestCase):
+    """The bounds of image_at, one damaged header each. What passes all of them ends at the missing segments."""
+    END = "invalid KernelCache image"
+
+    def refuse(self, message, data, at=0, kind=12):
+        with self.subTest(message=message, data=data), self.assertRaisesRegex(target.Refused, message):
+            target.image_at(data, at, kind)
+
+    @staticmethod
+    def header(*commands, count=None, size=None, kind=12):
+        body = b"".join(commands)
+        return pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, len(commands) if count is None else count,
+                    len(body) if size is None else size, 0, 0) + body
+
+    def test_header(self):
+        empty = self.header()
+        self.refuse(self.END, empty)
+        for data, at in ((empty[:-1], 0), (empty, 1), (empty, -32), (b"", 0)):
+            self.refuse("missing Mach-O header", data, at)
+        for at, value in ((0, 0xfeedface), (4, 0x1000007), (12, 11)):
+            data = bytearray(empty)
+            pack_into("<I", data, at, value)
+            self.refuse("wrong ARM64", bytes(data))
+
+    def test_size_of_all_commands(self):
+        command = pack("<II", 2, 8)
+        self.refuse(self.END, self.header(command))
+        self.refuse("command count or size", self.header(command, count=2))
+        self.refuse("command count or size", self.header(command, size=16))
+        self.refuse("command count or size", self.header(command)[:-4])
+        self.refuse("inconsistent", self.header(command, command, count=1))
+
+    def test_size_of_one_command(self):
+        self.refuse("truncated", self.header(pack("<IIQ", 2, 16, 0), count=2))
+        for length in (0, 4, 12, 24):
+            self.refuse("invalid load command size", self.header(pack("<IIQ", 2, length, 0)) + bytes(16))
+
+    def test_fileset_entry(self):
+        def command(name=b"name\0\0\0\0", name_at=32, length=None):
+            return pack("<IIQQII", 0x80000035, length or 32 + len(name), BASE, 4096, name_at, 0) + name
+
+        self.refuse(self.END, self.header(command()))
+        self.refuse("invalid fileset entry", self.header(command(), kind=11), kind=11)
+        self.refuse("invalid fileset entry", self.header(command(b"", length=24), size=24))
+        for bad in (command(b""), command(bytes(8)), command(b"endless!"), command(name_at=24), command(name_at=40)):
+            self.refuse("invalid fileset name", self.header(bad) + bytes(8))
+        self.refuse("ambiguous fileset entry", self.header(command(), command()))
+
+    def test_segment(self):
+        self.refuse("invalid segment or section count", self.header(pack("<II", 0x19, 8)))
+        for length, sections in ((72, 1), (152, 0), (152, 2)):
+            command = bytearray(length)
+            pack_into("<II", command, 0, 0x19, length)
+            pack_into("<I", command, 64, sections)
+            self.refuse("invalid segment or section count", self.header(command))
+
+
 class Target(unittest.TestCase):
     def setUp(self):
         self.release = Release()
@@ -193,6 +260,14 @@ class Target(unittest.TestCase):
     def refuse(self, message, **options):
         with self.assertRaisesRegex(target.Refused, message):
             target.identify(self.release.build(**options))
+
+    def damage(self, message, *changes):
+        """Change fields of the built fileset."""
+        data = bytearray(self.release.build())
+        for layout, at, value in changes:
+            pack_into(layout, data, at, value)
+        with self.subTest(changes=changes), self.assertRaisesRegex(target.Refused, message):
+            target.identify(data)
 
     def test_every_method(self):
         found = target.identify(self.release.build())
@@ -228,6 +303,14 @@ class Target(unittest.TestCase):
         for bad in ({name: METHODS[name] for name in names[1:]}, {**METHODS, "_more": 4}):
             with self.assertRaisesRegex(target.Refused, "disagree"):
                 wrong(bad)
+        other = {"_other" if name == START else name: address for name, address in METHODS.items()}
+        with self.assertRaisesRegex(target.Refused, "disagree"):
+            wrong(other)
+        # Both files without the same method agree with each other, but not with the 51 thunks of the digitizer.
+        fewer = tuple((name, None if method == START else method) for name, method in SLOTS)
+        with patch.object(target, "slots", return_value=fewer):
+            with self.assertRaisesRegex(target.Refused, "disagree"):
+                wrong({name: address for name, address in METHODS.items() if name != START})
 
     def test_pointers_of_the_class_table(self):
         start, stop = self.release.slot(START), self.release.slot(STOP)
@@ -243,6 +326,9 @@ class Target(unittest.TestCase):
             self.release = Release()
             self.release.slot(START)[0] = address
             self.refuse("outside the code|misaligned")
+        self.release = Release()
+        self.release.slot(START)[0] = BASE      # the first instruction is inside
+        self.assertEqual(states(self.release.build()), {START: "mismatch"})
 
     def test_class_identity(self):
         for name in (b"IOHIDDevicf", b"IOHIDDevice2", b""):
@@ -289,6 +375,8 @@ class Target(unittest.TestCase):
         self.assertEqual(states(self.release.build()), {name: "unconfirmed"})
         self.release.code[DERIVED_D0] = [target.BTI, branch(DERIVED_D0 + 4, C2)]
         self.assertEqual(states(self.release.build()), {name: "mismatch"})
+        self.release.code |= {at: [target.BTI, RET] for at in (DERIVED_D1, DERIVED_D0)}
+        self.assertEqual(states(self.release.build()), {name: "unconfirmed"})
         self.release = Release()
         del self.release.tables[DERIVED]
         self.assertEqual(states(self.release.build()), {name: "unconfirmed", target.CONSTRUCTOR: "unconfirmed"})
@@ -302,6 +390,20 @@ class Target(unittest.TestCase):
                                  (dict(sections=(b"__text", b"__other")), "sections")):
             with self.subTest(options=options):
                 self.refuse(message, **options)
+
+    def test_position_of_the_family(self):
+        place = self.release.build().index(pack("<I", 0x80000035)) + 8      # address, then offset in the file
+        self.damage("ambiguous IOHIDFamily file offset", ("<Q", place + 8, 0))
+        self.damage("header address mismatch", ("<Q", place, BASE))
+        text = 4096 + 32            # the first segment of the component
+        self.damage("header address mismatch", ("<Q", text + 48, 31))
+        data = bytearray(self.release.build())
+        pack_into("<Q", data, text + 48, 32)    # the header fits, but not the name of the class
+        with self.assertRaisesRegex(ValueError, "Unbacked address"):
+            target.identify(data)
+        code = text + 152 + 72      # the section in the second one
+        self.damage("no executable code", ("<Q", code + 40, TEXT_SIZE - 2))
+        self.damage("no executable code", ("<Q", code + 32, BASE + 2), ("<Q", code + 40, TEXT_SIZE - 4))
 
     def test_truncated_and_malformed_files(self):
         original = self.release.build()
@@ -449,10 +551,31 @@ class Offline(unittest.TestCase):
         with patch.object(target.inputs, "check_apple", return_value="verified"):
             with self.assertRaisesRegex(ValueError, "SHA-256 changed"):
                 target.verify(self.apple, self.work, log=self.log)
-        self.items[0] = replace(self.items[0], expected_sha256=None)
-        with self.assertRaisesRegex(ValueError, "unpinned"):
-            target.verify(self.apple, self.work, log=self.log)
         self.decoder.assert_not_called()
+
+    def test_one_pinned_member(self):
+        item, = self.items
+        for items in ([], [item, item], [replace(item, expected_sha256=None)], [replace(item, name="DeviceTree")]):
+            self.items[:] = items
+            with self.subTest(items=len(items)), self.assertRaisesRegex(target.Refused, "missing or unpinned"):
+                target.verify(self.apple, self.work, log=self.log)
+        self.decoder.assert_not_called()
+
+    def test_scratch_folder_outside_the_repository(self):
+        for folder in (target.ROOT, target.ROOT / "build"):
+            with patch.object(target.tempfile, "TemporaryDirectory", return_value=nullcontext(str(folder))):
+                with self.assertRaisesRegex(target.Refused, "outside the repository"):
+                    target.verify(self.apple, self.work, log=self.log)
+        self.decoder.assert_not_called()
+
+    def test_commands(self):
+        """Both files start as programs and fail with a message and no traceback."""
+        for name, args, message in (("hid_target", ["--apple", self.work], "K3: BuildManifest.plist: missing-manifest"),
+                                    ("hid_fetch", [target.ROOT / "new"], "K3: select a folder outside the repository")):
+            # setUp replaced run() of the module that both share.
+            program = subprocess.Popen([sys.executable, target.ROOT / f"tools/{name}.py", *args], text=True,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual((*program.communicate(), program.returncode), ("", message + "\n", 1))
 
     def test_decoder_failure_is_private_and_cleans_up(self):
         def broken(command, **kwargs):
@@ -521,7 +644,7 @@ class Fetch(unittest.TestCase):
         self.url = f"http://127.0.0.1:{server.server_port}/made-up.ipsw"
         self.enterContext(patch.object(hid_fetch, "BLOCK", 4096))
 
-    def fetch(self, folder="ipsw", members=None, pin=None):
+    def fetch(self, folder="ipsw", members=None, **pin):
         """Run the command, and return its exit code and what it printed."""
         entry = {"Info": {"DeviceClass": self.config["device_class"]}, "ApChipID": hex(self.config["chip_id"]),
                  "ApBoardID": hex(self.config["board_id"]), "Manifest": {"KernelCache": {"Info": {"Path": self.path}}}}
@@ -535,7 +658,7 @@ class Fetch(unittest.TestCase):
                 archive.writestr(name, data)
             archive.writestr("other.dmg", bytes(1 << 20), zipfile.ZIP_STORED)
         self.archive = buffer.getvalue()
-        item = replace(self.item, expected_sha256=pin or sha256(self.raw).hexdigest())
+        item = replace(self.item, **{"expected_sha256": sha256(self.raw).hexdigest(), **pin})
         inventory = {**self.config, "url": self.url}, {"apple": [item]}
         with (patch.object(target.inputs, "inventory", return_value=inventory),
               patch.object(sys, "argv", ["tool", str(self.root / folder)]), redirect_stdout(StringIO()) as log):
@@ -555,7 +678,9 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.fetch(), "K3: the folder exists already")
 
     def test_refuse_other_files(self):
-        self.assertEqual(self.fetch(pin="0" * 64), "K3: KernelCache: sha256-mismatch")
+        self.assertEqual(self.fetch("unpinned", expected_sha256=None), "K3: unpinned KernelCache")
+        self.assertEqual(self.ranges, [])
+        self.assertEqual(self.fetch(expected_sha256="0" * 64), "K3: KernelCache: sha256-mismatch")
         self.assertEqual([path.name for path in (self.root / "ipsw").iterdir()], ["BuildManifest.plist"])
         for n, (path, reason) in enumerate({"../" + self.NAME: "unsafe-path", "/" + self.NAME: "unsafe-path",
                                             "kernelcache.research.v57": "wrong-component"}.items()):
@@ -568,9 +693,11 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.fetch("2", {"BuildManifest.plist": b"text"}), "K3: BuildManifest.plist: invalid-manifest")
         self.partial = False
         self.assertRegex(self.fetch("3"), "^K3: IPSW bytes 0-0 failed: HTTP 403")
-        with patch.object(hid_fetch, "LIMIT", 16):
-            self.partial = True
-            self.assertEqual(self.fetch("4"), "K3: BuildManifest.plist is too large")
+        self.partial = True
+        with patch.object(hid_fetch, "LIMIT", len(self.raw) - 1):
+            self.assertEqual(self.fetch("4"), f"K3: {self.NAME} is too large")
+        with patch.object(hid_fetch, "LIMIT", len(self.raw)):
+            self.assertIn("as pinned", self.fetch("5"))
         self.assertEqual(self.fetch(target.ROOT / "ipsw"), "K3: select a folder outside the repository")
         self.assertFalse((target.ROOT / "ipsw").exists())
 
