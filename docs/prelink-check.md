@@ -2,7 +2,7 @@
 
 K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[prelink_check.py](../tools/prelink_check.py) 回读这份镜像和发射器写的 JSON 记录，核对组件、地址、文件范围和剩余空间。格式以固定版本 UniXNU 的 `kits/XnuPrelink`（`emit_prelink.py`、`fileset_segmented.py`）和 `scripts/unixnu/kernel.py` 实际写出的内容为准。
 
-**还没有能启动的 K4 镜像。** 2027-01-02 在本机 Linux 上，预链接已经没有缺口，写出了完整镜像，但 DarwinBoot 拒绝启动它：内核头的 CPU 子类型与集合的不同。本工具当时没有检查这一项，现在会[拒绝同一份镜像](#本机结果)。Linux 工具链修好后要重新生成。
+**在 Linux 上编译的内核已经通过 K4，并在 QEMU 里启动。** 2027-01-02 的第一份镜像没有缺口，但内核头的 CPU 子类型与集合的不同，DarwinBoot 拒绝了它。工具链修好后重新生成的镜像通过了[本机的 K2 到 K5](linux-kernel.md#k2-到-k5-的结果)。这不是正式结果，正式结果要用 macOS 运行机的内核。
 
 [正式预链接](#正式运行)在 Actions 上运行过一次，当时没有[配对表](#配对表)，因 15 个地址没有对应项而停止。用现在的配置还没有 Actions 的结果。组件的选择依据见[核对结果](#v57ap-核对结果)。
 
@@ -277,13 +277,13 @@ Image4 调用 4 个把参数交给 TXM 监视器的函数。它们没有公开�
 
 写出的镜像有 93,192,192 字节，含内核和 8 个有代码的组件，加载跨度也是 93,192,192 字节，比 `loader_span` 的上限少约 165 MiB。
 
-**DarwinBoot 拒绝了这份镜像。** Linux 链接的原生内核，头里的 CPU 子类型是 `0x80000002`，集合的头沿用原厂的 `0xc0000002`。当时的 `prelink_check.py` 放行了它，现在拒绝：
+**DarwinBoot 拒绝了第一份镜像。** Linux 链接的原生内核，头里的 CPU 子类型是 `0x80000002`，集合的头沿用原厂的 `0xc0000002`。当时的 `prelink_check.py` 放行了它，现在拒绝：
 
 ```text
 K4: com.apple.kernel: CPU subtype 0x80000002, but 0xc0000002 in the collection
 ```
 
-在内存中的副本里把子类型改成相同后，DarwinBoot 的两个函数和本工具都接受，没有别的不符。**这不是修复办法。** 子类型要由工具链在链接时写对，再重新生成镜像。XNU 还没有从这份镜像启动过。
+在内存中的副本里把子类型改成相同后，DarwinBoot 的两个函数和本工具都接受，没有别的不符。**这不是修复办法。** 子类型要由工具链在编译时写对，现在由 [LLVM 补丁](linux-kernel.md#安装工具链)完成。2027-01-02 重新生成的镜像大小相同，本工具和 DarwinBoot 都接受，XNU 从它启动并匹配到 `MdrPeripherals`（QEMU）。
 
 Actions 的 15 个地址中，8 个靠补丁（其中 2 个同时在配对表里），2 个靠配对表，1 个随 `AppleARMPlatform` 一起去掉，最后 4 个由本仓库的补丁提供。**这是按清单推算的，还没有 Actions 的结果。**
 
