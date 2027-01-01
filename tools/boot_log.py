@@ -183,7 +183,7 @@ def main():
     except (OSError, ValueError) as error:
         sys.exit(f"{options.log}: {error}")
     found = boots(lines)
-    print(json.dumps([asdict(boot) for boot in found], indent=2, ensure_ascii=False))
+    print(json.dumps([asdict(boot) for boot in found], indent=2))
     if not found:
         sys.exit(f"{options.log}: no stage of the boot chain is in this log")
 

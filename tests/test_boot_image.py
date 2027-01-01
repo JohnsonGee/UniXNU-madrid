@@ -186,7 +186,8 @@ class BootImage(unittest.TestCase):
                         command += ["--pagesize", "4096", "--base", "0x10000000", "--kernel_offset", "0x8000",
                                     "--ramdisk_offset", "0x1000000", "--second_offset", "0xf00000", "--tags_offset",
                                     "0x100", "--dtb_offset", "0x1f00000", "--board", "madrid"]
-                    subprocess.run(command, check=True, capture_output=True)
+                    done = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(done.returncode, 0, done.stderr)
                     written = (folder / "boot.img").read_bytes()
                     self.assertEqual(written, made.image(version, cmdline=line, recovery=recovery))
                     check(written, BOARD)
