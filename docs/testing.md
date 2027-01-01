@@ -14,7 +14,9 @@ python3 tools/check.py supply links   # 只跑这两项
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
 
-最后一项需要你自己固件里的文件，没有时会跳过：
+修改[任务清单](roadmap.md)时可以单独运行 `python3 tools/check.py roadmap`。它会检查任务编号是否唯一、前置任务是否排在前面、状态是否符合依赖关系，以及推荐给新贡献者的任务能否开始。
+
+充电模拟器需要你自己固件里的文件，没有时会跳过：
 
 ```sh
 pip install unicorn

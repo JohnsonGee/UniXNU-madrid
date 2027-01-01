@@ -1,0 +1,49 @@
+name: 认领任务 / Claim a task
+description: 从功能清单选择一个可独立验证的任务 / Pick a testable part of the roadmap
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先在[功能清单](https://github.com/JohnsonGee/UniXNU-madrid/blob/main/docs/roadmap.md)选「可接」，按编号搜索已有 Issue。标题示例：`[T1.1] 补 Goodix 列表边界测试`。
+        Search open issues for the task ID first. Start the title with the ID, for example `[T1.1] Test Goodix list boundaries`.
+        请勿上传固件、模块、分区镜像或个人数据。Do not upload firmware, modules, disk images or personal data.
+  - type: input
+    id: task
+    attributes:
+      label: 任务编号与仓库 / Task ID and repository
+      placeholder: "T1.1 · UniXNU-madrid"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 认领范围 / Scope
+      description: 说明这次交付什么，哪些子项还可由其他人认领。What will you deliver? What remains open for others?
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: 前置任务和相关 Issue / Prerequisites and related issues
+      placeholder: "T1, JohnsonGee/UniXNU-sm8975-common#…"
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 验证环境 / Verification environment
+      multiple: true
+      options:
+        - 主机工具或模拟硬件 / Host or simulated hardware
+        - 编译与链接 / Build and link
+        - QEMU
+        - 一次性测试介质 / Disposable test media
+        - 只读观察 / Read-only observations
+        - 经机主授权的专用测试机 / Authorized test phone
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: 验收方法 / Acceptance criteria
+      description: 写明如何复现、预期结果和一个失败用例。Describe the steps, expected result and a failure case.
+    validations:
+      required: true

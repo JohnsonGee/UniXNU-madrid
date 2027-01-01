@@ -27,7 +27,9 @@
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
 | 内核、固件和启动镜像 | 配置已就绪 | 第一个里程碑 |
 
-完整计划和可以认领的任务在[任务清单](docs/roadmap.md)。
+**从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
+
+当前优先做 **K2.1 内核目标文件编译** 和 **K3.2 双屏 HID 设备**。第一次参与可以从 **T1.1 触控边界测试** 开始，以上都不需要手机。
 
 ## 安全
 
@@ -65,7 +67,7 @@ python3 tools/check.py    # 编译并运行全部测试
 
 ## 参与
 
-欢迎一起做，先看[贡献指南](CONTRIBUTING.md)。没有这台手机也能帮忙，大部分任务可以在电脑上完成。
+欢迎一起做，先看[贡献指南](CONTRIBUTING.md)。也可以只提供[脱敏的只读观察](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=device-reading.yml)，请注明任务编号、机型和系统版本。
 
 ## 许可
 

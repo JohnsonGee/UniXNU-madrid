@@ -10,6 +10,10 @@
 > [!WARNING]
 > **This cannot be installed yet.** There is no boot image. All results come from simulated hardware and nothing has run on a phone. Do not flash anything.
 
+## Progress
+
+Updated 2027-01-02.
+
 | Feature | Done, on simulated hardware | Next |
 | --- | --- | --- |
 | Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Kernel, sleep |
@@ -21,6 +25,11 @@
 | Amplifiers, haptics | Power and identification | Setup and audio path |
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
+| Kernel, firmware and boot image | Board configuration in place | Compile the IOKit services and link the kernel |
+
+The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
+
+The first priorities are **K2.1** (compile the IOKit objects on macOS) and **K3.2** (implement the HID devices). **T1.1** (Goodix parser boundary tests) is a good first contribution. All three can be done without a phone.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

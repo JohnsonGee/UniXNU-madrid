@@ -13,14 +13,14 @@ summary = "Xiaomi 18 Pro Max with the iOS 27.0.1 of the iPhone 17. Board code fo
 id = "configuration"
 status = "host-verified"
 components = ["SoftwareAES", "AppleKeyStoreState"]
-paths = ["board.toml", "feeds.toml", "unixnu.lock", "local.toml.example", "configs/**", "os-profiles/**", "patches/**", "LICENSE", ".github/**", ".gitignore", ".gitattributes", "tools/check.py", "tools/setup.py", "tools/build.py", "tests/sequence.py"]
+paths = ["board.toml", "feeds.toml", "unixnu.lock", "local.toml.example", "configs/**", "os-profiles/**", "patches/**", "LICENSE", ".github/**", ".gitignore", ".gitattributes", "tools/check.py", "tools/setup.py", "tools/build.py", "tests/sequence.py", "tests/test_roadmap.py"]
 inputs = ["UniXNU 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb, the SoC kits at the commit in feeds.toml, clang and LLVM 19 or later, dtc and Python 3.11."]
 configuration = ["board.toml selects SM8975, pages of 16 KiB and the profile in os-profiles/ios-27.0.1-24A446-v57ap. configs/madrid_defconfig leaves the UFS and GPU drivers of other boards off. tools/setup.py checks out the pinned sources."]
 procedure = ["Run python3 tools/setup.py, then python3 tools/check.py. Run ./unixnu status -D ../UniXNU-madrid in the UniXNU checkout to see the resolved layers."]
-findings = ["The portable code builds into two archives. The runtime of the vendor's charging modules needs -fno-ptrauth-calls because Linux code does not sign function pointers, so it cannot share the flags of the board code.", "UniXNU has the iPadOS profile of build 24A446 only. The profile here adds the identity and the archive of V57AP."]
+findings = ["The portable code builds into two archives. The runtime of the vendor's charging modules needs -fno-ptrauth-calls because Linux code does not sign function pointers, so it cannot share the flags of the board code.", "UniXNU has the iPadOS profile of build 24A446 only. The profile here adds the identity and the archive of V57AP.", "The archive build excludes IOKit. Peripherals.cpp calls five functions declared in Digitizer.h, so the kernel link requires the digitizer implementation even while the touch nodes are disabled. The roadmap test checks that prerequisites precede their dependents and that suggested tasks are ready."]
 completion = ["tools/check.py passes on a clean checkout, and ./unixnu status resolves every layer and component."]
 limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKeyStoreState are selected but not linked."]
-next_action = ["Build the iOS 27 kernel with ./unixnu in GitHub Actions and link libmdr.a and libmdr-charging.a."]
+next_action = ["Compile the IOKit objects on macOS (K2.1) and implement the digitizer (K3.2), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
 evidence = [
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]
@@ -60,7 +60,7 @@ id = "memory"
 status = "host-verified"
 components = ["ArmSmmu4K"]
 paths = ["package/power/SmmuOwner.*", "tests/smmu.cpp", "tests/SmmuModel.h", "tests/test_smmu.py"]
-inputs = ["APPS SMMU at 0x15000000 and the stream numbers of UFS, display, touch, PCIe, cameras and USB from the stock device tree."]
+inputs = ["APPS SMMU at 0x2e00000 and the stream numbers of UFS, display, touch, PCIe, cameras and USB from the stock device tree."]
 configuration = ["package/power/SmmuOwner.c owns the APPS SMMU. Touch, PCIe and cameras get tables of their own. UFS and display keep the route of the boot firmware."]
 procedure = ["Run python3 tools/check.py smmu."]
 findings = ["The route that the firmware left for UFS must not be replaced. Another SM8975 phone lost its storage after such a change, so the code only reads and checks that route.", "The USB driver of V57AP hands over physical addresses, so its table maps all of DRAM to itself and nothing else."]
