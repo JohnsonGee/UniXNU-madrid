@@ -3,6 +3,41 @@
 
 #include "touch/TouchStream.h"
 
+size_t mdr_stream_descriptor(const struct MdrScreen *screen, uint8_t *out, size_t capacity)
+{
+    if (!screen || !screen->width || !screen->height) return 0;
+    static const uint8_t start[] = {
+        0x05, 0x0d, 0x09, 0x04, 0xa1, 0x01,  // Digitizers / Touch Screen (Application)
+        0x85, MDR_TOUCH_INPUT, 0x15, 0, 0x95, 1
+    };
+    // Logical coordinates are pixels. The board gives physical lengths in 0.01 cm.
+    const uint8_t finger[] = {
+        0x09, 0x22, 0xa1, 0x02,                          // Finger (Logical)
+        0x09, 0x42, 0x25, 1, 0x75, 1, 0x81, 2,           // Tip Switch
+        0x75, 7, 0x81, 3,                                // padding
+        0x09, 0x51, 0x25, MDR_CONTACTS - 1, 0x75, 8, 0x81, 2,
+        0xa4, 0x05, 1, 0x75, 16, 0x55, 0x0e, 0x65, 0x11, // save globals, Desktop, cm × 10^-2
+        0x09, 0x30, 0x26, (uint8_t)(screen->width - 1), (uint8_t)((screen->width - 1) >> 8),
+        0x46, (uint8_t)screen->width_100um, (uint8_t)(screen->width_100um >> 8), 0x81, 2,
+        0x09, 0x31, 0x26, (uint8_t)(screen->height - 1), (uint8_t)((screen->height - 1) >> 8),
+        0x46, (uint8_t)screen->height_100um, (uint8_t)(screen->height_100um >> 8), 0x81, 2,
+        0xb4, 0xc0                                       // restore Digitizers, end Finger
+    };
+    static const uint8_t end[] = {
+        0x09, 0x54, 0x25, MDR_CONTACTS, 0x81, 2,         // Contact Count
+        0x85, MDR_TOUCH_MAXIMUM, 0x09, 0x55, 0xb1, 2,    // Contact Count Maximum
+        0xc0
+    };
+    const size_t length = sizeof(start) + MDR_CONTACTS * sizeof(finger) + sizeof(end);
+    if (!out) return length;
+    if (capacity < length) return 0;
+    __builtin_memcpy(out, start, sizeof(start));
+    for (unsigned i = 0; i < MDR_CONTACTS; ++i)
+        __builtin_memcpy(out + sizeof(start) + i * sizeof(finger), finger, sizeof(finger));
+    __builtin_memcpy(out + length - sizeof(end), end, sizeof(end));
+    return length;
+}
+
 // Describe the step from one state to the next and return the number of contacts in it. A
 // contact that ended keeps its last position.
 static unsigned encode(const struct MdrContacts *from, const struct MdrContacts *to,
@@ -10,7 +45,7 @@ static unsigned encode(const struct MdrContacts *from, const struct MdrContacts 
 {
     unsigned count = 0;
     for (unsigned i = 0; i < MDR_TOUCH_REPORT_BYTES; ++i) report[i] = 0;
-    report[0] = 1;
+    report[0] = MDR_TOUCH_INPUT;
     for (unsigned id = 0; id < MDR_CONTACTS; ++id) {
         if (!((from->down | to->down) >> id & 1)) continue;
         const bool down = to->down >> id & 1;

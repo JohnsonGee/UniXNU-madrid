@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2027, JohnsonGee
 
-// The HID device behind a screen, a subclass of IOHIDDevice that hands the reports of
-// touch/TouchStream.h to the event system. Its implementation is planned and not part of this
-// repository yet, so iokit/Peripherals.cpp does not link.
+// One IOHIDDevice per screen. MdrDigitizer.cpp hands the reports of touch/TouchStream.h
+// to the event system.
 //
 // The work loop of MdrPeripherals makes every call. The results are those of the stream.
 #pragma once
@@ -24,6 +23,6 @@ MdrDigitizer *mdr_digitizer_open(IOService *provider, const MdrTouchProfile *pro
 MdrTouchResult mdr_digitizer_irq(MdrDigitizer *digitizer, uint64_t generation, uint64_t ticks);
 MdrTouchResult mdr_digitizer_retry(MdrDigitizer *digitizer, uint64_t generation);
 
-// Release the contacts, then withdraw the device and clear the pointer. False changes nothing
-// but what was already released, so repeat it.
+// Release the contacts, then withdraw the device and clear the pointer. On failure repeat
+// close with the same generation. No more input is accepted once shutdown has started.
 bool mdr_digitizer_close(MdrDigitizer **digitizer, uint64_t generation, uint64_t ticks);

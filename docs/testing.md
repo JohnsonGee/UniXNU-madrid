@@ -12,6 +12,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **设备树核对**（`supply`、`board`、`camera_power`）：把代码里的步骤、电压、引脚和等待时间与设备树和 [data](../data) 里的原厂记录逐项比较。
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
+- **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
 
 修改[任务清单](roadmap.md)时可以单独运行 `python3 tools/check.py roadmap`。它会检查任务编号是否唯一、前置任务是否排在前面、状态是否符合依赖关系，以及推荐给新贡献者的任务能否开始。
@@ -24,6 +25,19 @@ MDR_MODULES=/path/to/modules MDR_TREE=/path/to/merged.dtb python3 tools/check.py
 ```
 
 `MDR_MODULES` 是含 `.ko` 文件的目录，`MDR_TREE` 是合并后的设备树，版本必须是 `OS4.0.37.0.XEOCNXM`。
+
+## macOS 编译 IOKit 目标文件（K2.1）
+
+[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。在干净目录运行：
+
+```sh
+python3 tools/setup.py
+python3 tools/iokit.py
+```
+
+脚本使用 UniXNU 的首轮构建生成 XNU 12377.121.6 的头文件和 `IOPlatformExpert.cpo.json` 编译记录。这一轮没有板级库，可能在链接时报未定义符号；保留 `iokit-bootstrap.log`。已有构建目录可用 `python3 tools/iokit.py --tree 路径` 复用。
+
+检查编译 `Peripherals.cpp`、`Battery.cpp`、`MdrDigitizer.cpp` 和跳板，核对 Mach-O 架构、iOS 部署版本、五个接口的引用和定义、延迟初始化和 51 个跳板。运行日志列出工具链和符号，结果在构建树的 `build/madrid/iokit.json`。不下载 IPSW，不发布二进制。`python3 tools/check.py iokit` 只在主机验证版本、编译命令和符号检查逻辑。K2 的最终内核链接和 K3 的 V57AP 二进制核对各自验收。
 
 ## 结果的含义
 

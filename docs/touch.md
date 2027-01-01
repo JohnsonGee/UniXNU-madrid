@@ -12,7 +12,7 @@
 
 ```text
 控制器 ── SPI ── Goodix ── TouchStream ── TouchService ── Digitizer ── IOHIDFamily
-                校验并解码    换成十指报告     出错时重启        计划中
+                校验并解码    换成十指报告     出错时重启     按屏提交报告
 ```
 
 | 文件 | 负责 |
@@ -23,6 +23,7 @@
 | [TouchStream](../package/touch/TouchStream.c) | 生成报告。对方暂时不收就保留，不丢也不重复 |
 | [TouchService](../package/touch/TouchService.c) | 管理两块屏，出错就断电重启，连续失败才放弃 |
 | [Peripherals](../package/iokit/Peripherals.cpp) | 内核里的宿主，提供寄存器、定时和工作队列 |
+| [MdrDigitizer](../package/iokit/MdrDigitizer.cpp) | 每块屏单独发布一个 HID 设备，提交带时间戳的报告 |
 
 两块屏互不影响，其中一块坏了，另一块照常工作。
 
@@ -50,13 +51,15 @@
 
 这时触控芯片只能访问四页内存，每块屏一页发送、一页接收，写错地址也碰不到别处。同一个包装器上还有 NFC 和无线充电，它们不能再用这种 DMA。
 
-## 接入 iOS（计划中）
+## 接入 IOHIDFamily（模拟验证）
 
-触控类要继承系统组件 IOHIDFamily 里的 `IOHIDDevice`，而内核链接时它还不存在。办法是先加载组件，再通过[跳板表](../package/iokit/abi/ios27-24A446-v57ap/IOHIDBindings.S)调用它的 51 个方法。
+`MdrDigitizer` 继承系统组件 IOHIDFamily 里的 `IOHIDDevice`。内核链接时还没有这个类。加载组件并核对父类大小后才注册子类；编译时把 51 个方法引用转到[跳板表](../package/iokit/abi/ios27-24A446-v57ap/IOHIDBindings.S)。
 
 跳板里的地址只适用于 24A446。[hid_bindings.py](../tools/hid_bindings.py) 会和组件里的实际地址逐个比较，换系统版本后必须重新生成。
 
-[Digitizer](../package/iokit/Digitizer.h) 目前只有接口，见[任务 K3](roadmap.md)。
+每块屏使用自己的位置编号、工作队列和报告缓冲。输入报告 1 共 62 字节，坐标按竖屏像素表示；特性报告 2 返回最多十个触点。拒收后重试保留原时间戳。关闭时先释放已送达的触点，再撤下设备。撤下失败时可再次关闭，已经送达的抬手不会重复。下一次打开使用新的会话编号，旧事件不会进入新会话。
+
+模拟测试使用替身接收报告。目标系统的跳板核对和实际触控操作仍需分别验证，见[任务 K3 和 D5](roadmap.md)。
 
 ## 离线工具
 
@@ -93,7 +96,7 @@ python3 tools/touch_capture.py --targets tests/fixtures/android-taps.json --inpu
 ## 测试
 
 ```sh
-python3 tools/check.py touch touch_protocol touch_replay touch_capture hid_bindings
+python3 tools/check.py touch touch_protocol touch_replay touch_capture digitizer hid_bindings
 ```
 
 模拟的电路板会检查每次寄存器访问的时机，并让每次访问依次出错。测试还会拒收报告、缺少芯片、反复重启，并逐字节核对十指报告。

@@ -84,10 +84,14 @@ class TouchProtocol(unittest.TestCase):
         sources = [PACKAGE / f"{name}.c" for name in ("board/Board", "touch/Goodix", "touch/TouchStream")]
         objects = compile_all([*sources, ROOT / "tests/touch_protocol.c"], ["-O2", *HOST_FLAGS], temp.name, INCLUDE)
         names = ["test_exchange", "test_stream_bytes", "mdr_goodix_identify", "mdr_stream_open", "mdr_stream_report",
-                 "mdr_stream_retry", "mdr_stream_close"]
+                 "mdr_stream_retry", "mdr_stream_close", "mdr_screen", "mdr_stream_descriptor"]
         cls.code = code = ctypes.CDLL(str(shared_library(temp.name, "touch", objects, names)))
         code.test_exchange.argtypes = [Exchange]
         code.test_stream_bytes.restype = ctypes.c_size_t
+        code.mdr_screen.argtypes = [ctypes.c_uint]
+        code.mdr_screen.restype = ctypes.c_void_p
+        code.mdr_stream_descriptor.argtypes = [ctypes.c_void_p, Bytes, ctypes.c_size_t]
+        code.mdr_stream_descriptor.restype = ctypes.c_size_t
         code.mdr_goodix_identify.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint32), Bytes]
         code.mdr_stream_open.argtypes = [ctypes.c_void_p, ctypes.POINTER(Profile), ctypes.c_void_p, Receive,
                                          ctypes.c_void_p]
@@ -96,6 +100,52 @@ class TouchProtocol(unittest.TestCase):
         code.mdr_stream_retry.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
         for function in (code.mdr_goodix_identify, code.mdr_stream_open, code.mdr_stream_close):
             function.restype = ctypes.c_bool
+
+    def test_report_descriptor(self):
+        """Decode the HID short items independently of the C encoder."""
+        describe = self.code.mdr_stream_descriptor
+        self.assertEqual(describe(None, None, 0), 0)
+        for side, width, height, mm_x, mm_y in ((MAIN, 1208, 2624, 732, 1590), (REAR, 596, 976, 378, 619)):
+            screen = self.code.mdr_screen(side)
+            size = describe(screen, None, 0)
+            self.assertGreater(size, 0)
+            data = (ctypes.c_uint8 * size)()
+            self.assertEqual(describe(screen, data, size - 1), 0)
+            self.assertEqual(bytes(data), bytes(size))
+            self.assertEqual(describe(screen, data, size), size)
+            state, saved, collections, fields = {}, [], [], []
+            at, usage = 0, None
+            while at < size:
+                tag, length = data[at] & 0xfc, (0, 1, 2, 4)[data[at] & 3]
+                value = int.from_bytes(data[at + 1:at + 1 + length], "little")
+                at += 1 + length
+                if tag == 0xa4:
+                    saved.append(state.copy())
+                elif tag == 0xb4:
+                    state = saved.pop()
+                elif tag & 12 == 4:
+                    state[tag] = value
+                elif tag == 8:
+                    usage = (state[4], value)
+                elif tag == 0xa0:
+                    collections.append((usage, value))
+                    usage = None
+                elif tag == 0xc0:
+                    collections.pop()
+                else:
+                    self.assertEqual(collections, [((13, 4), 1)] + ([((13, 34), 2)] if len(fields) < 50 else []))
+                    self.assertEqual((state[0x14], state[0x94]), (0, 1))
+                    fields.append((tag, state[0x84], usage, state[0x74], value, state[0x24],
+                                   state.get(0x44), state.get(0x54), state.get(0x64)))
+                    usage = None
+            self.assertEqual((at, saved, collections), (size, [], []))
+            finger = [(0x80, 1, (13, 66), 1, 2, 1, None, None, None),
+                      (0x80, 1, None, 7, 3, 1, None, None, None),
+                      (0x80, 1, (13, 81), 8, 2, 9, None, None, None),
+                      (0x80, 1, (1, 48), 16, 2, width - 1, mm_x, 14, 17),
+                      (0x80, 1, (1, 49), 16, 2, height - 1, mm_y, 14, 17)]
+            self.assertEqual(fields, finger * 10 + [(0x80, 1, (13, 84), 8, 2, 10, None, None, None),
+                                                     (0xb0, 2, (13, 85), 8, 2, 10, None, None, None)])
 
     def setUp(self):
         self.memory = {}       # what the controller holds at an address, or a list of its next answers

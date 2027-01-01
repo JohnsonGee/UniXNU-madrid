@@ -13,14 +13,14 @@ summary = "Xiaomi 18 Pro Max with the iOS 27.0.1 of the iPhone 17. Board code fo
 id = "configuration"
 status = "host-verified"
 components = ["SoftwareAES", "AppleKeyStoreState"]
-paths = ["board.toml", "feeds.toml", "unixnu.lock", "local.toml.example", "configs/**", "os-profiles/**", "patches/**", "LICENSE", ".github/**", ".gitignore", ".gitattributes", "tools/check.py", "tools/setup.py", "tools/build.py", "tests/sequence.py", "tests/test_roadmap.py"]
+paths = ["board.toml", "feeds.toml", "unixnu.lock", "local.toml.example", "configs/**", "os-profiles/**", "patches/**", "LICENSE", ".github/**", ".gitignore", ".gitattributes", "tools/check.py", "tools/setup.py", "tools/build.py", "tools/iokit.py", "tests/test_iokit.py", "tests/sequence.py", "tests/test_roadmap.py"]
 inputs = ["UniXNU 1fdfbc52d9d3aa72e29ac7ff686a02887d22c1eb, the SoC kits at the commit in feeds.toml, clang and LLVM 19 or later, dtc and Python 3.11."]
 configuration = ["board.toml selects SM8975, pages of 16 KiB and the profile in os-profiles/ios-27.0.1-24A446-v57ap. configs/madrid_defconfig leaves the UFS and GPU drivers of other boards off. tools/setup.py checks out the pinned sources."]
 procedure = ["Run python3 tools/setup.py, then python3 tools/check.py. Run ./unixnu status -D ../UniXNU-madrid in the UniXNU checkout to see the resolved layers."]
-findings = ["The portable code builds into two archives. The runtime of the vendor's charging modules needs -fno-ptrauth-calls because Linux code does not sign function pointers, so it cannot share the flags of the board code.", "UniXNU has the iPadOS profile of build 24A446 only. The profile here adds the identity and the archive of V57AP.", "The archive build excludes IOKit. Peripherals.cpp calls five functions declared in Digitizer.h, so the kernel link requires the digitizer implementation even while the touch nodes are disabled. The roadmap test checks that prerequisites precede their dependents and that suggested tasks are ready."]
+findings = ["The portable code builds into two archives. The runtime of the vendor's charging modules needs -fno-ptrauth-calls because Linux code does not sign function pointers, so it cannot share the flags of the board code.", "The V57AP profile pins the public IOHIDFamily 2238.120.5 headers and the libplatform, libdispatch and AvailabilityVersions sources paired with XNU 12377.121.6.", "tools/iokit.py replays the DEVELOPMENT IOKit compile record separately from the archive build. It checks the deployment target, the five imports from Peripherals.cpp and their definitions, and the late class and thunk symbols. The roadmap test checks prerequisite order and status."]
 completion = ["tools/check.py passes on a clean checkout, and ./unixnu status resolves every layer and component."]
 limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKeyStoreState are selected but not linked."]
-next_action = ["Compile the IOKit objects on macOS (K2.1) and implement the digitizer (K3.2), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
+next_action = ["Verify the IOKit objects on macOS (K2.1), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
 evidence = [
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]
@@ -106,14 +106,14 @@ evidence = []
 id = "input"
 status = "host-verified"
 components = ["QcomGeniSpi"]
-paths = ["package/touch/**", "package/iokit/Digitizer*", "package/iokit/abi/**", "tests/PowerBoard.h", "tests/touch_*", "tests/test_touch*", "tests/fixtures/**", "tests/test_hid_bindings.py", "tools/touch_*.py", "tools/hid_*.py"]
+paths = ["package/touch/**", "package/iokit/Digitizer*", "package/iokit/MdrDigitizer.cpp", "package/iokit/abi/**", "tests/PowerBoard.h", "tests/touch_*", "tests/test_touch*", "tests/fixtures/**", "tests/digitizer.cpp", "tests/test_digitizer.py", "tests/test_hid_bindings.py", "tools/touch_*.py", "tools/hid_*.py"]
 inputs = ["Goodix GT9926 on the main screen and GT9615 on the rear screen, each on a serial engine with SPI firmware."]
 configuration = ["The peripherals node is disabled. Each touch node also needs xiaomi,confirmed-capture with the mailbox address, the rotation and the sensor number read on a phone."]
-procedure = ["Run python3 tools/check.py touch touch_protocol touch_replay touch_capture hid_bindings."]
-findings = ["The hypervisor of the stock release does not allow FIFO on both SPI engines. The driver then uses the DMA of the serial engine with a table that maps four pages.", "SPI has to be ready before the reset is released, so that chip select stays idle while the controller starts."]
+procedure = ["Run python3 tools/check.py touch touch_protocol touch_replay touch_capture digitizer hid_bindings."]
+findings = ["The hypervisor of the stock release does not allow FIFO on both SPI engines. The driver then uses the DMA of the serial engine with a table that maps four pages.", "SPI has to be ready before the reset is released, so that chip select stays idle while the controller starts.", "IOHIDDevice::start publishes the service itself. Each screen has its own work loop, location ID and report buffer. A refused frame keeps its timestamp. Once a release is accepted, a failed termination can be retried without reporting the release twice."]
 completion = ["Ten fingers on both screens reach iOS with the right position, and a restart of a controller goes unnoticed."]
-limits = ["Tested on a simulated board. The class for IOHIDFamily is planned, and its table of 51 addresses is valid for 24A446 of V57AP only. Contacts are polled."]
-next_action = ["Write the digitizer class (task K3)."]
+limits = ["The digitizer was exercised with simulated SPI and IOKit. The 51 addresses are specific to V57AP 24A446. No linked-kernel ABI check or iOS event delivery has been observed. Contacts are polled."]
+next_action = ["Build and link the digitizer (K2.1, K2), then compare all linked thunks with IOHIDFamily in the V57AP fileset (K3)."]
 evidence = [
   { kind = "host", reference = "tests/touch_power.cpp", result = "Start, reports and stop of both screens hold their order with every register access damaged once.", command = "python3 tools/check.py touch", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]

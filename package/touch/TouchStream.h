@@ -12,7 +12,15 @@ extern "C" {
 
 // The report number 1, then a byte that is 1 while the contact lasts, its id, x and y in pixels
 // for each contact, and at the end how many of them are used
-enum { MDR_TOUCH_REPORT_BYTES = 1 + 6 * MDR_CONTACTS + 1 };
+enum {
+    MDR_TOUCH_INPUT = 1,
+    MDR_TOUCH_MAXIMUM = 2,  // feature report: ID, maximum number of simultaneous contacts
+    MDR_TOUCH_REPORT_BYTES = 1 + 6 * MDR_CONTACTS + 1
+};
+
+// HID descriptor for the screen's upright coordinates. Pass NULL for the required size.
+// A short buffer is left untouched and returns zero.
+size_t mdr_stream_descriptor(const struct MdrScreen *screen, uint8_t *out, size_t capacity);
 
 enum MdrTouchResult {
     MDR_TOUCH_HANDLED,
