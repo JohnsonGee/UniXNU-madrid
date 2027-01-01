@@ -34,6 +34,7 @@ evidence = [
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator, the seven of the firmware and the comparison with mkbootimg were skipped without their inputs.", command = "python3 tools/check.py", revision = "b92a69bedc519fdee829ef66fb6eb7bb04ba49d7" },
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
   { kind = "host", reference = ".github/workflows/check.yml", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator were skipped without the vendor modules. mkbootimg was installed, as it is in the workflow.", command = "python3 tools/check.py", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
+  { kind = "source", reference = ".github/workflows/iokit.yml", result = "After the kernel link, a step of the macOS job fetches the manifest and the pinned KernelCache of V57AP and compares the 51 linked HID thunks with IOHIDFamily. It has not run on Actions yet. On a Linux host its script passed with a synthetic K2 kernel and the real KernelCache from a local server. It failed with a wrong thunk, with two swapped methods and with a damaged KernelCache." },
 ]
 
 [[area]]
