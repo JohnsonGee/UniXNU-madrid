@@ -200,7 +200,7 @@ class Target(unittest.TestCase):
         order = [text.index(part) for part in ("tools/link_kernel.py", "tools/hid_target.py", "tools/prelink.py",
                                                "tools/kernel_boot.py", "if: always()")]
         self.assertEqual(order, sorted(order))
-        self.assertFalse(re.findall(r"upload-artifact|actions/cache|--allow-missing", text))
+        self.assertFalse(re.findall(r"upload-artifact|--allow-missing", text))
 
 
 if __name__ == "__main__":

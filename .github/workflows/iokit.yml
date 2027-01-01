@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS 26 build host. Only Apple silicon starts the kernel (K5).
+        description: macOS 26 build host
         type: choice
         options:
           - both
@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   objects:
-    # GitHub is short of Apple silicon and gives up on a job after some minutes. Intel starts at once and gets to K4.
+    # Both do every step. GitHub is short of Apple silicon and gives up on a job after some minutes, Intel starts at once.
     strategy:
       fail-fast: false
       matrix:
@@ -74,21 +74,35 @@ jobs:
             fi
           done
           python3 tools/setup.py
-      # These two find out in minutes whether the machine for K5 works, before the kernel is built. Homebrew has the
-      # programs for Apple silicon only. Its LLVM stays out of GITHUB_PATH, since Xcode builds the kernel.
+      # The steps up to the made-up kernels find out whether the machine for K5 works, before the kernel is built.
+      # Homebrew has no QEMU, mtools and LLVM 19 for Intel, so a script makes them from pinned sources. This folder is
+      # all that the workflow keeps. It is saved here, when no kernel and no file of Apple is on the machine yet. The
+      # tools stay out of GITHUB_PATH, since Xcode builds the kernel.
+      - name: Look for the tools of an earlier run
+        id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/boot-tools
+          key: boot-tools-${{ matrix.runner }}-${{ hashFiles('tools/boot_tools.py') }}
+      - name: Build QEMU, mtools and dtc and take LLVM 19, or check what is there
+        timeout-minutes: 60
+        run: python3 tools/boot_tools.py "$RUNNER_TEMP/boot-tools"
+      - name: Keep the tools for the next run
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/boot-tools
+          key: boot-tools-${{ matrix.runner }}-${{ hashFiles('tools/boot_tools.py') }}
       - name: Build the firmware for QEMU
-        if: runner.arch == 'ARM64'
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
-          brew install qemu mtools dtc llvm@19 lld@19
-          export PATH="$(brew --prefix llvm@19)/bin:$(brew --prefix lld@19)/bin:$PATH"
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
           python3 tools/firmware.py "$RUNNER_TEMP/uefi" --setup
       - name: Start made-up kernels in QEMU
-        if: runner.arch == 'ARM64'
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           set -o pipefail
-          export PATH="$(brew --prefix llvm@19)/bin:$(brew --prefix lld@19)/bin:$PATH"
+          export PATH="$RUNNER_TEMP/boot-tools/llvm/bin:$RUNNER_TEMP/boot-tools/bin:$PATH"
           export MDR_FIRMWARE="$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
           python3 tests/test_kernel_boot.py -v 2>&1 | tee "$RUNNER_TEMP/made-up.log"
           python3 tests/test_virtual_board.py -v VirtualBoard Qemu 2>&1 | tee -a "$RUNNER_TEMP/made-up.log"
@@ -111,11 +125,11 @@ jobs:
         run: python3 tools/prelink.py "$RUNNER_TEMP/k4"
       # Starts only what the step before passed. The log is printed without identifiers.
       - name: Start the prelinked kernel in QEMU (K5)
-        if: runner.arch == 'ARM64'
         timeout-minutes: 20
-        run: >-
-          python3 tools/kernel_boot.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho
-          --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
+        run: |
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+          python3 tools/kernel_boot.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+            --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
       - name: Delete the kernels and the Apple files
         if: always()
         run: |
