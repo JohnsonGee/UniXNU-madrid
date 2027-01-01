@@ -2,7 +2,7 @@
 
 K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[prelink_check.py](../tools/prelink_check.py) 回读这份镜像和发射器写的 JSON 记录，核对组件、地址、文件范围和剩余空间。格式以固定版本 UniXNU 的 `kits/XnuPrelink`（`emit_prelink.py`、`fileset_segmented.py`）和 `scripts/unixnu/kernel.py` 实际写出的内容为准。
 
-**还没有生成过真正的 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。正式预链接需要 macOS 构建的两个内核，已接入 Actions 但[还没有运行过](#正式运行)，[已知问题](#会让-k4-失败的问题)中有两项要靠它确认。
+**还没有生成过真正的 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。[正式预链接](#正式运行)在 Actions 上运行过一次，因 15 个地址没有对应项而停止。[配对表](#配对表)解决了其中一部分，剩下的见[还差什么](#还差什么)。
 
 ## 本地运行
 
@@ -150,15 +150,99 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 不设置 `slide`（fileset 不使用）、`regression_policy`（只用于 `--allow-missing`）和 `kernelcache`（本机路径）。`--page-size 16384` 由 UniXNU 自动补上。
 
+## 配对表
+
+固定版本的配对器按机器码形状、字符串和虚表找对应项，结果随编译器变化：Actions 的 Apple clang 缺 15 个地址，[Linux](linux-kernel.md) 的上游 clang 缺 238 个。[prelink_pairs.json](../scripts/prelink_pairs.json) 是人工核对过的配对，按原始地址和符号名写，两边通用。
+
+[prelink_pairs.py](../scripts/prelink_pairs.py) 的参数与 `emit_prelink.py` 相同：
+
+1. 先原样运行配对器，结果照常存为 `kernel.map.json`。
+2. 用表中的配对覆盖自动结果，打印每一处改动。
+3. 把结果用现成的 `--fileset-map` 交给没有改动的 `emit_prelink.py`。仍有缺口时照样失败。
+
+不能把表写成 `kits/XnuPrelink/fixtures` 的格式交给配对器：它以审查过的配对为起点向外推，多了这些起点后，原来正确的自动配对会丢失或变错。
+
+**下列情况在生成镜像前就拒绝，并一次列出全部问题：**
+
+- `kernelcache` 的摘要与表不同。换系统版本后整张表失效，要重新核对。
+- 同一个原始地址出现两次，包括同时列为未确认；或两个原始地址指向同一个原生地址。
+- 符号在原生内核里不存在，或有多个同名定义。
+- 类型不符：函数必须对应函数起点，数据必须对应同名段里的数据。
+
+如果自动配对把表中已有归属的原生地址给了别的原始地址，那一项会被删除。组件用到它时，预链接因缺口停止，而不是带着错误的配对继续。只返回常量的空函数（`pure-leaf`）按行为配对，允许共用。
+
+### 证据
+
+表中每一项都写明证据。代码比对用的是同一份公开源码编出的 RELEASE 参考内核，原生内核只用来确认符号存在。
+
+| 开头 | 含义 |
+| --- | --- |
+| `read` | 逐条读过原厂函数或数据，写出它做什么，以及怎样与相似的函数区分 |
+| `body` | 去掉 `bti`、`nop` 和指针校验序列后，与参考内核逐条相同的指令数。同一段代码有几个函数时会写明 |
+| `calls`、`data`、`strings` | 两边都引用的函数、变量和字符串 |
+| `signatures` | 调用虚函数时使用的签名区分值相同。区分值由函数的完整类型名算出 |
+| `vtable` | 组件自己的子类在哪个槽位继承了它，槽位的区分值与公开的类声明一致 |
+| `place` | 在内核中位于哪两个已知函数之间 |
+| `imports` | 每个组件的导入表按符号名排序，前后的已知名字限定了它的名字范围。这一条不依赖代码比对 |
+
+`kernelcache` 没有符号，这些证据都来自本机的原始文件和 XNU 公开源码。UniXNU 为其他机型审查的地址属于别的系统文件，没有当作证据。
+
+### 改正的自动配对
+
+表里有 4 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
+
+| 原始地址 | 自动配对（Linux） | 正确的符号 | 不改的后果 |
+| --- | --- | --- | --- |
+| `0xfffffe0007df0ac8` | `_cons_ops_index` | `_PAGE_SHIFT_CONST` | IOHIDFamily 等组件算错页大小 |
+| `0xfffffe0007ef6d00` | `__ZTV12IORootParent` | `__ZTV9IOService` | 组件经这张虚表调用父类方法。`super::start` 会走到 `IORootParent::start`，把驱动直接挂到电源树的根上 |
+| `0xfffffe000b2f08f8` | `IORootParent::start` | `IOService::start` | 同上，用于直接调用它的组件 |
+| `0xfffffe000b2e03a8` | `IORootParent::copyProperty` | `IORegistryEntry::copyProperty` | 多跳转一次，结果相同 |
+
+这是 Linux 内核上的结果。Actions 的日志只有缺口，看不出 Apple clang 的配对是否也有这些错误。接入配对表后，日志里的 `changes from` 会给出答案。
+
+### 未确认
+
+Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项。它们列在表的 `unconfirmed` 里，**没有配对，也没有放桩函数，K4 因此仍会停在这 4 个缺口上**：
+
+| 原始地址 | TXM 选择子 | 参数 | 何时调用 |
+| --- | ---: | --- | --- |
+| `0xfffffe000b1329e8` | 52 | nonce 的序号、数据和长度 | Image4 启动时对每个 nonce 调用，之前没有检查监视器，不看返回值 |
+| `0xfffffe000b132a60` | 53 | 1 个 | 用户客户端的一个方法调用，之前没有检查监视器，不看返回值 |
+| `0xfffffe000b132acc` | 54 | 4 个指针 | 只在 `code_signing_configuration` 报告有监视器时调用 |
+| `0xfffffe000b132aec` | 55 | 2 个指针 | 同上 |
+
+四个函数都把参数交给 TXM。前两个在调用失败时返回 TXM 的错误码或 `0xffff`。原生内核没有 TXM，`code_signing_configuration` 报告没有监视器，所以后两个不会被调用。前两个会。公开源码的 `xnu_image4_set_nonce()` 和 `xnu_image4_roll_nonce()` 说明了旧接口在没有监视器时怎么做，但不能证明新接口也应该这样做。要补齐 K4，需要先决定这 4 个函数在没有 TXM 的内核里的行为，再写成内核补丁。
+
+### 还差什么
+
+配对表和脚本已经可用，但 `board.toml` 还没有指向它，正式运行仍使用 `emit_prelink.py`。接入需要三处改动：
+
+1. `tool` 改为 `scripts/prelink_pairs.py`。UniXNU 会把本仓库的 `scripts/` 复制进构建树。
+2. 系统配置的补丁系列加入 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`。它补上 Darwin 26 的 8 个内核接口，表里有两项的符号来自它，没有它时脚本会拒绝。它还更新了 AMFI 接口结构和一个 MAC 策略回调的参数，原厂 AMFI 依赖这些布局。K2 和 K3 要重新运行。
+3. `roots` 加入 `!com.apple.driver.ApplePMGR`。
+
+2027-01-02 在本机副本里做了这三处改动，用 Linux 工具链从头运行 K2、K3 和 K4。K2、K3 通过，K4 停在上面 4 个未确认的地址上，没有别的缺口：
+
+| 步骤 | 地址 | 引用 |
+| --- | ---: | ---: |
+| 只用自动配对 | 238 | 608 |
+| 排除 `ApplePMGR` | 141 | 299 |
+| 加上配对表 | 12 | 12 |
+| 加上 `darwin26-kpi.patch` | **4** | **4** |
+
+Actions 的 15 个地址中，8 个靠补丁（其中 2 个同时在配对表里），2 个靠配对表，1 个随 `AppleARMPlatform` 一起去掉，剩下同样的 4 个。**这是按清单推算的，还没有在 Actions 运行。**
+
+**为什么可以排除 `ApplePMGR`。** IOHIDFamily 依赖 AMFI，AMFI 依赖 `ApplePMGR`，后者再带入 `AppleARMPlatform`、`IOStorageFamily`、`IOReportFamily` 和 `IOSlowAdaptiveClockingFamily`。留下的组件里只有 AMFI 的 `0xfffffe000922bfd0` 一个函数指向这 5 个组件，共 3 处，都在等到 `ApplePMGRNub` 服务或等待超时之后。`ApplePMGR` 作为依赖时没有匹配条件，它的服务本来就不会出现，所以有没有它们都一样：声明 `vmm-present` 时整段跳过，否则等约 30 秒后 panic。
+
+发射器不检查留下的组件是否还指向被排除的组件，这 3 处会保留已经失效的地址。以后再排除别的组件，要先用同样的方法核对。
+
 ## 会让 K4 失败的问题
 
-1. **`_unixnu_kernel_stack_shift`：已补上，还没有编译过。** 固定版本的配对表把 AMFI 的槽位 `0xfffffe000812db68` 绑到该符号，缺少时发射器报 `Reviewed site names a missing native symbol`。[补丁](../patches/xnu/kernel-stack-shift.patch)在 `stack_init()` 里按实际的栈对齐计算它，见[下文](#内核栈的位移)。
-2. **函数配对可能不完整，实际缺口未知。** 最小集合引用 1065 个内核目标，固定配对表已审查其中 109 个，其余依靠自动匹配。31 项方案是 1878 个和 223 个。官方 iPad 配置允许的缺口中，有 1 个缺失和 20 处替代落在最小集合的组件里。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上使用另一组组件和另一份内核，加参考内核后仍有 95 个目标未解决。**第一次正式运行很可能停在这里**，日志会列出[全部缺口](#配对缺口)。
-3. **原生内核的段可能放不下，尺寸未知。** 集合留给 `__DATA_CONST` 加 `__LASTDATA_CONST` 的空间是 1,627,752 字节，留给 `__TEXT_EXEC` 加 `__KLD` 的是 12,222,464 字节。两种组件集合的数值相同。`prelink.py` 会先打印原生内核各段的大小，放不下时由发射器拒绝。
+1. **`_unixnu_kernel_stack_shift`：已补上，并在 Actions 编译过。** 固定版本的配对表把 AMFI 的槽位 `0xfffffe000812db68` 绑到该符号，缺少时发射器报 `Reviewed site names a missing native symbol`。[补丁](../patches/xnu/kernel-stack-shift.patch)在 `stack_init()` 里按实际的栈对齐计算它，见[下文](#内核栈的位移)。
+2. **函数配对不完整。** 实际缺口和处理办法见[配对表](#配对表)。下面是运行之前的估计，保留作对照。最小集合引用 1065 个内核目标，固定配对表已审查其中 109 个，其余依靠自动匹配。31 项方案是 1878 个和 223 个。官方 iPad 配置允许的缺口中，有 1 个缺失和 20 处替代落在最小集合的组件里。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上使用另一组组件和另一份内核，加参考内核后仍有 95 个目标未解决。
+3. **原生内核的段要放得下：已确认。** Actions 的两组数值是 1,294,336 和 10,731,520 字节。集合留给 `__DATA_CONST` 加 `__LASTDATA_CONST` 的空间是 1,627,752 字节，留给 `__TEXT_EXEC` 加 `__KLD` 的是 12,222,464 字节。两种组件集合的数值相同。`prelink.py` 会先打印原生内核各段的大小，放不下时由发射器拒绝。
 
 **不要用 `--allow-missing` 绕过第 2 项。** 有缺口时应补配对，再重新运行。
-
-本机没有 K2 的原生内核，也没有 Xcode，不能生成 RELEASE 参考内核，所以没有运行过正式配对和预链接。
 
 ### 内核栈的位移
 
@@ -173,7 +257,7 @@ AMFI 用 `sp & ((1 << shift) - 1)` 计算内核栈还剩多少空间，不足 12
 
 ## 正式运行
 
-[iokit.yml](../.github/workflows/iokit.yml) 在 K2 链接和 [K3](hid-target.md) 核对之后运行下面的命令，**尚未在 Actions 运行过**：
+[iokit.yml](../.github/workflows/iokit.yml) 在 K2 链接和 [K3](hid-target.md) 核对之后运行下面的命令：
 
 ```sh
 python3 tools/prelink.py "$RUNNER_TEMP/k4"
@@ -190,7 +274,7 @@ python3 tools/prelink.py "$RUNNER_TEMP/k4"
 成功后 K4 的产物是 `build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho` 和同名 `.json`，原生内核和报告在 `$RUNNER_TEMP/k4`。K5 只读取报告里的 `result`、`sha256`、`bytes`、`span`、`virtual_base` 和 `components` 的 `id`，这些字段的名称和含义不能随意改。K5 的启动步骤接在这一步之后、清理之前。
 
 - 内核、`kernelcache`、`kernel.map.json` 和参考内核都留在运行机上，不上传，也不放进缓存。最后一步不论成败都删除它们。
-- 参考内核要完整编译一次 XNU，并至少链接两次，耗时未测过。K2 所在的 job 用了约 19 分钟。现在 K4 的上限是 210 分钟，整个 job 是 300 分钟，取得实际时间后再收紧。
+- 参考内核要完整编译一次 XNU，并至少链接两次，在 `macos-26-intel` 上连同配对约 18 分钟。
 
 ### 配对缺口
 
@@ -204,7 +288,7 @@ K4: 2 addresses without a counterpart, 4 references
   0xfffffe000a000420  com.apple.driver.AppleMobileFileIntegrity 1
 ```
 
-先是每个组件的引用次数，再按地址列出谁引用了它。地址已换算回原始 `kernelcache`，与配对表的 `original` 是同一种地址，可以直接查找和补充。UniXNU 自己的 `kernel.failed.json` 记录的是移动后的地址，要减去其中的 `collection_slide`。低 12 位全为 0 的地址可能是一个页，而不是函数：发射器找不到完整的取址指令时只记录页地址。
+先是每个组件的引用次数，再按地址列出谁引用了它。地址已换算回原始 `kernelcache`，与配对表的 `original` 是同一种地址，可以直接查找，核对后补进[配对表](#配对表)。UniXNU 自己的 `kernel.failed.json` 记录的是移动后的地址，要减去其中的 `collection_slide`。低 12 位全为 0 的地址可能是一个页，而不是函数：发射器找不到完整的取址指令时只记录页地址。
 
 ## K5 需要准备的设备树属性
 
@@ -227,3 +311,5 @@ python3 tools/check.py prelink_check
 2027-01-02 在 Linux、Python 3.13.5 上，47 项测试通过。其中两项核对 `board.toml` 在两种模式下交给 UniXNU 的参数，不检查镜像。把工具里的判断、复合条件的每个分项和边界比较逐一改坏，共 118 处，115 处使测试失败。其余 3 处不改变结果：两处是对齐检查之后不可能出现的地址边界，一处是已由长度相等覆盖的比较。
 
 [prelink.py](../tools/prelink.py) 的步骤由 [test_prelink.py](../tests/test_prelink.py) 用同一个样本测试，包括由固定版本发射器写出的不完整配对记录。参考内核的编译和 UniXNU 的命令在测试中被替换，没有真正运行。
+
+[配对表的测试](../tests/test_prelink_pairs.py)用同一个样本运行 `prelink_pairs.py` 和没有改动的发射器，逐项确认[上面的拒绝条件](#配对表)，并核对真实配对表的格式。脚本里的判断逐一改坏 25 处，全部使测试失败。配对本身是否正确不由测试证明，依据是表里的证据。
