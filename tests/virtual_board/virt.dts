@@ -14,11 +14,12 @@
     #address-cells = <2>;
     #size-cells = <2>;
 
-    // QEMU gives no frequency in its tree. This is CNTFRQ_EL0 of the CPU "max". Others differ.
+    // The clock of the phone. This is the only place that names it: tools/kernel_boot.py gives it to
+    // the CPU of QEMU, whose own 1 GHz makes the DEVELOPMENT kernel panic before its first line.
     cpus {
         #address-cells = <1>;
         #size-cells = <0>;
-        timebase-frequency = <1000000000>;
+        timebase-frequency = <19200000>;
 
         cpu@0 {
             device_type = "cpu";

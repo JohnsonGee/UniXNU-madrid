@@ -35,7 +35,7 @@ from unixnu.util import Error
 
 PASSED, FAILED, _, NOT_STARTED, LATE = range(5)
 VIRT = ROOT / "tests/virtual_board/virt.dts"
-GIC, CPU, MIB = 3, "max", 1 << 20
+GIC, MIB = 3, 1 << 20
 MEMORY = 0x40000000, MEMORY_MIB * MIB
 # What XNU gets. DarwinBoot takes the lowest free place, which is behind the volume that QEMU puts at INITRD.
 WINDOW, INITRD = 512 * MIB, 0x48000000
@@ -97,6 +97,24 @@ def adt(source=VIRT, window=WINDOW):
     nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
     nodes["/defaults"]["vmm-present"] = (1).to_bytes(4, "little")
     return encode(nodes)
+
+
+def timebase(tree):
+    """The ticks per second of the timer that an Apple device tree names."""
+    return int.from_bytes(boot_layout.read_adt(tree)["/cpus/cpu0"]["timebase-frequency"], "little")
+
+
+def cpu(tree):
+    """The CPU of QEMU for this tree. A DEVELOPMENT kernel panics when preemption is off for 120000 ticks, which are
+    5 ms at 24 MHz. At the 1 GHz that "max" has by itself they are 0.12 ms, too short for the first line of the log."""
+    return f"max,cntfrq={timebase(tree)}"
+
+
+def check_clock(machine, tree):
+    """XNU measures time with the value of the tree, so the running CPU must have the same."""
+    name = machine.ask("query-cpus-fast")[0]["qom-path"]
+    found = machine.ask("qom-get", path=name, property="cntfrq")
+    require(found == timebase(tree), f"the CPU has {found} Hz, the device tree {timebase(tree)} Hz")
 
 
 def check_phone():
@@ -220,7 +238,8 @@ def start(data, tree, firmware, base, args, seconds, settle):
         (root / "Payloads/kernel.macho.adt").write_bytes(tree)
         disk = volume(folder / "payload", folder / "payload.img", mebibytes(len(data) + len(tree)))
         check_window(latest(disk.stat().st_size, base), WINDOW)
-        with Machine(firmware, initrd=disk, cpu=CPU, gic=GIC) as machine:
+        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC) as machine:
+            check_clock(machine, tree)
             release = machine.ask("query-version")["qemu"]
             print(f"K5: QEMU {release['major']}.{release['minor']}.{release['micro']}, firmware",
                   sha256(firmware.read_bytes()).hexdigest(), flush=True)

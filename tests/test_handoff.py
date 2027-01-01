@@ -7,12 +7,13 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 
 from test_firmware import CONFIG, FIRMWARE, MENU, REFUSED, Machine, volume
 from boot_layout import PAGE, Region, generate_adt, read_adt, up
 from boot_log import boots
-from kernel_boot import adt as virtual_adt
+from kernel_boot import adt as virtual_adt, cpu
 from qemu import MEMORY_MIB
 
 SOURCE = Path(__file__).resolve().with_name("handoff")
@@ -21,6 +22,12 @@ LD = shutil.which("ld.lld")
 # The guest takes the physical timer on the GICv2 and, as ArmCpu of UniXNU, the virtual one on the GICv3.
 TIMER = {2: "B1: TIMER IRQ OK", 3: "B1: TIMER IRQ 27 GICV3 OK"}
 STOP = rf"B1: (?:PASS|FAIL (?:memory|framebuffer|timer or translation|unexpected exception)|REJECT command)|{REFUSED}|EBS FAIL"
+
+
+def processor(gic):
+    """The GICv3 comes with the clock of the virtual board, which is that of the phone. B1 keeps the one of QEMU.
+    A72 lacks the 16 KiB granule."""
+    return cpu(virtual_adt()) if gic == 3 else "max"
 
 
 def guest(out):
@@ -87,7 +94,7 @@ class Payload(unittest.TestCase):
                     if offset is not None:
                         altered[offset] ^= 1
                     binary.write_bytes(data + altered + tree)
-                    machine = Machine(None, cpu="max", gic=gic)
+                    machine = Machine(None, cpu=processor(gic), gic=gic)
                     path = str(binary).replace(",", ",,")
                     machine.command += ["-device", f"loader,file={path},addr={base - 8:#x},cpu-num=0,force-raw=on",
                                         "-device", f"loader,addr={green:#x},data=0xff00ff00,data-len=4"]
@@ -105,19 +112,19 @@ class Handoff(unittest.TestCase):
             cls.kernel = executable(guest(Path(folder)))
         cls.tree = adt()
 
-    def machine(self, command="madrid-b1", tree=None, gic=2):
+    def machine(self, command="madrid-b1", tree=None, gic=2, timeout=1):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         folder = Path(scratch.name)
         root = folder / "payload/EFI/UniXNU"
         (root / "Payloads").mkdir(parents=True)
-        config = CONFIG.format(timeout=1, default="ios").replace('type = "xnu"', f'type = "xnu"\nargs = "{command}"')
+        config = CONFIG.format(timeout=timeout, default="ios").replace('type = "xnu"', f'type = "xnu"\nargs = "{command}"')
         (root / "unixnu.toml").write_text(config, "ascii")
         (root / "Payloads/kernel.macho").write_bytes(self.kernel)
         (root / "Payloads/kernel.macho.adt").write_bytes(self.tree if tree is None else tree)
         disk = volume(folder / "payload", folder / "payload.img")
-        # A72 lacks the 16 KiB granule. ramfb gives DarwinBoot a linear GOP buffer.
-        return Machine(FIRMWARE, initrd=disk, cpu="max", gic=gic)
+        # ramfb gives DarwinBoot a linear GOP buffer.
+        return Machine(FIRMWARE, initrd=disk, cpu=processor(gic), gic=gic)
 
     def test_handoff(self):
         self.handoff(2, self.tree)
@@ -125,6 +132,15 @@ class Handoff(unittest.TestCase):
     def test_handoff_gicv3(self):
         """The machine and the device tree that XNU will get, see docs/virtual-board.md."""
         self.handoff(3, virtual_adt(window=WINDOW))
+
+    def test_countdown(self):
+        """The firmware measures time with the clock of the virtual board. At another rate than the real one the
+        countdown would take a part or a multiple of this."""
+        with self.machine(tree=virtual_adt(window=WINDOW), gic=3, timeout=4) as machine:
+            self.assertIn("timeout 4000 ms", machine.wait(MENU))
+            start = time.monotonic()
+            machine.wait("UNIXNU: boot: entry 'ios'")
+            self.assertTrue(3.5 < time.monotonic() - start < 8, time.monotonic() - start)
 
     def handoff(self, gic, tree):
         with self.machine(tree=tree, gic=gic) as machine:

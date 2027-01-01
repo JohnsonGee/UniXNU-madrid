@@ -116,10 +116,10 @@ K4 补齐之前，可以用 `XNU_KERNEL_CHAINED_FIXUPS=0` 另外链接一个只�
 
 | `CNTFRQ_EL0` 和 `timebase-frequency` | 停在哪里 |
 | --- | --- |
-| 1 GHz，`-cpu max` 的默认值，也是现在虚拟板的值 | `arm_init` → `cpu_init` → `do_cacheid` → `kprintf` → `kern_timeout_try_panic`。这时还没有串口日志 |
-| 19.2 MHz 或 24 MHz，`-cpu max,cntfrq=…` | 打印 `Darwin Kernel Version`，完成虚拟内存、调度器、IONVRAM 和安全策略的初始化，停在 `trust_cache_runtime_init`：`image4 interface not available` |
+| 1 GHz，`-cpu max` 的默认值 | `arm_init` → `cpu_init` → `do_cacheid` → `kprintf` → `kern_timeout_try_panic`。这时还没有串口日志 |
+| 19.2 MHz（[虚拟板](virtual-board.md#时基)的值）或 24 MHz，`-cpu max,cntfrq=…` | 打印 `Darwin Kernel Version`，完成虚拟内存、调度器、IONVRAM 和安全策略的初始化，停在 `trust_cache_runtime_init`：`image4 interface not available` |
 
-- **第一处会挡住正式的 K5。** DEVELOPMENT 内核把关闭抢占的上限写死为 120,000 个计时器周期（`osfmk/arm/preemption_disable.c`）。24 MHz 时是 5 毫秒，1 GHz 时只有 120 微秒，QEMU 里一条 `kprintf` 就会超过。它与编译平台无关。建议把虚拟板改为 19.2 MHz，`tools/kernel_boot.py` 的 `CPU` 和 `virt.dts` 要一起改。
+- **第一处在 1 GHz 时会挡住正式的 K5。** DEVELOPMENT 内核把关闭抢占的上限写死为 120,000 个计时器周期（`osfmk/arm/preemption_disable.c`）。24 MHz 时是 5 毫秒，1 GHz 时只有 120 微秒，QEMU 里一条 `kprintf` 就会超过。它与编译平台无关。虚拟板因此用 19.2 MHz。
 - **第二处是预期的。** 这个接口由原厂的 `AppleImage4` 提供，它要经过 K4 才会进入内核。
 
 ## 已知限制

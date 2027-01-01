@@ -3,7 +3,7 @@
 
 # QEMU 虚拟板（K5 的准备）
 
-**预链接的 XNU 还没有在虚拟机里启动过。** 只有一个[诊断用的原生内核](linux-kernel.md#单独启动-k2-的内核)启动过：用下面的 1 GHz 时基会在 `cpu_init` 里 panic，改成 19.2 MHz 后走到 `trust_cache_runtime_init`。 预链接内核要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令只用自造的内核运行过。
+**预链接的 XNU 还没有在虚拟机里启动过。** 它要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令跑完全程的只有自造的内核。一份[诊断内核](#诊断内核的结果)在虚拟板上写出过 XNU 的日志，但它不含原厂组件，**不算通过 K5**。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -25,22 +25,42 @@ python3 tools/check.py virtual_board kernel_boot
 
 - 没有 `qemu-system-aarch64`：跳过与运行中的 QEMU 比较的两项，其余各项使用测试里记录的 QEMU 10.0.13 资源。
 - 没有 XNU 源码：跳过 `Xnu` 的两项。它们把全部补丁按顺序应用到 `unixnu.lock` 固定的提交，再运行 XNU 的串口驱动。源码默认在 `build/refer/xnu`，也可以用 `MDR_XNU` 指定一个 git 检出目录，测试只读取它。串口一项还需要 `ld.lld` 和 QEMU。
-- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 6 项，只运行判定和输入检查。
+- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 8 项，只运行判定和输入检查。
 
 ## 虚拟机的资源
 
-资源取自 QEMU 10.0.13（Debian `1:10.0.13+ds-0+deb13u1`）的 `-M virt,gic-version=3 -cpu max -m 2048`。测试用 `dumpdtb` 和 QMP 重新读取，与设备树比较。
+资源取自 QEMU 10.0.13（Debian `1:10.0.13+ds-0+deb13u1`）的 `-M virt,gic-version=3 -cpu max,cntfrq=19200000 -m 2048`。测试用 `dumpdtb` 和 QMP 重新读取，与设备树比较。
 
 | 资源 | 值 | 谁使用 |
 | --- | --- | --- |
 | 内存 | `0x40000000`，2 GiB | 固件的内存盘驱动要读 `0xa70ff000`，所以不能减小 |
 | CPU | 一个，PSCI 走 `hvc` | `max` 支持 16 KiB 页 |
-| 时基 | 1 GHz（`CNTFRQ_EL0`） | `/cpus/timebase-frequency`。QEMU 的设备树没有这个值，其他 CPU 型号的值也不同 |
+| 时基 | 19.2 MHz（`CNTFRQ_EL0`） | `/cpus/timebase-frequency`，与手机相同。`max` 自己的值是 1 GHz，[不能用](#时基) |
 | GICv3 | `0x8000000` 起 64 KiB，`0x80a0000` 起 `0xf60000` | ArmCpu 读取 `/arm-io/intc` |
 | 虚拟计时器 | PPI 11，即 INTID 27 | ArmCpu 只启用这一个计时器中断 |
 | 串口 | PL011，`0x9000000`，SPI 1，24 MHz | 节点导出为 `uart0`，是 [XNU 的日志出口](#日志出口) |
 
 **K5 必须用 GICv3。** 固定版本的 ArmCpu 只接受 `compatible` 为 `arm,gic-v3` 的控制器，并使用虚拟计时器。B1 的记录是 GICv2 和物理计时器 PPI 30，不能说明这条路径。[交接客体](../tests/handoff/Mmu.c)因此会识别 GICv3，并在上面用虚拟计时器等到 INTID 27，成功时写 `B1: TIMER IRQ 27 GICV3 OK`。GICv2 的用例和输出不变。
+
+## 时基
+
+**计时器必须是 19.2 MHz，用 QEMU 默认的 1 GHz 时 XNU 没有日志。** DEVELOPMENT 内核把关闭抢占的上限写死为 120000 个计时器周期，超过就 panic（`osfmk/arm/preemption_disable.c`，注释按 24 MHz 算作 5 毫秒）。19.2 MHz 时是 6.25 毫秒，1 GHz 时只有 0.12 毫秒，内核在初始化串口之前就停下。
+
+- **只在一处定义。** 频率写在 [virt.dts](../tests/virtual_board/virt.dts) 里，`kernel_boot.py` 从 Apple 设备树读出它，再用 `cntfrq` 交给 QEMU。测试要求它与 SoC 设备树的值相同。
+- **不一致就不启动。** 命令在 QEMU 运行后读取 CPU 的实际频率，与设备树不同时以退出码 3 结束。自造的内核也会自己核对 `CNTFRQ_EL0`。
+- **固件不受影响。** 在真实的 QEMU 里，UEFI 的 4 秒倒计时仍是 4 秒，DarwinBoot 交接和 INTID 27 也正常。B1 的 GICv2 用例仍用 1 GHz。
+- **有 0.16% 的误差。** QEMU 把一个周期取整为 52 纳秒，实际约 19.23 MHz。
+
+### 诊断内核的结果
+
+[诊断内核](linux-kernel.md#单独启动-k2-的内核)是在 Linux 上另外链接的原生内核，没有 AppleImage4、AMFI 等原厂组件，也没有经过预链接和 K4 的核对。2027-01-02 在 QEMU 10.0.13 上用 `kernel_boot.py` 的启动代码运行，只改变频率：
+
+| 频率 | 结果 |
+| --- | --- |
+| 1 GHz | 交接之后 40 秒没有任何输出。调试器显示内核在 `cpu_init` 里因关闭抢占超时而 panic |
+| 19.2 MHz | 写出 `Darwin Kernel Version` 和约 60 行日志，然后 `panic: image4 interface not available`，因为它没有 AppleImage4 |
+
+它说明时基的改法有效，控制台能切换到 PL011。它没有走到 IOKit 匹配，所以**不能代替 K5**。
 
 ## 匹配过程
 
@@ -122,7 +142,8 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 | --- | --- | --- |
 | 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点。[macOS 构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200)已编译并链接含补丁的原生内核 | K5：IOKit 真正匹配 |
 | GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27。经过 UEFI 和 DarwinBoot 的 `Handoff.test_handoff_gicv3` 也通过，用的是虚拟板的设备树。[Firmware 工作流](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435251)结果相同 | 无 |
-| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译 | K5：控制台切换到串口 |
+| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。[诊断内核](#诊断内核的结果)的控制台切换到了串口 | K5：预链接内核的日志 |
+| 时基 | 固件、交接客体和自造的内核都在 19.2 MHz 下运行，诊断内核写出日志 | K5：预链接内核 |
 | 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确 | macOS 运行机：固件构建和整条命令 |
 
 以后为 `MdrBattery` 添加匹配条件时必须写明 `madrid-charger`。缺少名称时，它会匹配任意平台设备并访问寄存器，因为它自己不核对机型。
@@ -224,7 +245,7 @@ UniXNU 自己的 macOS 工作流也默认用 `macos-26` 构建内核。本仓库
 | --- | --- | --- |
 | 安装工具 | 未知 | 都是预编译包，主要是下载 |
 | 固件 | 估计 2 到 4 分钟 | Ubuntu 运行机上连同下载、构建两次共 97 秒。本机下载并构建一次 49 秒 |
-| 自造内核的测试 | 约 1 分钟 | 本机 60 秒 |
+| 自造内核的测试 | 约 1 分半 | 本机 85 秒 |
 | K5 | 最多约 11 分钟 | 600 秒加 45 秒观察。本机启动 111 MiB 的自造内核用 4 秒，XNU 要多久未知 |
 
 给第 1、2 步各设 15 分钟上限，第 3 步设 20 分钟。
@@ -237,7 +258,6 @@ UniXNU 自己的 macOS 工作流也默认用 `macos-26` 构建内核。本仓库
 
 ## 未知项
 
-- **完整的 XNU 能否写 QEMU 的串口。** 串口驱动单独运行正常，控制台切换和内存映射没有运行过。
 - **ArmCpu 在 QEMU 的 GICv3 上**能否收到计时器中断。独立客体用同一个中断号收到过，驱动本身没有运行过。
 - **`max` 型号的其他 CPU 特性**是否会让 arm64e 内核停下。
 - **512 MiB 的窗口**是否够 XNU 启动到 IOKit 匹配。
