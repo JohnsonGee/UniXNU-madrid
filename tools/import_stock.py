@@ -34,17 +34,26 @@ PROVIDER, DEVICE, PINS = range(3)
 HEX = re.compile(r"reg|ranges|iommus|iommu-map|.+-seq")
 
 
+def content(tree, path, key):
+    """Compare references by provider path and arguments, independent of phandle allocation."""
+    rows = tree.references(tree[path], key)
+    named = [(provider and tree.path(provider), *numbers) for provider, numbers in rows]
+    return named or tree[path].properties[key]
+
+
 class Import:
     """The chosen part of the stock tree, and how much of each node."""
 
-    def __init__(self, stock, selection):
+    def __init__(self, stock, selection, *, allow_missing=False):
         self.stock, self.selection, self.kinds, self.labels = stock, selection, {"/": PROVIDER}, {}
+        self.devices = set()
         for label, raw in sorted(stock["/__symbols__"].properties.items()):
             self.labels.setdefault(raw.rstrip(b"\0").decode(), label)
         self.given = {path for path, label in self.labels.items() if label in selection["given"]}
         for pattern in selection["nodes"]:
             found = [path for path in stock.nodes if fnmatchcase(path, pattern)]
-            require(found, f"the stock tree has no {pattern}")
+            require(found or allow_missing, f"the stock tree has no {pattern}")
+            self.devices.update(found)
             for path in found:
                 self.take(path, DEVICE)
 
@@ -124,10 +133,6 @@ class Import:
 
     def compare(self, written):
         """Check that every property arrived unchanged."""
-        def content(tree, path, key):
-            rows = tree.references(tree[path], key)
-            named = [(provider and tree.path(provider), *numbers) for provider, numbers in rows]
-            return named or tree[path].properties[key]
         for path in self.kinds:
             for key in self.keys(path):
                 require(content(self.stock, path, key) == content(written, path, key), f"{path}: {key} changed")

@@ -8,7 +8,7 @@
 `madrid` 是这台手机的代号，处理器是 Snapdragon 8 Elite Extreme Gen 6。项目基于 [UniXNU](https://github.com/UniXNU/UniXNU)，目标是启动 iOS 27，再逐步用上全部硬件。
 
 > [!WARNING]
-> **还不能装到手机上。** 目前没有启动镜像，所有结果都来自模拟硬件，没有在真机上运行过。请不要刷写。
+> **还不能装到手机上。** 目前没有启动镜像。已有结果来自主机编译、离线资料核对和模拟测试，没有在真机上运行过。请不要刷写。
 
 ## 进度
 
@@ -24,6 +24,8 @@
 | 相机 | 四颗相机的上电顺序，RAW 图像接收 | 传感器设置，图像处理 |
 | 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
+| 构建输入 | [核对了 2,074 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 用真实 V57AP 组件复验，补齐两份信任缓存的摘要 |
+| 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)，核对 APPS SMMU 窗口 | 确认 DRAM 范围、动态分配结果和帧缓冲 |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
 | 内核、固件和启动镜像 | 两套板级静态库已编译；外设、电池、触控和 HID 跳板通过 [macOS 编译检查](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | 链接 DEVELOPMENT 内核 |

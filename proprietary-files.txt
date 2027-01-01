@@ -1,4 +1,9 @@
-# Files of the vendor that the port reads from the user's own phone or firmware. None of them is in this repository.
-# path | source | SHA-256 | used by
-# merged-0.dtb | boot and dtbo images of OS4.0.37.0.XEOCNXM | depends on the release | tools/import_stock.py
-# *.ko | vendor_dlkm and vendor_boot of the phone | data/charging.json | tools/install_modules.py
+# Local inputs for tools/firmware_inputs.py. Keep these rows commented: they are not instructions to copy files.
+# Columns: file or component, source, SHA-256 reference, affected function.
+# For IPSW components the reference is a key in ipsw.sha256, or "-" if only BuildManifest.plist names the file.
+# merged-0.dtb | boot and dtbo images | tools/stock.toml | board data import (tools/import_stock.py) and charging parameters
+# modules/*.ko | vendor_dlkm and vendor_boot | data/charging.json | optional vendor charging policy (tools/install_modules.py)
+# KernelCache | ipsw | kernelcache.release.v57 | IOHIDFamily interface check and kernel prelink (K3, K4)
+# DeviceTree | ipsw | DeviceTree.v57ap.im4p | Apple device tree for boot (B2)
+# StaticTrustCache | ipsw | - | trust cache for system executables
+# Cryptex1,SystemTrustCache | ipsw | - | trust cache for the system cryptex
