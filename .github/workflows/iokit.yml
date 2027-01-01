@@ -33,7 +33,7 @@ concurrency:
 jobs:
   objects:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 300
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -65,8 +65,8 @@ jobs:
           python3 tools/setup.py
       - name: Build the arm64e DEVELOPMENT kernel and check the link map
         run: python3 tools/link_kernel.py
-      # Runs before any prelink, which would replace kernel/kernel.macho. The kernel and the two Apple files stay on
-      # this machine, and the log has public names, addresses, sizes and digests only.
+      # Runs before the prelink, which replaces kernel/kernel.macho. All kernels and Apple files stay on this
+      # machine, and the log has public names, addresses, sizes and digests only.
       - name: Check the linked HID thunks against IOHIDFamily of V57AP (K3)
         timeout-minutes: 15
         run: |
@@ -75,3 +75,13 @@ jobs:
           trap 'rm -rf "$TMPDIR"' EXIT
           python3 tools/hid_fetch.py "$TMPDIR/ipsw"
           python3 tools/hid_target.py --apple "$TMPDIR/ipsw" --work build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid
+      # Builds XNU once more for the comparison. Incomplete pairs fail this step, which then lists them.
+      - name: Prelink the kernel with IOHIDFamily of V57AP and read it back (K4)
+        timeout-minutes: 210
+        run: python3 tools/prelink.py "$RUNNER_TEMP/k4"
+      # The start in QEMU (K5) belongs here. It reads kernel/kernel.macho in the folder of the steps above.
+      - name: Delete the kernels and the Apple files
+        if: always()
+        run: |
+          WORK=build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid
+          rm -rf "$RUNNER_TEMP/k4" build/unixnu/ipsw "$WORK/kernel" "$WORK/tree/build/xnu/fileset-reference"
