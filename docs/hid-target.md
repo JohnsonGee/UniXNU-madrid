@@ -6,7 +6,7 @@ K3 要核对三处地址：仓库里的 [51 个跳板目标](../package/iokit/ab
 | --- | --- |
 | 仓库表与真实的 V57AP `IOHIDFamily` | 51 项一致：49 个按虚表槽位，构造和析构函数各按调用关系 |
 | K2 内核中的跳板与仓库表 | 51 项一致，见 [`c3d0cdf` 的链接日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) |
-| 同一次运行读取 K2 内核和 `IOHIDFamily` | 51 项一致，见 [`007ff60` 的核对日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53186924134/job/164703208555) |
+| 同一次运行读取 K2 内核和 `IOHIDFamily` | 51 项一致。正式结果是带 K5 两个补丁的内核，见 [`99e7347` 的核对日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272)；没有这两个补丁的内核结果相同，见 [`007ff60` 的日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53186924134/job/164703208555) |
 | 真机触控 | 未测 |
 
 ## 本地运行
@@ -68,4 +68,4 @@ python3 tools/hid_fetch.py /path/to/new-folder      # 之后把这个目录交�
 python3 tools/check.py hid_target
 ```
 
-测试临时构造清单、IM4P 容器、带签名指针链的组件集合和 K2 文件，替换外部 LZFSE 解码器。它逐个改错 51 个地址、交换任意两个方法，并改坏类名、大小、虚表、构造和析构的调用关系、执行权限和文件结构；还用 UniXNU 的 `rebase_collection()` 确认换基前后结论相同，用 clang 核对全部区分值。取文件的部分用本机回环服务器测试，确认只读取两个文件，并拒绝摘要不符、路径越界和缺少文件的压缩包。无需 Apple 文件或内核编译。
+测试临时构造清单、IM4P 容器、带签名指针链的组件集合和 K2 文件，替换外部 LZFSE 解码器。它逐个改错 51 个地址、交换任意两个方法，并改坏类名、大小、虚表、构造和析构的调用关系、执行权限和文件结构；它还逐一破坏 Mach-O 加载命令的长度与位置、跳板宏、地址表的顺序和 K2 的记录。另用 UniXNU 的 `rebase_collection()` 确认换基前后结论相同，用 clang 核对全部区分值。取文件的部分用本机回环服务器测试，确认只读取两个文件，并拒绝摘要不符、路径越界和缺少文件的压缩包。无需 Apple 文件或内核编译。
