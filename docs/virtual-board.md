@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <!-- Copyright (c) 2027, JohnsonGee -->
 
-# QEMU 虚拟板（K5 的准备）
+# QEMU 虚拟板（K5）
 
-**预链接的 XNU 还没有在虚拟机里启动过。** 它要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令跑完全程的只有自造的内核。一份[诊断内核](#诊断内核的结果)在虚拟板上写出过 XNU 的日志，但它不含原厂组件，**不算通过 K5**。
+**预链接的 XNU 在本机的虚拟板上启动过，并匹配到 `MdrPeripherals`（QEMU）。** 那个内核是在 [Linux 上编译](linux-kernel.md#k2-到-k5-的结果)的。正式结果要用 macOS 运行机的内核，那里还没有通过，所以 [K5](roadmap.md) 的状态仍是「等待」。这一页说明虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -81,7 +81,7 @@ DEVELOPMENT 内核按实际时间检查自己：关中断超过 625 微秒，或
 MdrPeripherals: no touch controller is confirmed
 ```
 
-这一行就是 K5 预计走到的位置。第 4、5 步已用替身运行真实代码（模拟），第 1 步到第 3 步只核对了数据。名称不符、映射失败和匹配不上都不会留下日志。
+这一行就是 K5 要走到的位置。在 Linux 上编译的内核已经走完这五步（QEMU）。第 4、5 步另外用替身运行过真实代码（模拟）。名称不符、映射失败和匹配不上都不会留下日志。
 
 ## 怎样隔离
 
@@ -96,7 +96,7 @@ MdrPeripherals: no touch controller is confirmed
 
 ## 内存窗口
 
-XNU 得到 **512 MiB**。B1 用的 256 MiB 装下约 110 MiB 的内核和 32 MiB 尾部后，只剩约 114 MiB。512 MiB 是否够用，要等 K5 运行后才知道。
+XNU 得到 **512 MiB**。B1 用的 256 MiB 装下约 110 MiB 的内核和 32 MiB 尾部后，只剩约 114 MiB。启动到 IOKit 匹配时 512 MiB 够用：Linux 编译的内核报告 `26955 free pages, 5813 wired pages`，每页 16 KiB，空闲约 421 MiB。
 
 DarwinBoot 取能放下窗口的最低空闲地址，载荷卷越大，窗口越靠后。用真实固件测得：
 
@@ -155,15 +155,15 @@ iPhone 上由 iBoot 在 `/chosen` 写下面三项，缺一项就会 panic。它�
 - **虚拟板**：`adt()` 为每个有 `phandle` 的节点补上 `AAPL,phandle`，测试核对每个中断都能找到控制器。
 - **手机**：SoC 仓库的 `intc` 带有 `interrupts = <1 9 4>`，发布的设备树因此有同样的问题。[`tools/boot_layout.py`](boot-layout.md#中断控制器的编号) 现在会补上 `AAPL,phandle`。UniXNU 打包步骤生成的文件仍然缺少它。
 
-## K5 开始前的状态
+## 验证到哪一步
 
 | 项目 | 已在本机验证 | 还要在哪里验证 |
 | --- | --- | --- |
-| 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点。[macOS 构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200)已编译并链接含补丁的原生内核 | K5：IOKit 真正匹配 |
+| 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点。[macOS 构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200)已编译并链接含补丁的原生内核。Linux 编译的预链接内核匹配成功 | macOS 运行机的内核 |
 | GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27。经过 UEFI 和 DarwinBoot 的 `Handoff.test_handoff_gicv3` 也通过，用的是虚拟板的设备树。[Firmware 工作流](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435251)结果相同 | 无 |
-| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。[诊断内核](#诊断内核的结果)的控制台切换到了串口 | K5：预链接内核的日志 |
-| 时基 | 固件、交接客体和自造的内核都在 19.2 MHz 下运行，诊断内核写出日志 | K5：预链接内核 |
-| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确 | macOS 运行机：固件构建和整条命令 |
+| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。Linux 编译的预链接内核从串口写出完整日志 | macOS 运行机的内核 |
+| 时基 | 固件、交接客体、自造的内核和 Linux 编译的预链接内核都在 19.2 MHz 下运行 | macOS 运行机的内核 |
+| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确。Linux 编译的预链接内核得到退出码 0 | macOS 运行机：固件构建和整条命令 |
 
 以后为 `MdrBattery` 添加匹配条件时必须写明 `madrid-charger`。缺少名称时，它会匹配任意平台设备并访问寄存器，因为它自己不核对机型。
 
@@ -285,7 +285,7 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 | 有缓存时 | 估计 1 分钟以内 | 缓存约 130 MB，取回后核对摘要 |
 | 固件 | 估计 2 到 4 分钟，上限 20 分钟 | Ubuntu 运行机上连同下载、构建两次共 97 秒。本机下载并构建一次 49 秒 |
 | 自造内核的测试 | 估计 2 到 4 分钟，上限 20 分钟 | 本机 85 秒 |
-| K5 | 最多约 11 分钟，上限 20 分钟 | 600 秒加 45 秒观察。XNU 在 QEMU 里要多久未知 |
+| K5 | 最多约 11 分钟，上限 20 分钟 | 600 秒加 45 秒观察。本机从启动 QEMU 到通过共约 50 秒，其中 45 秒是观察 |
 
 ### 可能要处理的问题
 
@@ -295,9 +295,8 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 
 ## 未知项
 
-- **ArmCpu 在 QEMU 的 GICv3 上**能否收到计时器中断。独立客体用同一个中断号收到过，驱动本身没有运行过。
-- **`max` 型号的其他 CPU 特性**是否会让 arm64e 内核停下。
-- **512 MiB 的窗口**是否够 XNU 启动到 IOKit 匹配。
-- **真实 IOKit 的行为。** 替身只说明驱动代码的路径，不说明类布局、匹配顺序或映射结果。
+- **Apple clang 编译的内核**是否走到同一个位置。上面的结果都来自 Linux 编译的内核，两者的机器码不同。
+- **IOKit 匹配之后的部分。** 虚拟板没有磁盘，内核等根设备 60 秒后 panic。根设备、用户态和触控以外的驱动都没有验证。
+- **运行机的负载**会不会超过放大后的[计时上限](#计时上限)。本机在 10 个编译任务同时运行时通过。
 
 不要使用启动参数 `platform-stage` 和 `platform-panic`。`ArmDTPlatform` 会用 `smc` 复位，这台虚拟机的 PSCI 只接受 `hvc`。测试结束时直接停止 QEMU。
