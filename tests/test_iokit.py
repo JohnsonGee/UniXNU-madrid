@@ -3,6 +3,7 @@
 
 """Check the macOS object builder without requiring an SDK or a kernelcache."""
 from copy import deepcopy
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,11 +39,13 @@ class IOKit(unittest.TestCase):
 
     def test_recipe(self):
         with tempfile.TemporaryDirectory() as out:
-            record = {"file": "IOPlatformExpert.cpp",
-                      "arguments": ["clang", *KERNEL_FLAGS, "-DXNU_ARM64_16K_PAGES=1", "-c", "IOPlatformExpert.cpp",
-                                    "-o", "original.cpo", "-MF", "original.d", "-MJ", "original.json"]}
+            original = Path(out) / "IOPlatformExpert.cpp"
+            original.write_text("int original() { return 0; }\n")
+            subprocess.run(["clang", *KERNEL_FLAGS, "-DXNU_ARM64_16K_PAGES=1", "-c", original, "-o", "original.cpo",
+                            "-MD", "-MF", "original.d", "-MJ", "original.json"], cwd=out, check=True)
+            record = json.loads((Path(out) / "original.json").read_text().strip().rstrip(","))
             source = Path(out) / "Sample.cpp"
-            source.write_text("int test() { return MDR_KERNEL; }\n")
+            source.write_text("int test() { return MDR_KERNEL + XNU_ARM64_16K_PAGES; }\n")
             for suffix in (".o", ".s"):
                 output = source.with_suffix(suffix)
                 cmd = iokit.command(record, source, output, [])
@@ -54,7 +57,8 @@ class IOKit(unittest.TestCase):
                     self.assertIn("__Z4testv:", output.read_text())
                 else:
                     self.assertIn("__Z4testv", symbols([output])[0])
-            record["arguments"].remove("-DXNU_ARM64_16K_PAGES=1")
+            record["arguments"] = [arg.replace("XNU_ARM64_16K_PAGES=1", "XNU_ARM64_16K_PAGES=0")
+                                   for arg in record["arguments"]]
             with self.assertRaises(ValueError):
                 iokit.command(record, source, output, [])
 

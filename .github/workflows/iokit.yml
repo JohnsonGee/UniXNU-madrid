@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: iokit-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   objects:
     runs-on: macos-26

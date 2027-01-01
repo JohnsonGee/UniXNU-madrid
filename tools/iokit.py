@@ -41,7 +41,7 @@ def pins():
 
 def stopped_at_link(log, filelist):
     return (filelist.is_file() and filelist.stat().st_size > 0 and
-            "Undefined symbols" in log and "fatal error:" not in log)
+            "Undefined symbols for architecture " in log and "fatal error:" not in log)
 
 
 def bootstrap():
@@ -62,18 +62,23 @@ def bootstrap():
         result = subprocess.run(["bash", "scripts/build-xnu-4k-baseline.sh"], cwd=ctx.tree,
                                 env=env, stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode:
-        tail = log.read_text(errors="replace")[-16000:]
+        # The list of missing archive symbols can run to many pages.
+        diagnostics = log.read_text(errors="replace")
         # Missing archive symbols are expected only at the first link. Never accept
         # a compile failure or stale objects from a previous run.
-        if not stopped_at_link(tail, filelist):
-            sys.exit(f"XNU bootstrap failed: {log}\n{tail}")
+        if not stopped_at_link(diagnostics, filelist):
+            sys.exit(f"XNU bootstrap failed: {log}\n{diagnostics[-16000:]}")
         print(f"Bootstrap stopped at unresolved symbols before archive build (see {log}).")
     return ctx.tree
 
 
 def command(record, source, output, headers):
-    require(Path(record["file"]).name == "IOPlatformExpert.cpp" and
-            "-DXNU_ARM64_16K_PAGES=1" in record["arguments"], "expected the 16 KiB IOKit compile record")
+    # Clang -MJ can serialize a -D option and its value as two arguments.
+    args = record["arguments"]
+    page = "XNU_ARM64_16K_PAGES=1"
+    pages16k = "-D" + page in args or ("-D", page) in zip(args, args[1:])
+    require(Path(record["file"]).name == "IOPlatformExpert.cpp" and pages16k,
+            "expected the 16 KiB IOKit compile record")
     extra = ["-DMDR_KERNEL=1", "-Oz", "-g0", *(f"-I{path}" for path in INCLUDE)]
     cmd = DRIVER["compile_command"](record, source, output, [], [*extra, *headers])
     if output.suffix == ".s":

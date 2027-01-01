@@ -66,3 +66,10 @@ kind = "refer"
 git = "https://github.com/apple-oss-distributions/AvailabilityVersions.git"
 ref = "AvailabilityVersions-157.2"
 commit = "149b1777f3e8c2133042d8e188f72e3adf6a7110"
+
+[[source]]
+name = "libpthread"
+kind = "refer"
+git = "https://github.com/apple-oss-distributions/libpthread.git"
+ref = "libpthread-539.100.4"
+commit = "1f4f5265b319111142f1bf3a27d4484ef5a98314"
