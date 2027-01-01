@@ -141,6 +141,22 @@ def check_file(folder, relative, item):
         return "unreadable"
 
 
+def customer_installs(entries):
+    """Leave out what the manifest itself marks as something else than the installed customer system.
+
+    A research install has its own kernel. Two labels have to say so. The recovery system has its own trust cache
+    and is the variant that a customer install names. Anything else stays, and check_apple refuses a conflict.
+    """
+    def research(info):
+        return (info.get("Variant", "").startswith("Research ")
+                and info.get("VariantContents", {}).get("InstalledKernelCache") == "Research")
+
+    customer = [entry for entry in entries if not research(entry["Info"])]
+    recovery = {entry["Info"].get("RecoveryVariant") for entry in customer} - {None}
+    return [entry for entry in customer
+            if "RecoveryVariant" in entry["Info"] or entry["Info"].get("Variant") not in recovery]
+
+
 def identities(folder, ipsw):
     """Use the local BuildManifest only for selection. It cannot supply trusted hashes."""
     def number(value):
@@ -160,10 +176,13 @@ def identities(folder, ipsw):
         products = manifest["SupportedProductTypes"]
         if not isinstance(products, list) or ipsw["product"] not in products:
             return [], "wrong-device"
-        matches = [entry["Manifest"] for entry in manifest["BuildIdentities"]
+        matches = [entry for entry in manifest["BuildIdentities"]
                    if entry["Info"]["DeviceClass"].lower() == ipsw["device_class"].lower()
                    and number(entry["ApChipID"]) == ipsw["chip_id"] and number(entry["ApBoardID"]) == ipsw["board_id"]]
-        return matches, None if matches else "wrong-device"
+        if not matches:
+            return [], "wrong-device"
+        matches = [entry["Manifest"] for entry in customer_installs(matches)]
+        return matches, None if matches else "missing-component"
     except FileNotFoundError:
         return [], "missing-manifest"
     except OSError:

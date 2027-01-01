@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""Synthetic K2 executable and fileset. Only the local LZFSE decoder is replaced in the IPSW reader."""
+"""A made-up fileset with the structure of the release and a made-up K2 kernel. Only the local LZFSE decoder is
+replaced in the IPSW reader."""
 from contextlib import redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
@@ -10,7 +11,9 @@ from io import StringIO
 import json
 from pathlib import Path
 import plistlib
+import re
 from struct import pack, pack_into
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -18,15 +21,47 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from build import CLANG, TRIPLE, UNIXNU
 import hid_bindings as hid
 import hid_target as target
 import test_hid_bindings as made
 
 METHODS = hid.read()
-BASE = min(METHODS.values()) & ~4095
-SIZE = (max(METHODS.values()) - BASE + 4096) & ~4095
-META = BASE + SIZE
-ROWS = [(name, address, 15, 1) for name, address in METHODS.items()] + [(hid.METACLASS, META, 15, 2)]
+SLOTS = target.slots()
+APPLE = 0xfffffe0007004000           # the base of the release, before UniXNU moves it
+MOVE = target.LINK - APPLE
+BASE = (min(METHODS.values()) & ~4095) - MOVE
+EXTRA = (max(METHODS.values()) + 4096 & ~4095) - MOVE     # code that is not in the table
+TEXT_SIZE = EXTRA + 4096 - BASE
+CONST, CONST_SIZE = APPLE + 0x1000000, 0x4000
+OWN, DERIVED = CONST + 16, CONST + 0x1010                 # the first slots of two class tables
+META, DERIVED_META = APPLE + 0x4000000, APPLE + 0x4000100
+NAME = BASE - 1024
+CREATE, CREATE_COPY, GET, GET_DERIVED, DERIVED_C2, DERIVED_D1, DERIVED_D0, ELSEWHERE = range(EXTRA, EXTRA + 512, 64)
+C2, D2 = (METHODS[name] - MOVE for name in (target.CONSTRUCTOR, target.DESTRUCTOR))
+START, STOP = made.START, "__ZN11IOHIDDevice4stopEP9IOService"
+GETTER, = (i for i, (name, _) in enumerate(SLOTS) if "12getMetaClassEv" in name)
+RET = 0xd65f03c0
+
+
+def address_in(register, at, to):
+    pages = (to >> 12) - (at >> 12)
+    return [0x90000000 | (pages & 3) << 29 | (pages >> 2 & 0x7ffff) << 5 | register,
+            0x91000000 | (to & 4095) << 10 | register << 5 | register]
+
+
+def branch(at, to, link=True):
+    return (0x94000000 if link else 0x14000000) | (to - at >> 2 & 0x3ffffff)
+
+
+def constructor(at, base, table):
+    return [target.BTI, 0xd503237f, 0xa9bf7bfd, 0x910003fd, branch(at + 16, base), *address_in(16, at + 20, table - 16),
+            *target.STORE, 0xa8c17bfd, 0xd65f0fff]
+
+
+def registration(at, metaclass=META, size=0xd0):
+    return [*address_in(0, at, metaclass), *address_in(1, at + 8, NAME), 0x90000002, 0xf9400042, 0x52800003 | size << 5,
+            branch(at + 28, ELSEWHERE)]
 
 
 def header(kind, commands):
@@ -34,19 +69,11 @@ def header(kind, commands):
     return pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, len(commands), len(body), 0, 0) + body
 
 
-def segment(label, va, offset, size, prot=1, section=None, flags=0):
+def segment(label, va, offset, size, prot=1, section=None, flags=0, skip=0):
     body = b""
     if section:
-        body = pack("<16s16sQQ8I", section, label, va, size, offset, 2, 0, 0, flags, 0, 0, 0)
+        body = pack("<16s16sQQ8I", section, label, va + skip, size - skip, offset + skip, 2, 0, 0, flags, 0, 0, 0)
     return pack("<II16s4Q4I", 0x19, 72 + len(body), label, va, size, offset, size, prot, prot, bool(body), 0) + body
-
-
-def symbols(offset, rows):
-    strings, table = bytearray(b"\0"), bytearray()
-    for name, address, kind, index in rows:
-        table += pack("<IBBHQ", len(strings), kind, index, 0, address)
-        strings += name.encode() + b"\0"
-    return pack("<6I", 2, 24, offset, len(rows), offset + len(table), len(strings)), table + strings
 
 
 def entry(name):
@@ -55,90 +82,234 @@ def entry(name):
     return pack("<IIQQII", 0x80000035, 32 + len(text), BASE - 4096, 4096, 32, 0) + text
 
 
-def fileset(rows=ROWS, names=(target.FAMILY,), tables=1, execute=5, flags=0x80000000):
-    # File offsets of an embedded Mach-O are relative to the start of the fileset.
-    link = 3 * 4096 + SIZE
-    symtab, body = symbols(link, rows)
-    commands = [
-        segment(b"__TEXT", BASE - 4096, 4096, 4096),
-        segment(b"__TEXT_EXEC", BASE, 8192, SIZE, execute, b"__text", flags),
-        segment(b"__DATA", META, 8192 + SIZE, 4096, 3, b"__data"),
-        segment(b"__LINKEDIT", META + 4096, link, len(body)),
-    ]
-    outer = header(12, [segment(b"__TEXT", BASE - 8192, 0, 4096), *map(entry, names)])
-    child = header(11, commands + [symtab] * tables)
-    return (outer.ljust(4096, b"\0") + child).ljust(link, b"\0") + body
+class Release:
+    """IOHIDDevice, one class derived from it and the code around them, as the compiler writes them."""
+
+    def __init__(self):
+        self.name = b"IOHIDDevice"
+        self.code = {METHODS[name] - MOVE: [target.BTI, RET] for name in METHODS}
+        self.code |= {
+            C2: constructor(C2, ELSEWHERE, OWN), D2: [target.BTI, branch(D2 + 4, ELSEWHERE, False)],
+            CREATE: registration(CREATE), GET: [target.BTI, *address_in(0, GET + 4, META), RET],
+            GET_DERIVED: [target.BTI, *address_in(0, GET_DERIVED + 4, DERIVED_META), RET],
+            DERIVED_C2: constructor(DERIVED_C2, C2, DERIVED),
+            DERIVED_D1: [target.BTI, branch(DERIVED_D1 + 4, D2, False)],
+            DERIVED_D0: [target.BTI, 0xd503237f, 0xaa0003f3, branch(DERIVED_D0 + 12, D2), branch(DERIVED_D0 + 16, GET)]}
+        own = [METHODS[method] - MOVE if method else APPLE + 0x3000000 + 8 * i for i, (_, method) in enumerate(SLOTS)]
+        own[GETTER] = GET
+        derived = [DERIVED_D1, DERIVED_D0, *own[2:]]
+        derived[GETTER] = GET_DERIVED
+        keys = [target.discriminator(name) for name, _ in SLOTS]
+        self.tables = {OWN: [list(row) for row in zip(own, keys)], DERIVED: [list(row) for row in zip(derived, keys)]}
+
+    def slot(self, name, table=OWN):
+        return next(row for row, (_, method) in zip(self.tables[table], SLOTS) if method == name)
+
+    def build(self, names=(target.FAMILY,), execute=5, flags=0x80000000, sections=(b"__text", b"__const")):
+        text, const = bytearray(TEXT_SIZE), bytearray(CONST_SIZE)
+        for at, words in self.code.items():
+            pack_into(f"<{len(words)}I", text, at - BASE, *words)
+        sites = [(table - CONST + 8 * i, row) for table, rows in sorted(self.tables.items())
+                 for i, row in enumerate(rows)]
+        for n, (site, (to, key)) in enumerate(sites):
+            step = (sites[n + 1][0] - site) // 4 if n + 1 < len(sites) else 0
+            pack_into("<Q", const, site, 1 << 63 | step << 51 | 1 << 48 | key << 32 | to - APPLE)
+        info = plistlib.dumps({"_PrelinkInfoDictionary": []})
+        at = 0x2000 + TEXT_SIZE
+        chains = pack("<7I", 0, 28, 0, 0, 0, 1, 0) + pack("<4I", 3, 0, 16, 0)
+        chains += pack("<IHHQIHH", 24, 0x4000, 8, CONST - APPLE, 0, 1, sites[0][0])
+        root = header(12, [
+            segment(b"__TEXT", APPLE, 0, 4096), segment(b"__DATA_CONST", CONST, at, CONST_SIZE),
+            segment(b"__PRELINK_INFO", META + 0x100000, at + CONST_SIZE, 4096),
+            pack("<4I", 0x80000034, 16, at + CONST_SIZE + 4096, len(chains)), *map(entry, names)])
+        # File offsets of an embedded Mach-O are relative to the start of the fileset.
+        child = header(11, [
+            segment(b"__TEXT", BASE - 4096, 4096, 4096, 1, b"__cstring", 2, 3072),
+            segment(b"__TEXT_EXEC", BASE, 0x2000, TEXT_SIZE, execute, sections[0], flags),
+            segment(b"__DATA_CONST", CONST, at, CONST_SIZE, 3, sections[1])])
+        return (root.ljust(4096, b"\0") + child.ljust(3072, b"\0") + self.name.ljust(1024, b"\0") + text + const
+                + info.ljust(4096, b"\0") + chains)
 
 
-def executable(methods):
+def states(data, expected=None):
+    """The methods that are not confirmed."""
+    return {name: state for state, name, *_ in target.judge(expected or METHODS, target.identify(data))
+            if state != "confirmed"}
+
+
+def executable(methods, base=target.LINK):
     image = made.Image(methods)
-    rows = [(name, va, 15, 2 if name == "_vm_kernel_slide" else 1) for name, va in image.symbols.items()]
-    symtab, body = symbols(3 * 4096, rows)
-    commands = [segment(b"__TEXT", made.KERNEL - 4096, 0, 4096),
+    strings, table = bytearray(b"\0"), bytearray()
+    for name, va in image.symbols.items():
+        table += pack("<IBBHQ", len(strings), 15, 2 if name == "_vm_kernel_slide" else 1, 0, va)
+        strings += name.encode() + b"\0"
+    link = 3 * 4096
+    commands = [segment(b"__TEXT", base, 0, 4096),
                 segment(b"__TEXT_EXEC", made.KERNEL, 4096, 4096, 5, b"__text"),
                 segment(b"__DATA", made.SLIDE & ~4095, 8192, 4096, 3, b"__data"),
-                segment(b"__LINKEDIT", made.SLIDE + 4096, 3 * 4096, len(body)), symtab]
-    return (header(2, commands).ljust(4096, b"\0") + image.code).ljust(3 * 4096, b"\0") + body
+                segment(b"__LINKEDIT", made.SLIDE + 4096, link, len(table + strings)),
+                pack("<6I", 2, 24, link, len(table) // 16, link + len(table), len(strings))]
+    return (header(2, commands).ljust(4096, b"\0") + image.code).ljust(link, b"\0") + table + strings
 
 
-class Symbols(unittest.TestCase):
-    def test_named_definitions(self):
-        extra = [("_other", BASE, 15, 1), (made.START, BASE, 14, 1)]
-        self.assertEqual(target.definitions(fileset(extra + ROWS[::-1])), {**METHODS, hid.METACLASS: META})
+class PublicTable(unittest.TestCase):
+    def test_slots(self):
+        """Every method stands behind a declaration of the same function."""
+        def function(name):
+            const, rest = re.fullmatch(r"_ZN(K?)(.+)", name).groups()
+            size = re.match(r"\d+", rest)[0]
+            rest = rest[len(size) + int(size):]
+            size = re.match(r"\d+", rest)
+            return const, rest[:len(size[0]) + int(size[0])]
 
-    def test_every_address_checked_against_its_name(self):
-        for index, (name, address, kind, section) in enumerate(ROWS[:-1]):
-            rows = ROWS.copy()
-            rows[index] = name, address ^ 4, kind, section
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "address mismatch: " + name):
-                target.definitions(fileset(rows))
+        self.assertEqual((len(SLOTS), len({name for name, _ in SLOTS})), (207, 207))
+        methods = [(name, method) for name, method in SLOTS if method]
+        self.assertEqual({method for _, method in methods} | {target.CONSTRUCTOR, target.DESTRUCTOR}, set(METHODS))
+        for name, method in methods:
+            self.assertEqual(function(name), function(method[1:]))
 
-    def test_only_unique_public_definitions(self):
-        for index in (0, -1):
-            name, address, kind, section = ROWS[index]
-            for other in (1, 3, 14, 0x1f, 0xef):  # undefined, absolute, local, private external, debug
-                rows = ROWS.copy()
-                rows[index] = name, address, other, section
-                with self.subTest(flags=other), self.assertRaisesRegex(ValueError, "missing public.*" + name):
-                    target.definitions(fileset(rows))
-            for value in (address, address + 4):
-                with self.assertRaisesRegex(ValueError, "ambiguous.*" + name):
-                    target.definitions(fileset(ROWS + [(name, value, kind, section)]))
+    def test_discriminators(self):
+        """The compiler signs with the same numbers."""
+        names = [name for name, _ in SLOTS] + ["1234567", "12345678", "_ZTV15OSMetaClassBase"]
+        source = ",".join(f'__builtin_ptrauth_string_discriminator("{name}")' for name in names)
+        done = subprocess.run([*CLANG, "-target", TRIPLE, "-fptrauth-intrinsics", "-S", "-x", "c", "-", "-o", "-"],
+                              input=f"const unsigned table[] = {{{source}}};", capture_output=True, text=True,
+                              check=True)
+        self.assertEqual([int(number) for number in re.findall(r"\.long\s+(\d+)", done.stdout)],
+                         [target.discriminator(name) for name in names])
+        # Two slots share a number, so that it only counts together with the position.
+        numbers = [target.discriminator(name) for name, _ in SLOTS]
+        self.assertEqual([i for i, number in enumerate(numbers) if numbers.count(number) > 1], [85, 174])
+
+
+class Target(unittest.TestCase):
+    def setUp(self):
+        self.release = Release()
+
+    def refuse(self, message, **options):
+        with self.assertRaisesRegex(target.Refused, message):
+            target.identify(self.release.build(**options))
+
+    def test_every_method(self):
+        found = target.identify(self.release.build())
+        self.assertEqual({name: address for name, (address, _) in found.items()},
+                         {**METHODS, hid.METACLASS: META + MOVE})
+        self.assertEqual(found[START][1], "slot 86")
+        self.assertEqual(sum(evidence.startswith("slot ") for _, evidence in found.values()), 49)
+
+    def test_table_moves_with_the_fileset(self):
+        """The table holds the addresses after UniXNU moved the fileset to the base that it links XNU at."""
+        script = (UNIXNU / "scripts/build-xnu-4k-baseline.sh").read_text("utf8")
+        self.assertEqual(set(re.findall(r"ARM64_LINK_ADDR=(\w+)", script)), {f"{target.LINK:#x}"})
+        with patch.object(sys, "path", [str(UNIXNU / "kits/XnuPrelink"), *sys.path]):
+            from fileset_emit import rebase_collection
+        data = self.release.build()
+        moved, slide, _ = rebase_collection(target.Image(data), target.LINK)
+        self.assertEqual((slide, moved.base), (MOVE, target.LINK))
+        self.assertEqual(target.identify(moved.data), target.identify(data))
+
+    def test_every_wrong_address_and_swap(self):
+        found = target.identify(self.release.build())
+
+        def wrong(expected):
+            return {(state, name) for state, name, *_ in target.judge(expected, found) if state != "confirmed"}
+
+        names = list(METHODS)
+        self.assertEqual(wrong(METHODS), set())
+        for index, name in enumerate(names):
+            self.assertEqual(wrong({**METHODS, name: METHODS[name] + 4}), {("mismatch", name)})
+            for other in names[index + 1:]:
+                self.assertEqual(wrong({**METHODS, name: METHODS[other], other: METHODS[name]}),
+                                 {("mismatch", name), ("mismatch", other)})
+        for bad in ({name: METHODS[name] for name in names[1:]}, {**METHODS, "_more": 4}):
+            with self.assertRaisesRegex(target.Refused, "disagree"):
+                wrong(bad)
+
+    def test_pointers_of_the_class_table(self):
+        start, stop = self.release.slot(START), self.release.slot(STOP)
+        start[0], stop[0] = stop[0], start[0]
+        self.assertEqual(states(self.release.build()), {START: "mismatch", STOP: "mismatch"})
+        start[1], stop[1] = stop[1], start[1]
+        self.refuse("class table")      # the methods are right again, but not in their slots
+        for index in (0, 85, 174, 206):
+            self.release = Release()
+            self.release.tables[OWN][index][1] ^= 1
+            self.refuse("class table")
+        for address in (BASE - 4, EXTRA + 4096, METHODS[START] - MOVE + 2):
+            self.release = Release()
+            self.release.slot(START)[0] = address
+            self.refuse("outside the code|misaligned")
+
+    def test_class_identity(self):
+        for name in (b"IOHIDDevicf", b"IOHIDDevice2", b""):
+            self.release.name = name
+            self.refuse("registration")
+        self.release = Release()
+        self.release.code[CREATE] = registration(CREATE, size=0xd8)
+        self.refuse("0xd8 bytes")
+        self.release.code[CREATE] = registration(CREATE, DERIVED_META + 8)
+        self.refuse("class table")
+        self.release = Release()
+        self.release.code[CREATE_COPY] = registration(CREATE_COPY)
+        self.refuse("registration")
+        self.release = Release()
+        self.release.code[GET][-1] = target.BTI
+        self.refuse("class table")
+        self.release = Release()
+        self.release.tables[DERIVED][GETTER][0] = GET
+        self.refuse("class table")
+
+    def test_constructor(self):
+        name = target.CONSTRUCTOR
+        for at, code, state in (
+                (C2, [target.BTI, RET], "unconfirmed"), (C2, constructor(C2, ELSEWHERE, OWN + 8), "unconfirmed"),
+                (ELSEWHERE, constructor(ELSEWHERE, C2, OWN), "unconfirmed"),       # two candidates
+                (DERIVED_C2, constructor(DERIVED_C2, D2, DERIVED), "unconfirmed"),
+                (DERIVED_C2, [target.BTI, RET], "unconfirmed")):
+            self.release = Release()
+            self.release.code[at] = code
+            self.assertEqual(states(self.release.build()), {name: state})
+        self.release = Release()
+        self.release.code |= {ELSEWHERE: constructor(ELSEWHERE, GET, OWN),
+                              CREATE_COPY: constructor(CREATE_COPY, ELSEWHERE, DERIVED)}
+        self.assertEqual(states(self.release.build()), {name: "unconfirmed"})
+        self.release = Release()
+        self.release.code |= {C2: [target.BTI, RET], ELSEWHERE: constructor(ELSEWHERE, GET, OWN),
+                              DERIVED_C2: constructor(DERIVED_C2, ELSEWHERE, DERIVED)}
+        self.assertEqual(states(self.release.build()), {name: "mismatch"})
+
+    def test_destructor(self):
+        name = target.DESTRUCTOR
+        other = [target.BTI, branch(DERIVED_D1 + 4, C2, False)]
+        self.release.code[DERIVED_D1] = other
+        self.assertEqual(states(self.release.build()), {name: "unconfirmed"})
+        self.release.code[DERIVED_D0] = [target.BTI, branch(DERIVED_D0 + 4, C2)]
+        self.assertEqual(states(self.release.build()), {name: "mismatch"})
+        self.release = Release()
+        del self.release.tables[DERIVED]
+        self.assertEqual(states(self.release.build()), {name: "unconfirmed", target.CONSTRUCTOR: "unconfirmed"})
 
     def test_wrong_or_absent_family(self):
         for options, message in ((dict(names=("com.apple.kernel",)), "missing fileset"),
                                  (dict(names=(target.FAMILY,) * 2), "ambiguous fileset"),
                                  (dict(names=(target.FAMILY, "another")), "ambiguous IOHIDFamily"),
-                                 (dict(tables=0), "symbol table missing"), (dict(tables=2), "ambiguous")):
-            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
-                target.definitions(fileset(**options))
+                                 (dict(execute=1), "executable"), (dict(flags=0), "executable"),
+                                 (dict(sections=(b"__other", b"__const")), "sections"),
+                                 (dict(sections=(b"__text", b"__other")), "sections")):
+            with self.subTest(options=options):
+                self.refuse(message, **options)
 
-    def test_executable_and_section_bounds(self):
-        for data in (fileset(execute=1), fileset(flags=0), fileset(flags=0x80000001)):
-            with self.assertRaisesRegex(ValueError, "executable"):
-                target.definitions(data)
-        for index in (0, 2, 3):
-            with self.assertRaisesRegex(ValueError, "section"):
-                target.definitions(fileset([(*ROWS[0][:3], index), *ROWS[1:]]))
-        with self.assertRaisesRegex(ValueError, "metaclass"):
-            target.definitions(fileset([*ROWS[:-1], (hid.METACLASS, BASE, 15, 1)]))
-        data = bytearray(fileset())
-        child = target.Image(data, 4096)
-        pack_into("<Q", data, child.segments[1]["command_offset"] + 48, 0)
-        with self.assertRaisesRegex(ValueError, "executable"):
-            target.definitions(data)
-
-    def test_truncated_and_malformed_tables(self):
-        original = fileset()
-        symtab, _ = target.Image(original, 4096).command(2)
-        for at in (12, 16, 20, 36, 4096 + 36, symtab + 8, symtab + 12, symtab + 16, symtab + 20):
+    def test_truncated_and_malformed_files(self):
+        original = self.release.build()
+        chains, _ = target.Image(original).command(0x80000034)
+        for at in (12, 16, 20, 36, 4096 + 16, 4096 + 36, chains + 4, chains + 8):
             data = bytearray(original)
             pack_into("<I", data, at, 0xffffffff)
-            with self.subTest(offset=at), self.assertRaises(ValueError):
-                target.definitions(data)
-        for data in (original[:30], original[:4097], original[:-1], original[:-1] + b"x"):
-            with self.assertRaises(ValueError):
-                target.definitions(data)
+            with self.subTest(offset=at), self.assertRaises(target.Refused):
+                target.identify(data)
+        for size in (0, 30, 4097, 0x2000, len(original) - 24):
+            with self.subTest(size=size), self.assertRaises(target.Refused):
+                target.identify(original[:size])
 
 
 class Offline(unittest.TestCase):
@@ -164,7 +335,9 @@ class Offline(unittest.TestCase):
                              "ApChipID": hex(config["chip_id"]), "ApBoardID": hex(config["board_id"]),
                              "Manifest": {"KernelCache": {"Info": {"Path": "private/" + item.filename}}}}]}
         self.write_manifest()
-        self.caches = []
+        self.release = Release()
+        self.caches, self.lines = [], []
+        self.log = self.lines.append
         self.enterContext(patch.object(target.ipsw, "Ipsw", side_effect=AssertionError("archive reader")))
         self.enterContext(patch.object(target.ipsw, "RangeFile", side_effect=AssertionError("network")))
         self.enterContext(patch.object(target.ipsw.platform, "system", return_value="Linux"))
@@ -189,7 +362,7 @@ class Offline(unittest.TestCase):
         self.assertEqual(packed.parent, raw.parent)
         self.assertEqual(list(raw.parent.iterdir()), [packed])
         self.caches.append(raw.parent)
-        raw.write_bytes(fileset())
+        raw.write_bytes(self.release.build())
         return SimpleNamespace(returncode=0)
 
     def test_cli_and_fresh_directories(self):
@@ -205,33 +378,70 @@ class Offline(unittest.TestCase):
         self.assertFalse(any(path.exists() for path in self.caches))
         self.assertEqual(stale.read_bytes(), b"unrelated")
 
+    def test_target_side_alone(self):
+        """Without a kernel the report lists every method and does not claim the whole of K3."""
+        with patch.object(sys, "argv", ["tool", "--apple", str(self.apple)]), redirect_stdout(StringIO()) as log:
+            target.main()
+        self.assertEqual(len(re.findall("^confirmed: __ZN", log.getvalue(), re.M)), 51)
+        self.assertIn("51 confirmed, 0 unconfirmed, 0 mismatch", log.getvalue())
+        self.assertIn("no kernel was checked", log.getvalue())
+        self.assertNotIn("match\n", log.getvalue().replace("mismatch\n", ""))
+        self.release = Release()
+        self.release.slot(START)[0] += 8
+        del self.release.tables[DERIVED]
+        with self.assertRaises(target.Refused) as failure:
+            target.verify(self.apple, log=self.log)
+        self.assertEqual(sorted(re.findall(r"(\w+) (__ZN\w+)", str(failure.exception))), [
+            ("mismatch", START), ("unconfirmed", target.CONSTRUCTOR), ("unconfirmed", target.DESTRUCTOR)])
+        self.assertIn("48 confirmed, 2 unconfirmed, 1 mismatch", self.lines[-1])
+
+    def test_kernel_at_another_base(self):
+        self.stage(executable(METHODS, APPLE))
+        with self.assertRaisesRegex(target.Refused, "not linked at 0xfffffff007004000"):
+            target.verify(self.apple, self.work, log=self.log)
+        self.decoder.assert_not_called()
+
+    def test_research_kernel_is_not_the_target(self):
+        """The release also lists a research kernel for this board. The pinned one is used."""
+        research = deepcopy(self.manifest["BuildIdentities"][0])
+        research["Info"] |= {"Variant": "Research Customer Erase Install (IPSW)",
+                             "VariantContents": {"InstalledKernelCache": "Research"}}
+        research["Manifest"]["KernelCache"]["Info"]["Path"] = "private/kernelcache.research.v57"
+        self.manifest["BuildIdentities"].insert(0, research)
+        self.write_manifest()
+        self.assertEqual(target.verify(self.apple, self.work, log=self.log), 51)
+        research["Info"]["Variant"] = "Customer Erase Install (IPSW)"
+        self.write_manifest()
+        with self.assertRaisesRegex(target.Refused, "ambiguous-component"):
+            target.verify(self.apple, self.work, log=self.log)
+
     def test_version_and_ambiguous_identity(self):
         with patch.dict(self.manifest, ProductBuildVersion="other"):
             self.write_manifest()
             with self.assertRaisesRegex(ValueError, "wrong-version"):
-                target.verify(self.work, self.apple)
+                target.verify(self.apple, self.work, log=self.log)
         other = deepcopy(self.manifest["BuildIdentities"][0])
         other["Manifest"]["KernelCache"]["Info"]["Path"] = "other/" + self.member.name
         self.manifest["BuildIdentities"].append(other)
         self.write_manifest()
         with self.assertRaisesRegex(ValueError, "ambiguous-component"):
-            target.verify(self.work, self.apple)
+            target.verify(self.apple, self.work, log=self.log)
         with patch.dict(self.config, build="another"):
             with self.assertRaisesRegex(ValueError, "24A446"):
-                target.verify(self.work, self.apple)
+                target.verify(self.apple, self.work, log=self.log)
         self.decoder.assert_not_called()
 
     def test_raw_pin_before_decode(self):
         self.member.write_bytes(b"other")
         with self.assertRaisesRegex(ValueError, "sha256-mismatch"):
-            target.verify(self.work, self.apple)
+            target.verify(self.apple, self.work, log=self.log)
         # Even a successful earlier F3 check cannot vouch for subsequently substituted bytes.
         with patch.object(target.inputs, "check_apple", return_value="verified"):
             with self.assertRaisesRegex(ValueError, "SHA-256 changed"):
-                target.verify(self.work, self.apple)
+                target.verify(self.apple, self.work, log=self.log)
         self.items[0] = replace(self.items[0], expected_sha256=None)
         with self.assertRaisesRegex(ValueError, "unpinned"):
-            target.verify(self.work, self.apple)
+            target.verify(self.apple, self.work, log=self.log)
         self.decoder.assert_not_called()
 
     def test_decoder_failure_is_private_and_cleans_up(self):
@@ -241,7 +451,7 @@ class Offline(unittest.TestCase):
 
         self.decoder.side_effect = broken
         with self.assertRaisesRegex(ValueError, "decompression failed") as failure:
-            target.verify(self.work, self.apple)
+            target.verify(self.apple, self.work, log=self.log)
         self.assertNotIn("private", str(failure.exception))
         self.assertFalse(self.caches[0].exists())
 
@@ -251,16 +461,16 @@ class Offline(unittest.TestCase):
                     dict(native_sha256="1" * 64), dict(prelink_skipped=False)):
             self.stage(native, **bad)
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "native-only"):
-                target.verify(self.work, self.apple)
+                target.verify(self.apple, self.work, log=self.log)
         self.stage(native[:8] + bytes(4) + native[12:])
         with self.assertRaisesRegex(ValueError, "arm64e"):
-            target.verify(self.work, self.apple)
+            target.verify(self.apple, self.work, log=self.log)
         self.decoder.assert_not_called()
 
     def test_reject_linked_thunk_with_wrong_destination(self):
         self.stage(executable({**METHODS, made.START: METHODS[made.START] + 4}))
         with self.assertRaisesRegex(ValueError, made.START):
-            target.verify(self.work, self.apple)
+            target.verify(self.apple, self.work, log=self.log)
         self.assertFalse(self.caches[0].exists())
 
 
