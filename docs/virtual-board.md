@@ -174,7 +174,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传。** [iokit.yml](../.github/workflows/iokit.yml) 已包含以下步骤，**还没有在 macOS 上运行过**。
 
-**这个 job 用 `macos-26`（Apple 芯片）。** 在 `macos-26-intel` 上只做到 K4。两种运行机都没有自带 QEMU、mtools、dtc 和 LLD 19：
+**K5 只在 `macos-26`（Apple 芯片）上运行。** 同一次推送也在 `macos-26-intel` 上跑到 K4，因为 GitHub 的 Apple 芯片运行机常常排不到。两种运行机都没有自带 QEMU、mtools、dtc 和 LLD 19：
 
 | 运行机 | 安装 |
 | --- | --- |

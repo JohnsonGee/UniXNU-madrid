@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS 26 build host
+        description: macOS 26 build host. Only Apple silicon starts the kernel (K5).
         type: choice
         options:
+          - both
           - macos-26
           - macos-26-intel
-        default: macos-26
+        default: both
   push:
     paths:
       - '.github/workflows/iokit.yml'
@@ -32,12 +33,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: iokit-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}
+  group: iokit-${{ github.ref }}-${{ inputs.runner || 'both' }}
   cancel-in-progress: true
 
 jobs:
   objects:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    # GitHub is short of Apple silicon and gives up on a job after some minutes. Intel starts at once and gets to K4.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(startsWith(inputs.runner, 'macos') && format('["{0}"]', inputs.runner) || '["macos-26-intel", "macos-26"]') }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer

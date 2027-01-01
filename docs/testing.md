@@ -34,7 +34,7 @@ MDR_MODULES=/path/to/modules MDR_TREE=/path/to/merged.dtb python3 tools/check.py
 
 ## macOS 编译 IOKit 目标文件（K2.1）
 
-[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。推送时用 Apple 芯片的主机，因为 K5 要用的 QEMU 只有这种主机有预编译包。手动运行也可以选 Intel，只做到 K4。两者都为 `arm64e-apple-ios27.0` 编译。在干净目录运行：
+[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。推送时在两种主机上各跑一次：Intel 做到 K4；Apple 芯片的主机再做 K5，因为 QEMU 只有它有预编译包。手动运行可以只选一种。两者都为 `arm64e-apple-ios27.0` 编译。在干净目录运行：
 
 ```sh
 python3 tools/setup.py
