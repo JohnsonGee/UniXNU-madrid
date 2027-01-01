@@ -1,0 +1,50 @@
+Define the four functions of TXM that the Image4 extension of V57AP calls, for a kernel without a monitor.
+Selectors 52 and 53 tell the monitor about a nonce. XNU logs such a call and returns ENOTSUP if there is no monitor, see
+xnu_image4_set_bnch_shadow(). Image4 ignores the result. Selectors 54 and 55 load something into the monitor. Image4
+calls them only if there is one, so they panic like xnu_image4_monitor_trap(). docs/prelink-check.md has the callers.
+
+diff --git a/bsd/kern/code_signing/xnu.c b/bsd/kern/code_signing/xnu.c
+--- a/bsd/kern/code_signing/xnu.c
++++ b/bsd/kern/code_signing/xnu.c
+@@ -386,4 +386,41 @@
+ 	panic("image4 dispatch: trap without code signing monitor: %llu", selector);
+ }
+ 
++/*
++ * Four functions of Darwin 26 that only the Image4 extension calls. They hand their arguments to the monitor. No
++ * public source has them, so these names are not those of Apple. Without a monitor the first two do what
++ * xnu_image4_set_bnch_shadow() does. Image4 asks code_signing_configuration() before it calls the other two.
++ */
++errno_t madrid_image4_monitor_set_nonce(uint32_t type, const void *digest, size_t length);
++errno_t madrid_image4_monitor_roll_nonce(uint32_t type);
++errno_t madrid_image4_monitor_load_root(const void *manifest, size_t size, const void *payload, size_t payload_size);
++errno_t madrid_image4_monitor_load_policy(const void *manifest, size_t size);
++
++__attribute__((used)) errno_t
++madrid_image4_monitor_set_nonce(uint32_t type, __unused const void *digest, __unused size_t length)
++{
++	printf("image4 nonce %u: no monitor to tell its digest\n", type);
++	return ENOTSUP;
++}
++
++__attribute__((used)) errno_t
++madrid_image4_monitor_roll_nonce(uint32_t type)
++{
++	printf("image4 nonce %u: no monitor to tell that it rolled\n", type);
++	return ENOTSUP;
++}
++
++__attribute__((used)) errno_t
++madrid_image4_monitor_load_root(__unused const void *manifest, __unused size_t size, __unused const void *payload,
++    __unused size_t payload_size)
++{
++	panic("image4: supplemental root without code signing monitor");
++}
++
++__attribute__((used)) errno_t
++madrid_image4_monitor_load_policy(__unused const void *manifest, __unused size_t size)
++{
++	panic("image4: local policy without code signing monitor");
++}
++
+ #endif /* !CODE_SIGNING_MONITOR */

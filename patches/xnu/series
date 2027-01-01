@@ -2,3 +2,4 @@
 madrid-peripherals-personality.patch
 pl011-serial-console.patch
 kernel-stack-shift.patch
+image4-without-monitor.patch

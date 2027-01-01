@@ -154,6 +154,34 @@
       "evidence": "Read: compares the process with initproc and, without one, its pid with 1. Body: 13 of 13 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x706f. Place: between _proc_is64bit_data and _proc_setpidversion. Imports, sorted by name: in 3 of 3 components after _proc_is_translated and before _proc_issetugid."
     },
     {
+      "original": "0xfffffe000b1329e8",
+      "original_size": 120,
+      "original_sha256": "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c",
+      "native_symbol": "_madrid_image4_monitor_set_nonce",
+      "evidence": "Read: hands selector 52 and three arguments to the TXM monitor. Its only caller is Image4, a867084 in Image4::start, for every nonce that AppleImage4 could read. No public source has this function. patches/xnu/image4-without-monitor.patch defines what takes its place without a monitor, under a name of this repository."
+    },
+    {
+      "original": "0xfffffe000b132a60",
+      "original_size": 108,
+      "original_sha256": "72abaa8d166a02ed91abdb764de5358615cc43a6144af1530a34805e4b37726b",
+      "native_symbol": "_madrid_image4_monitor_roll_nonce",
+      "evidence": "Read: hands selector 53 and one argument to the TXM monitor. Its only caller is Image4, a86755c in a method of the user client, after AppleImage4 rolled the nonce. No public source has this function. patches/xnu/image4-without-monitor.patch defines what takes its place without a monitor, under a name of this repository."
+    },
+    {
+      "original": "0xfffffe000b132acc",
+      "original_size": 32,
+      "original_sha256": "28b3358a70b9ddef3ef5040b8f95a92951f3cdf3029eb0a3c1aa29bf435545f8",
+      "native_symbol": "_madrid_image4_monitor_load_root",
+      "evidence": "Read: hands selector 54 and four arguments to the TXM monitor. Its only caller is Image4, a8677c0 in Image4UserClient::objectLoad, only if code_signing_configuration names a monitor. No public source has this function. patches/xnu/image4-without-monitor.patch defines what takes its place without a monitor, under a name of this repository."
+    },
+    {
+      "original": "0xfffffe000b132aec",
+      "original_size": 24,
+      "original_sha256": "0772b1e875229d91a0e882040a0e3bba3ebebc9050e0a0c49f9bc476f521be32",
+      "native_symbol": "_madrid_image4_monitor_load_policy",
+      "evidence": "Read: hands selector 55 and two arguments to the TXM monitor. Its only caller is Image4, a8677f0 in Image4UserClient::objectLoad, only if code_signing_configuration names a monitor. No public source has this function. patches/xnu/image4-without-monitor.patch defines what takes its place without a monitor, under a name of this repository."
+    },
+    {
       "original": "0xfffffe000b1591ec",
       "original_size": 24,
       "original_sha256": "d494aa8df1ab4f4539e349c1ceac4cb27af68fada457840c8684505ebcf982e1",
@@ -971,22 +999,5 @@
       "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. 922c174 reads the class to cast to from there before the cast, also if there is no service. Without ApplePMGR that reads something else or faults."
     }
   ],
-  "unconfirmed": [
-    {
-      "original": "0xfffffe000b1329e8",
-      "note": "Hands selector 52 and three arguments to the TXM monitor. Image4 calls it for every nonce when it starts and ignores the result. The public txm_image4_set_nonce has two arguments and another selector. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
-    },
-    {
-      "original": "0xfffffe000b132a60",
-      "note": "Hands selector 53 and one argument to the TXM monitor. Image4 calls it from a method of its user client and ignores the result. The public txm_image4_roll_nonce has one argument and another selector. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
-    },
-    {
-      "original": "0xfffffe000b132acc",
-      "note": "Hands selector 54 and four arguments to the TXM monitor. Image4 calls it near \"Diavlo Root CA\", and only if code_signing_configuration names a monitor. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
-    },
-    {
-      "original": "0xfffffe000b132aec",
-      "note": "Hands selector 55 and two arguments to the TXM monitor. Image4 calls it near \"local policy\", and only if code_signing_configuration names a monitor. In the sorted imports the names of 54, 55, 53 and 52 follow in this order between _image4_v2_interface_register and _lck_grp_alloc_init. No public source has them."
-    }
-  ]
+  "unconfirmed": []
 }
