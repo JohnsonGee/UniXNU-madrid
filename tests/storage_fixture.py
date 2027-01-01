@@ -7,6 +7,7 @@ The tables are written here from the UEFI specification, apart from the reader i
 """
 import ctypes
 from ctypes import POINTER, c_bool, c_uint, c_uint8, c_uint16, c_uint32, c_uint64
+import hashlib
 import random
 import struct
 import uuid
@@ -135,6 +136,16 @@ def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, p
     put(blocks - 1, header({**fields, "self": blocks - 1, "other": 1, "list": blocks - 1 - span, **(backup or {})},
                            block, size))
     return data
+
+
+def file_map(found, place, extents, blocks, *, flags=0, tail=b"", **fields):
+    """A map for links/FileMap.c. extents has (place in the file, place in the partition, blocks)."""
+    fields = {"magic": b"MDRFILE1", "disk": bytes(found.disk), "partition": bytes(place.id),
+              "first": place.first, "last": place.first + place.blocks - 1, "blocks": blocks,
+              "block_bytes": found.unit.block_bytes, "flags": flags, "count": len(extents), "reserved": 0, **fields}
+    magic = fields.pop("magic")
+    body = struct.pack("<16s16sQQQIIII", *fields.values()) + b"".join(struct.pack("<QQQ", *e) for e in extents) + tail
+    return magic + hashlib.sha256(body).digest() + body
 
 
 def contents(data, block, seed):

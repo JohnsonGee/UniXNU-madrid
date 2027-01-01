@@ -19,6 +19,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **分区表**（`partition_table`）：用按规范另写的合成分区表检查[读取和拒绝条件](storage.md)，装有 `sfdisk` 时再对照它生成的表。
 - **只读磁盘**（`storage_disk`、`block_device`）：把合成的分区变成[磁盘](storage.md#只读磁盘s2)，用模拟的 IOKit 发布，逐块读回。检查写入、越界、并发、断开和每一步失败。
+- **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
