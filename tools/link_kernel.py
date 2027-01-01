@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 
 from build import TRIPLE, UNIXNU, unixnu_options
 import hid_bindings as hid
+import host
 import iokit
 from tree import require
 
@@ -38,7 +38,7 @@ def check_map(lines):
 
 def kernel_names(kernel, mode):
     # Preserve unfamiliar bytes: dropping them could turn a different name into an expected symbol.
-    raw = subprocess.check_output(["xcrun", "nm", "-j", mode, kernel])
+    raw = subprocess.check_output([*host.NM, "-j", mode, kernel])
     return {line.decode("utf8", "surrogateescape") for line in raw.splitlines()}
 
 
@@ -77,15 +77,14 @@ def verify(work):
 
 def build():
     args = unixnu_options()
-    driver = UNIXNU / "unixnu"
-    subprocess.run([driver, "defconfig", "madrid_defconfig", *args], cwd=UNIXNU, check=True)
+    subprocess.run(host.driver("defconfig", "madrid_defconfig", *args), cwd=UNIXNU, check=True)
     ctx = iokit.cli.Context(iokit.cli.parser().parse_args(["status", *args]))
     out = ctx.tree / "build/madrid"
     # A previous link map or object manifest must never satisfy a new build.
     for name in ("kernel.map", "iokit.json"):
         (out / name).unlink(missing_ok=True)
     try:
-        subprocess.run([driver, "build", "kernel", "--skip-prelink", *args], cwd=UNIXNU, check=True)
+        subprocess.run(host.driver("build", "kernel", "--skip-prelink", *args), cwd=UNIXNU, check=True)
     finally:
         if (out / "iokit.json").is_file():
             print((out / "iokit.json").read_text(), flush=True)
@@ -93,7 +92,6 @@ def build():
 
 
 if __name__ == "__main__":
-    if sys.platform != "darwin":
-        sys.exit("The native Madrid kernel build requires Xcode on macOS.")
+    host.require_kernel()
     require(iokit.git(UNIXNU, "rev-parse", "HEAD") == iokit.CORE_PIN[1], "UniXNU revision")
     build()

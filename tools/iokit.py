@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""Build Madrid's IOKit objects on macOS from the DEVELOPMENT kernel's C++ compile record."""
+"""Build Madrid's IOKit objects from the DEVELOPMENT kernel's C++ compile record."""
 import argparse
 import json
 import os
@@ -15,6 +15,7 @@ import tomllib
 
 from build import INCLUDE, PACKAGE, ROOT, SOC, TRIPLE, UNIXNU, unixnu_options
 import hid_bindings as hid
+import host
 from setup import UNIXNU as CORE_PIN, git
 from tree import require
 from unixnu import cli, kernel, patches
@@ -52,7 +53,7 @@ def bootstrap():
     modules = cli.prepare(ctx, ["kernel"])
     for name, commit in pins().items():
         PINNED(ctx.tree / "refer" / name, commit)
-    env = {**os.environ, **kernel.xnu_env(ctx), **kernel.version_env(modules, ctx),
+    env = {**os.environ, **host.kernel_env(ctx), **kernel.xnu_env(ctx), **kernel.version_env(modules, ctx),
            "JOBS": str(ctx.jobs), "XNU_BOOTSTRAP": "1", "XNU_BOOT_PROGRESS": "0"}
     env["UNIXNU_PATCH_LIST"] = str(patches.prepare(ctx, modules, env=env))
     log = ctx.work / "iokit-bootstrap.log"
@@ -127,6 +128,7 @@ def build(tree):
         (include / "IOKit/hid").symlink_to(family / "IOHIDFamily")
         (include / "IOKit/hidsystem").symlink_to(family / "IOHIDSystem/IOKit/hidsystem")
         shutil.copyfile(sdk / "usr/include/TargetConditionals.h", include / "TargetConditionals.h")
+        host.hid_headers(tree, include)
         for filename in ("Peripherals.cpp", "Battery.cpp", "MdrDigitizer.cpp", hid.PATH.name):
             source = PACKAGE / "iokit" / filename
             name = source.stem
@@ -161,8 +163,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tree", type=Path, help="reuse a prepared UniXNU tree, skipping bootstrap")
     options = parser.parse_args()
-    if sys.platform != "darwin":
-        sys.exit("The IOKit object build requires Xcode on macOS.")
+    host.require_kernel()
     require(git(UNIXNU, "rev-parse", "HEAD") == CORE_PIN[1], "UniXNU revision")
     PINNED(SOC, tomllib.loads((ROOT / "unixnu.lock").read_text())["source"]["sm8975"]["commit"])
     build(options.tree.resolve() if options.tree else bootstrap())

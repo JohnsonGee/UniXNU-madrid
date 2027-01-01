@@ -16,16 +16,14 @@ from pathlib import Path
 import subprocess
 import sys
 
+from host import AR, CLANG, NM
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "package"
 TRIPLE = "arm64e-apple-ios27.0"
 KERNEL_FLAGS = ["-target", TRIPLE, "-Oz", "-mkernel", "-DMDR_KERNEL=1", "-ffreestanding", "-mgeneral-regs-only",
                 "-fno-common"]
 WARNINGS = ["-Wall", "-Wextra", "-Werror"]
-# The kernel driver may put Homebrew's LLVM ahead of the active Xcode toolchain.
-CLANG = ["xcrun", "--sdk", "iphoneos", "clang"] if sys.platform == "darwin" else ["clang"]
-NM = ["xcrun", "nm"] if sys.platform == "darwin" else ["llvm-nm"]
-AR = ["xcrun", "ar"] if sys.platform == "darwin" else ["llvm-ar"]
 
 
 def sibling(variable, name):
@@ -40,9 +38,10 @@ SMMU, SPI = UNIXNU / "kits/ArmSmmu4K", UNIXNU / "drivers/QcomGeniSpi"
 INCLUDE = [PACKAGE, KITS, SMMU, SPI]
 
 
-def unixnu_options(out=ROOT / "build/unixnu"):
+def unixnu_options(out=None):
     """The device, the output and the local SoC repository, for every command of UniXNU. The bootstrap of
-    the IOKit objects and the kernel link have to work in the same tree."""
+    the IOKit objects and the kernel link have to work in the same tree. UNIXNU_OUT puts that somewhere else."""
+    out = out or os.environ.get("UNIXNU_OUT") or ROOT / "build/unixnu"
     return ["-D", str(ROOT), "--out", str(out), "--local-module", f"soc:sm8975={SOC}"]
 
 
