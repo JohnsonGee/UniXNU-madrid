@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from build import ROOT, SOC, TRIPLE, UNIXNU
+from build import TRIPLE, UNIXNU, unixnu_options
 import hid_bindings as hid
 import iokit
 from tree import require
@@ -76,7 +76,7 @@ def verify(work):
 
 
 def build():
-    args = ["-D", str(ROOT), "--out", str(ROOT / "build/unixnu"), "--local-module", f"soc:sm8975={SOC}"]
+    args = unixnu_options()
     driver = UNIXNU / "unixnu"
     subprocess.run([driver, "defconfig", "madrid_defconfig", *args], cwd=UNIXNU, check=True)
     ctx = iokit.cli.Context(iokit.cli.parser().parse_args(["status", *args]))

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import tomllib
 
-from build import INCLUDE, PACKAGE, ROOT, SOC, TRIPLE, UNIXNU
+from build import INCLUDE, PACKAGE, ROOT, SOC, TRIPLE, UNIXNU, unixnu_options
 import hid_bindings as hid
 from setup import UNIXNU as CORE_PIN, git
 from tree import require
@@ -46,7 +46,7 @@ def stopped_at_link(log, filelist):
 
 def bootstrap():
     """Run just UniXNU's first pass. Board archives do not exist at this point."""
-    args = ["-D", str(ROOT), "--out", str(ROOT / "build/unixnu"), "--local-module", f"soc:sm8975={SOC}"]
+    args = unixnu_options()
     cli.cmd_defconfig(cli.Context(cli.parser().parse_args(["defconfig", "madrid_defconfig", *args])))
     ctx = cli.Context(cli.parser().parse_args(["build", "kernel", *args]))
     modules = cli.prepare(ctx, ["kernel"])

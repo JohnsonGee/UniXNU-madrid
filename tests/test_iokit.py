@@ -15,8 +15,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from sequence import KERNEL_FLAGS, ROOT, compile_all, symbols
+from sequence import KERNEL_FLAGS, compile_all, symbols
 import armcpu
+from build import unixnu_options
 import iokit
 import link_kernel as link
 
@@ -25,8 +26,7 @@ class IOKit(unittest.TestCase):
     def test_profile(self):
         # Resolve the same layers on a clean checkout without fetching or changing submodules.
         with tempfile.TemporaryDirectory() as out:
-            args = ["status", "-D", str(ROOT), "--out", out, "--local-module", f"soc:sm8975={iokit.SOC}"]
-            ctx = iokit.cli.Context(iokit.cli.parser().parse_args(args))
+            ctx = iokit.cli.Context(iokit.cli.parser().parse_args(["status", *unixnu_options(out)]))
             modules = iokit.cli.feeds.resolve(ctx)
             for name, commit in iokit.pins().items():
                 self.assertEqual(modules["refer", name].source["commit"], commit)
@@ -56,7 +56,7 @@ class IOKit(unittest.TestCase):
 
     def test_native_plan(self):
         with tempfile.TemporaryDirectory() as out:
-            args = ["-D", str(ROOT), "--out", out, "--local-module", f"soc:sm8975={iokit.SOC}"]
+            args = unixnu_options(out)
             cli = iokit.cli
             cli.cmd_defconfig(cli.Context(cli.parser().parse_args(["defconfig", "madrid_defconfig", *args])))
             ctx = cli.Context(cli.parser().parse_args(["build", "kernel", "--skip-prelink", *args]))
