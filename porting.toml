@@ -22,6 +22,7 @@ completion = ["tools/check.py passes on a clean checkout, and ./unixnu status re
 limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKeyStoreState are selected but not linked."]
 next_action = ["Use ./unixnu to link the kernel with libmdr.a, libmdr-charging.a and the four IOKit objects (K2)."]
 evidence = [
+  { kind = "host", reference = "https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53178793101/job/164677508844", result = "The first final link failed on seven optional weak imports in ArmCpu. The board archives and IOKit objects compiled, with no unresolved Madrid symbols in the linker diagnostic.", command = "python3 tools/link_kernel.py", revision = "00588bd363f5099c6d5a86c96d23dd56deef46aa" },
   { kind = "host", reference = "https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53179759526/job/164680540938", result = "All 212 tests passed on a clean Windows checkout. Ubuntu passed 192, including the 37 new offline checks, and skipped the 20 requiring private charging modules.", command = "python3 tools/check.py", revision = "5b561463c58ea93336bf92761183a0bd390f277d" },
   { kind = "host", reference = "docs/testing.md", result = "A clean Windows checkout passed 175 tests with AOSP mkbootimg android-16.0.0_r1 and the local charging emulator inputs. The native link plan and rejection of missing map entries were tested on the host.", command = "python3 tools/check.py", revision = "00588bd363f5099c6d5a86c96d23dd56deef46aa" },
   { kind = "host", reference = "https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141/job/164670228207", result = "Xcode 26.6 on macOS 26.7.3 compiled the four arm64e iOS 27.0 objects against XNU 12377.121.6. The imports and definitions of the five digitizer calls matched. All 51 thunks and the deferred initializer were present.", command = "python3 tools/setup.py && python3 tools/iokit.py", revision = "b916caf72d8dae9cfe7ac69f15662901a74264c2" },
@@ -51,13 +52,13 @@ evidence = [
 id = "cpu"
 status = "implemented"
 components = ["ArmDTPlatform", "ArmCpu"]
-paths = ["package/cpu/**"]
+paths = ["package/cpu/**", "tools/armcpu.py"]
 inputs = ["Eight CPUs, GICv3 and the 19.2 MHz timer, described in dts/sm8975.dtsi of the SoC repository."]
 configuration = ["dts/madrid.dts includes the shared description. CONFIG_XNU_ARM_DT_PLATFORM and CONFIG_XNU_ARMCPU are set."]
 procedure = ["Run python3 tools/check.py in the SoC repository, which compiles the description and checks CPUs, interrupt controller and timer."]
-findings = ["IPCC signals arrive on an extended SPI, which ArmCpu does not support. The links to other processors poll.", "The pinned ArmCpu 3c8744f and its main branch at eac4e92 of 2026-12-28 dispatch INTID 32 to 1023 only. Task H5 waits for a version with the extended range from 4096."]
+findings = ["The static link needs explicit handling of seven unprovided weak imports in ArmCpu 3c8744f. tools/armcpu.py compiles a temporary copy with those presence checks set to false and rejects any remaining reference.", "IPCC signals arrive on an extended SPI, which ArmCpu does not support. The links to other processors poll.", "The pinned ArmCpu 3c8744f and its main branch at eac4e92 of 2026-12-28 dispatch INTID 32 to 1023 only. Task H5 waits for a version with the extended range from 4096."]
 completion = ["Every CPU starts, and timer and IPI work on each of them."]
-limits = ["Only the description exists. No CPU was started."]
+limits = ["Platform sleep and PSCI idle callbacks are unavailable. No CPU was started."]
 next_action = ["Boot the kernel of task K2 in QEMU with the description of this board."]
 evidence = [
   { kind = "source", reference = "dts/madrid.dts", result = "The board uses the CPU, interrupt and timer description of the SoC repository." },

@@ -36,12 +36,18 @@ patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches
 # UniXNU builds the selected components first. The second pass of the provider
 # needs the first archive to find the symbols that XNU already defines.
 archives = [
+  "device:tools/armcpu.py",
   "device:tools/build.py build/madrid",
   "device:tools/iokit.py --tree .",
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",
   "build-libpthread-kernel.py",
 ]
+
+# The static link cannot resolve absent weak imports. Compile the same driver
+# with the unprovided platform sleep and PSCI idle paths disabled.
+[kernel.embedded_components]
+ArmCpu = "device:tools/armcpu.py"
 
 # Native-only staging for `unixnu build kernel --skip-prelink` (K2).
 [kernel.prelink]

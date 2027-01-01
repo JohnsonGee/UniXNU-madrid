@@ -4,13 +4,16 @@
 """Check the macOS object builder without requiring an SDK or a kernelcache."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 from struct import pack
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from sequence import KERNEL_FLAGS, ROOT, compile_all, symbols
+import armcpu
 import iokit
 import link_kernel as link
 
@@ -46,7 +49,10 @@ class IOKit(unittest.TestCase):
             cli.cmd_defconfig(cli.Context(cli.parser().parse_args(["defconfig", "madrid_defconfig", *args])))
             ctx = cli.Context(cli.parser().parse_args(["build", "kernel", "--skip-prelink", *args]))
             cli.feeds.resolve(ctx)
-            plan = [entry for kind, entry in iokit.kernel.archive_plan(ctx) if kind == "script"]
+            full = iokit.kernel.archive_plan(ctx)
+            self.assertNotIn("ArmCpu", [entry["id"] for kind, entry in full if kind == "component"])
+            plan = [entry for kind, entry in full if kind == "script"]
+            self.assertEqual(plan.count("device:tools/armcpu.py"), 1)
             self.assertIn("device:tools/build.py build/madrid", plan)
             self.assertIn("device:tools/iokit.py --tree .", plan)
             self.assertIn("build-libpthread-kernel.py", plan)
@@ -58,6 +64,48 @@ class IOKit(unittest.TestCase):
             expected = [*("-Wl,-force_load,tree/build/madrid/" + n for n in link.LIBRARIES),
                         *("tree/build/madrid/" + n for n in link.OBJECTS), "-Wl,-map,tree/build/madrid/kernel.map"]
             self.assertEqual(flags.split(), expected)
+
+    def test_armcpu(self):
+        driver = iokit.UNIXNU / "drivers/ArmCpu"
+        self.assertEqual(iokit.git(driver, "rev-parse", "HEAD"), armcpu.REVISION)
+        original = (driver / "ArmCpu.cpp").read_text("utf8")
+        selected = armcpu.without_optional_hooks(original)
+        self.assertEqual(selected.count("false &&") - original.count("false &&"), 7)
+        for name in armcpu.STATE + armcpu.HOOKS:
+            with self.assertRaisesRegex(ValueError, name):
+                armcpu.without_optional_hooks(original.replace("&" + name, "&other"))
+        with self.assertRaises(ValueError):
+            armcpu.without_optional_hooks(original * 2)
+
+    def test_armcpu_archive(self):
+        # A real arm64e compile and archive with a small stand-in for the optional ArmCpu imports.
+        hooks = "".join(f'extern "C" void (*{name})() __attribute__((weak_import));\n' for name in armcpu.HOOKS)
+        states = "".join(f'extern "C" volatile int {name} __attribute__((weak_import));\n' for name in armcpu.STATE)
+        body = "".join(f"if (flag && &{name} && flag) {name}();\n" for name in armcpu.HOOKS)
+        body += "".join(f"if (&{name} != nullptr && {name}) return 1;\n" for name in armcpu.STATE)
+        with tempfile.TemporaryDirectory() as out, patch.dict(os.environ, UNIXNU_XNU_ARCH="arm64e",
+                                                             UNIXNU_IOS_VERSION="27.0"):
+            tree = Path(out)
+            src = tree / "drivers/ArmCpu/ArmCpu.cpp"
+            src.parent.mkdir(parents=True)
+            text = hooks + states + 'extern "C" int test(int flag) {\n' + body + 'return flag;\n}\n'
+            src.write_text(text)
+            recipe = tree / iokit.RECIPE
+            recipe.parent.mkdir(parents=True)
+            # Keep the host clang flag through the recipe's filtering of -W arguments.
+            (tree / "host.rsp").write_text("-Wno-unknown-warning-option\n")
+            recipe.write_text(json.dumps(dict(directory=out, file="test.cpp",
+                                              arguments=["clang", "@host.rsp", *KERNEL_FLAGS, "-c", "test.cpp",
+                                                         "-o", "test.o"])))
+            archive = tree / "build/armcpu/libArmCpu.a"
+            with patch.object(iokit, "PINNED"):
+                armcpu.build(tree)
+                self.assertEqual(src.read_text(), text)
+                self.assertEqual(symbols([archive]), (["_test"], set()))
+                with patch.object(armcpu, "without_optional_hooks", side_effect=lambda code: code):
+                    with self.assertRaisesRegex(ValueError, "unresolved optional"):
+                        armcpu.build(tree)
+                self.assertFalse(archive.exists())
 
     def test_link_map(self):
         inputs = ["libmdr.a(board-Board.o)", "libmdr-charging.a[4](linux-LinuxRuntime.o)", *link.OBJECTS]
