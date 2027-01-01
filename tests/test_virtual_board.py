@@ -1,0 +1,395 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""Check the virtual board for the first start of XNU: against QEMU, the phone, ArmCpu and the real driver.
+
+No XNU runs here. Everything that needs QEMU is skipped without it, see docs/virtual-board.md."""
+from functools import cache
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all
+import board
+import boot_layout
+from boot_log import STAGES
+from build import UNIXNU
+from memory_map import Region
+import qemu
+from tree import BOARD_DTS, Tree, board_tree, compile_dts, require
+from unixnu.devicetree import physical, registers
+from unixnu.util import Error
+
+VIRT = ROOT / "tests/virtual_board/virt.dts"
+GIC, KERNEL_MIB = 3, 256
+# What `-M virt,gic-version=3 -cpu max -m 2048` of QEMU 10.0.13 has. test_machine compares it with the QEMU at hand.
+MACHINE = {
+    "memory": [(0x40000000, 0x80000000)], "cpus": [0], "psci": ["hvc"], "gic": "arm,gic-v3",
+    "gic registers": [(0x8000000, 0x10000), (0x80a0000, 0xf60000)], "interrupt cells": 3,
+    "timer": [(1, 13, 4), (1, 14, 4), (1, 11, 4), (1, 10, 4)],
+    "serial": [(0x9000000, 0x1000)], "serial interrupt": [(0, 1, 4)],
+    "serial clocks": [("uartclk", 24000000), ("apb_pclk", 24000000)]}
+CNTFRQ = 1000000000
+# The registers of QEMU that change something when they are read or written, from the GIC to the last virtio device
+DEVICES = (0x8000000, 0xa004000)
+# The window of the XNU image in the log of B1, see docs/testing.md
+B1_WINDOW = (0x4a000000, KERNEL_MIB << 20)
+# Everything that may be in the tree. Any other name is a device that this board does not have.
+KNOWN = {"xiaomi,madrid", "unixnu,madrid-virtual", "arm,armv8", "arm,psci-1.0", "arm,armv8-timer", "fixed-clock",
+         "arm,gic-v3", "arm,pl011", "arm,primecell", "xiaomi,madrid-peripherals"}
+HEADERS = ("IOKit/IOBufferMemoryDescriptor.h", "IOKit/IODeviceTreeSupport.h", "IOKit/IOLib.h", "IOKit/IOService.h",
+           "IOKit/IOTimerEventSource.h", "IOKit/IOWorkLoop.h", "kern/clock.h", "libkern/c++/OSData.h")
+IDLE = "MdrPeripherals: no touch controller is confirmed"
+
+
+def overlap(one, other):
+    return one[0] < other[0] + other[1] and other[0] < one[0] + one[1]
+
+
+def triples(node, key="interrupts"):
+    cells = node.cells(key)
+    require(cells and len(cells) % 3 == 0, f"{node.name}: {key}")
+    return list(zip(*[iter(cells)] * 3))
+
+
+def resources(tree):
+    """What a tree says about the machine, in the form of MACHINE. A missing property is an error."""
+    def one(name):
+        found = [node for node in tree.nodes.values() if name in node.strings("compatible") and node.enabled()]
+        require(len(found) == 1, f"{len(found)} nodes with {name}")
+        return found[0]
+
+    gics = [node for node in tree.nodes.values() if "interrupt-controller" in node.properties
+            and node.strings("compatible")[0] in ("arm,gic-v3", "arm,cortex-a15-gic")]
+    require(len(gics) == 1, "no GIC")
+    gic, timer, serial = gics[0], one("arm,armv8-timer"), one("arm,pl011")
+    for node in (timer, serial):
+        above = node
+        while above and "interrupt-parent" not in above.properties:
+            above = above.parent
+        require(above and tree.reference(above, "interrupt-parent")[0] is gic, f"{node.name}: no way to the GIC")
+    cpus = [node for path, node in tree.nodes.items() if path.startswith("/cpus/") and node.enabled()
+            and node.strings("device_type") == ["cpu"] and node.strings("compatible")]
+    memory = [node for node in tree.nodes.values() if node.strings("device_type") == ["memory"]]
+    require(cpus and len(memory) == 1, "no CPU or not one memory")
+    clocks = [clock.scalar("clock-frequency") for clock, _ in tree.references(serial, "clocks")]
+    names = serial.strings("clock-names")
+    require(names and len(names) == len(clocks), "serial clocks")
+    return {"memory": registers(memory[0]), "cpus": [node.scalar("reg") for node in cpus],
+            "psci": one("arm,psci-1.0").strings("method"), "gic": gic.strings("compatible")[0],
+            "gic registers": registers(gic), "interrupt cells": gic.scalar("#interrupt-cells"),
+            "timer": triples(timer), "serial": registers(serial), "serial interrupt": triples(serial),
+            "serial clocks": list(zip(names, clocks))}
+
+
+def phone_registers(tree):
+    """Every register range of the phone that the CPU can reach, with the path of its node."""
+    found = []
+    for path, node in tree.nodes.items():
+        if path.startswith("/soc/") and "reg" in node.properties:
+            try:
+                found += [(path, (physical(node.parent, base, size), size)) for base, size in registers(node) if size]
+            except Error:
+                continue   # the address on a bus such as SPI or SPMI
+    return found
+
+
+def windows(tree):
+    return [tuple(int(value, 16) for value in row) for row in board.windows(tree)]
+
+
+def check(tree, phone):
+    """Refuse a virtual board that differs from QEMU, or that has anything of the phone but the one node."""
+    root = tree["/"].strings("compatible")
+    require("xiaomi,madrid" in root and "linux,dummy-virt" not in root, f"board {root}")
+    forbidden = [*phone_registers(phone), *(("a window of the driver", row) for row in windows(phone))]
+    for path, node in tree.nodes.items():
+        names = set(node.strings("compatible"))
+        require(names <= KNOWN, f"{path}: unknown {sorted(names - KNOWN)}")
+        if "reg" not in node.properties or path.startswith("/cpus/") or node.strings("device_type") == ["memory"]:
+            continue
+        for base, size in registers(node):
+            row = physical(node.parent, base, size), size
+            hit = next((name for name, other in forbidden if overlap(row, other)), None)
+            require(hit is None, f"{path}: {base:#x} belongs to the phone, {hit}")
+    exported = {node.strings("unixnu,adt-name")[0]: node for node in tree.nodes.values()
+                if "unixnu,adt-name" in node.properties}
+    require(exported.keys() == {"intc", "uart0", "madrid-peripherals"}, f"exports {sorted(exported)}")
+    here, there = tree["/peripherals"], phone["/peripherals"]
+    require(here.enabled() and {**here.properties, "status": b"disabled\0"} == there.properties,
+            "/peripherals differs from dts/madrid.dts")
+    require(tree["/cpus"].scalar("timebase-frequency") == CNTFRQ, "timebase")
+    found = resources(tree)
+    for key, value in MACHINE.items():
+        require(found[key] == value, f"{key}: QEMU has {value}, the tree {found[key]}")
+
+
+def adt(source=VIRT, memory=MACHINE["memory"][0], window=KERNEL_MIB << 20):
+    """The kernel.macho.adt for a device tree. DarwinBoot chooses the address of the window."""
+    with patch.object(boot_layout, "BOARD_DTS", source):
+        return boot_layout.generate_adt(Region("test", "memory", *memory), Region("test", "XNU", 0, window),
+                                        {"environment": "main", "sidecars": {}})
+
+
+@cache
+def virtual():
+    return boot_layout.read_adt(adt())
+
+
+def map_gic(nodes):
+    """The conditions of ArmCpu::mapGic in UniXNU. Returns the addresses and sizes of both parts."""
+    bus, gic = nodes["/arm-io"]["ranges"], nodes["/arm-io/intc"]
+    require(gic["compatible"] == b"arm,gic-v3\0", "ArmCpu takes a GICv3 only")
+    require(len(bus) == 24 and len(gic["reg"]) == 32, "size of ranges or reg")
+    child, parent, length = struct.unpack("<3Q", bus)
+    dist, dist_size, redist, redist_size = struct.unpack("<4Q", gic["reg"])
+    require(dist_size >= 0x10000 and redist_size >= 0x20000, "a part of the GIC is too small")
+    for start, size in ((dist, dist_size), (redist, redist_size)):
+        require(child <= start and start + size <= child + length, "the GIC is outside of arm-io")
+    return [(parent + dist - child, dist_size), (parent + redist - child, redist_size)]
+
+
+def personalities(text):
+    """The whole entries of gIOKernelConfigTables in the parts of the file that a patch shows, as they are after it."""
+    after = "\n".join(re.findall(r'^[+ ]\s*"(.*)"\s*$', text, re.M))
+    return [dict(re.findall(r"'(\w+)'\s*=\s*'?([^';]+)'?;", entry)) for entry in re.findall(r"\{(.*?)\}", after, re.S)]
+
+
+class VirtualBoard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.phone = board_tree()
+        cls.tree = Tree(compile_dts(VIRT))
+
+    def changed(self, *edits):
+        """The virtual board with a few places of its source changed."""
+        text = VIRT.read_text("utf8")
+        for old, new in edits:
+            self.assertEqual(text.count(old), 1, old)
+            text = text.replace(old, new)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "virt.dts"
+            source.write_text(text, "utf8")
+            return Tree(compile_dts(source))
+
+    def test_accepted(self):
+        check(self.tree, self.phone)
+
+    def test_refused(self):
+        """One wrong value at a time: registers of the phone, more devices, wrong names, and what QEMU has."""
+        end = '        status = "okay";\n    };\n'
+        other = ' {{ compatible = "{}"; {} }};\n'
+        serial = "reg = <0 0x9000000 0 0x1000>;"
+        for message, *edit in (
+                ("belongs to the phone", serial, "reg = <0 0xa94000 0 0x1000>;"),
+                ("belongs to the phone", serial, "reg = <0 0xc400000 0 0x1000>;"),
+                ("belongs to the phone", "reg = <0 0x8000000 0 0x10000>,", "reg = <0 0x17000000 0 0x10000>,"),
+                ("unknown.*madrid-charger", end, end + "charger" + other.format(
+                    "xiaomi,madrid-charger", 'unixnu,adt-name = "madrid-charger"; status = "okay";')),
+                ("unknown.*madrid-charger", end, end + "charger" + other.format(
+                    "xiaomi,madrid-charger", 'status = "disabled";')),
+                ("unknown.*ufshc", end, end + "ufs" + other.format("qcom,ufshc", "")),
+                ("exports", end, end + "rtc" + other.format("arm,pl011", 'unixnu,adt-name = "rtc";')),
+                ("exports", '        unixnu,adt-name = "uart0";\n', ""),
+                ("board", '"xiaomi,madrid", ', ""),
+                ("board", '"unixnu,madrid-virtual"', '"linux,dummy-virt"'),
+                ("differs from dts/madrid", 'status = "okay"', 'status = "disabled"'),
+                ("unknown.*madrid-peripheral'", '"xiaomi,madrid-peripherals"', '"xiaomi,madrid-peripheral"'),
+                ("exports", 'adt-name = "madrid-peripherals"', 'adt-name = "peripherals"'),
+                ("differs from dts/madrid", 'status = "okay"', 'reg = <0 0x10000000 0 0x1000>; status = "okay"'),
+                ("timebase", "timebase-frequency = <1000000000>", "timebase-frequency = <19200000>"),
+                ("timebase", "        timebase-frequency = <1000000000>;\n", ""),
+                ("memory: QEMU has", "0 0x80000000>", "0 0x40000000>"),
+                ("no CPU", 'device_type = "cpu";', ""),
+                ("cpus: QEMU has", "cpu@0 {", 'cpu@1 { device_type = "cpu"; compatible = "arm,armv8"; reg = <1>; };'
+                                              "\n        cpu@0 {"),
+                ("psci: QEMU has", '"hvc"', '"smc"'),
+                ("gic registers: QEMU has", "0 0x80a0000", "0 0x80c0000"),
+                ("0 nodes with arm,armv8-timer", 'compatible = "arm,armv8-timer";', ""),
+                ("timer: QEMU has", "<1 11 4>", "<1 12 4>"),
+                ("interrupts", "        interrupts = <1 13 4>, <1 14 4>, <1 11 4>, <1 10 4>;\n", ""),
+                ("Missing interrupt-parent", "    interrupt-parent = <&intc>;\n", ""),
+                ("serial: QEMU has", serial, "reg = <0 0x9040000 0 0x1000>;"),
+                ("serial interrupt: QEMU has", "<0 1 4>", "<0 2 4>"),
+                ("interrupts", "        interrupts = <0 1 4>;\n", ""),
+                ("serial clocks", "        clocks = <&clk24mhz>, <&clk24mhz>;\n", ""),
+                ("serial clocks: QEMU has", "<24000000>", "<19200000>")):
+            with self.subTest(message, edit=edit), self.assertRaisesRegex((ValueError, Error), message):
+                check(self.changed(edit), self.phone)
+
+    def test_windows(self):
+        """The driver maps addresses of the phone. None is a device of QEMU, and two are in its memory."""
+        rows = windows(self.phone)
+        self.assertEqual(len(rows), 13)
+        devices = DEVICES[0], DEVICES[1] - DEVICES[0]
+        self.assertFalse([row for row in rows if overlap(row, devices)])
+        for row in MACHINE["gic registers"] + MACHINE["serial"]:
+            self.assertTrue(devices[0] <= row[0] and row[0] + row[1] <= sum(devices))
+        memory = [row for row in rows if overlap(row, MACHINE["memory"][0])]
+        self.assertEqual(memory, [(0x81c60000, 0x20000), (0x82700000, 0x400000)])
+        # XNU must not own these two, or the driver would map memory of the kernel once more, uncached.
+        self.assertFalse([row for row in memory if overlap(row, B1_WINDOW)])
+        self.assertTrue([row for row in memory if overlap(row, (0x80000000, KERNEL_MIB << 20))])
+
+    def test_apple_tree(self):
+        """UniXNU turns the board into a tree that has what ArmDTPlatform and ArmCpu ask for."""
+        nodes = virtual()
+        self.assertEqual({path for path in nodes if path.startswith("/arm-io/")},
+                         {"/arm-io/intc", "/arm-io/uart0", "/arm-io/madrid-peripherals"})
+        self.assertEqual(map_gic(nodes), MACHINE["gic registers"])
+        self.assertEqual(nodes["/arm-io/madrid-peripherals"],
+                         {"name": b"madrid-peripherals\0", "compatible": b"xiaomi,madrid-peripherals\0"})
+        self.assertIn(b"xiaomi,madrid", nodes["/"]["compatible"].split(b"\0"))
+        self.assertLessEqual({"/cpus/cpu0", "/defaults", "/options"}, nodes.keys())
+        self.assertNotIn("/cpus/cpu1", nodes)
+        cpu, chosen = nodes["/cpus/cpu0"], nodes["/chosen"]
+        self.assertEqual((cpu["device_type"], cpu["reg"][:4]), (b"cpu\0", bytes(4)))
+        self.assertEqual(int.from_bytes(cpu["timebase-frequency"], "little"), CNTFRQ)
+        self.assertEqual(len(chosen["nvram-bank-size"]), 4)
+        self.assertTrue(chosen["nvram-proxy-data"])
+        base = struct.unpack("<3Q", nodes["/arm-io"]["ranges"])[1]
+        serial = nodes["/arm-io/uart0"]
+        self.assertEqual(struct.unpack("<2Q", serial["reg"]), (MACHINE["serial"][0][0] - base, 0x1000))
+        self.assertEqual(struct.unpack("<3I", serial["interrupts"]), MACHINE["serial interrupt"][0])
+
+    def test_interrupt_controller(self):
+        """ArmCpu refuses the GICv2 of B1, and it uses the virtual timer, not the physical one of B1."""
+        def changed(key, value):
+            return {**virtual(), "/arm-io/intc": {**virtual()["/arm-io/intc"], key: value}}
+
+        with self.assertRaisesRegex(ValueError, "GICv3 only"):
+            map_gic(changed("compatible", b"arm,cortex-a15-gic\0"))
+        for index, value in ((1, 0x1000), (3, 0x10000), (0, 1 << 40)):
+            reg = list(struct.unpack("<4Q", virtual()["/arm-io/intc"]["reg"]))
+            reg[index] = value
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                map_gic(changed("reg", struct.pack("<4Q", *reg)))
+        source = UNIXNU / "drivers/ArmCpu/ArmCpu.cpp"
+        if not source.exists():
+            self.skipTest("UniXNU has no drivers/ArmCpu, run tools/setup.py")
+        text = source.read_text("utf8")
+        self.assertIn('"arm,gic-v3", 11', text)
+        enabled = re.search(r"kSgiPpiEnable = 1U \| \(1U << (\d+)\);", text)
+        kind, number, _ = MACHINE["timer"][2]
+        self.assertEqual((kind, 16 + number), (1, int(enabled[1])))
+
+    def test_published_tree(self):
+        """The phone still gets no device of this port: both nodes stay off and the kernel sees neither."""
+        for name in ("/peripherals", "/charger"):
+            self.assertEqual(self.phone[name].strings("status"), ["disabled"])
+        nodes = boot_layout.read_adt(adt(BOARD_DTS, (1 << 32, 1 << 30)))
+        self.assertEqual([path for path in nodes if path.startswith("/arm-io/")], ["/arm-io/intc"])
+        self.assertEqual(map_gic(nodes)[0][0], 0x17000000)
+        self.assertFalse([path for path in nodes if "madrid" in path])
+        for path in (BOARD_DTS, ROOT / "board.toml", *(ROOT / "configs").iterdir()):
+            self.assertNotIn("virtual", path.read_text("utf8"), path)
+
+    def test_personality(self):
+        """IOKit starts a driver only for a personality. If there is one, it has to name the node."""
+        example = UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch"
+        found = {row["IOClass"]: row for row in personalities(example.read_text("utf8"))}
+        self.assertEqual(found["ArmDTPlatform"]["IONameMatch"], "device-tree")
+        self.assertEqual(found["ArmCpu"]["IOProviderClass"], "IOPlatformDevice")
+        rows = [row for folder in ("patches", "os-profiles") for series in sorted((ROOT / folder).rglob("series"))
+                for name in series.read_text("utf8").splitlines() if name.strip() and not name.startswith("#")
+                for row in personalities((series.parent / name.strip()).read_text("utf8"))
+                if row.get("IOClass", "").startswith("Mdr")]
+        for row in rows:
+            name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger"}[row["IOClass"]]
+            self.assertEqual(row["IOProviderClass"], "IOPlatformDevice")
+            # Without a name the battery would start on any node and read registers.
+            self.assertIn(row.get("IONameMatch"), (name, "xiaomi," + name))
+        if "MdrPeripherals" not in {row["IOClass"] for row in rows}:
+            self.skipTest("no patch has a personality for MdrPeripherals, so XNU cannot start it yet (K5)")
+
+
+class Driver(unittest.TestCase):
+    """The real iokit/Peripherals.cpp on stand-ins for IOKit. An access to any register ends the program."""
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(temp.cleanup)
+        out = Path(temp.name)
+        for name in HEADERS:
+            header = out / "xnu" / name
+            header.parent.mkdir(parents=True, exist_ok=True)
+            header.touch()
+        cls.program = out / "start.exe"
+        objects = compile_all([*BOARD, *ART, *GENERIC], ["-O1"], out)
+        subprocess.run(["clang++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", f"-I{out / 'xnu'}",
+                        *(f"-I{path}" for path in INCLUDE), ROOT / "tests/virtual_board/start.cpp", *objects,
+                        "-o", cls.program], check=True)
+        cls.windows = [f"window {base:#x} {size:#x}" for base, size in windows(board_tree())]
+
+    def start(self, case, compatible=None):
+        name = (compatible or virtual()["/"]["compatible"]).hex()
+        done = subprocess.run([self.program, case, name], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stderr, "")
+        return done.returncode, done.stdout.splitlines()
+
+    def test_idle(self):
+        """It starts, says that there is no touch controller, and never looks again. It reads no register."""
+        code, lines = self.start("idle")
+        started = "start 1, registered 1, stopped 0, timer 1"
+        self.assertEqual((code, lines), (0, [*self.windows, started, IDLE, "next 0"]))
+        self.assertTrue(dict(STAGES)["board"].search(IDLE))
+
+    def test_other_board(self):
+        """The name of the board in the root node decides, and a refusal leaves no line in the log."""
+        for name in (b"linux,dummy-virt\0", b"xiaomi,madrid2\0", b"unixnu,madrid-virtual\0", b"xiaomi,madrid"):
+            self.assertEqual(self.start("idle", name), (0, ["start 0, registered 0, stopped 0, timer 0"]), name)
+
+    def test_no_mapping(self):
+        self.assertEqual(self.start("no-map"), (0, [*self.windows[:5], "start 0, registered 0, stopped 1, timer 0"]))
+
+    def test_registers_are_noticed(self):
+        """With a charger the driver would read the phone's power tables, so the virtual board may not have one."""
+        code, lines = self.start("borrow")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(lines[-1], "next 0")
+
+
+@unittest.skipUnless(shutil.which("qemu-system-aarch64"), "needs qemu-system-aarch64")
+class Qemu(unittest.TestCase):
+    """The machine itself, stopped before its first instruction."""
+    def machine(self, gic=GIC):
+        machine = qemu.Machine(None, cpu="max", gic=gic)
+        machine.command.append("-S")
+        return machine
+
+    def dump(self, gic):
+        with tempfile.TemporaryDirectory() as folder:
+            blob = Path(folder) / "virt.dtb"
+            command = qemu.command(None, cpu="max", gic=gic)
+            command[command.index("-M") + 1] += f",dumpdtb={blob}"
+            subprocess.run([*command, "-display", "none"], check=True, capture_output=True, timeout=30)
+            return resources(Tree(blob.read_bytes()))
+
+    def test_machine(self):
+        self.assertEqual(self.dump(GIC), MACHINE)
+        older = self.dump(2)
+        self.assertEqual({key for key in MACHINE if older[key] != MACHINE[key]}, {"gic", "gic registers", "timer"})
+
+    def test_registers(self):
+        """Values that the device tree of QEMU lacks, and what is behind the windows of the driver."""
+        with self.machine() as machine:
+            ask = lambda line: machine.ask("human-monitor-command", **{"command-line": line})
+            self.assertEqual(machine.ask("qom-get", path="/machine/unattached/device[0]", property="cntfrq"), CNTFRQ)
+            # GICD_PIDR2, which ArmCpu reads before it takes the controller
+            self.assertEqual(int(ask("xp /1wx 0x800ffe8").split()[1], 16) >> 4 & 15, GIC)
+            view = next(part for part in ask("info mtree -f").split("FlatView #") if 'AS "memory"' in part)
+        rows = [(int(start, 16), int(end, 16) - int(start, 16) + 1, name) for start, end, name in re.findall(
+            r"^\s+([0-9a-f]{16})-([0-9a-f]{16}) \(prio .*?\): (\S+)", view, re.M)]
+        behind = {name for window in windows(board_tree()) for *row, name in rows if overlap(window, row)}
+        self.assertEqual(behind, {"virt.flash0", "gpex_mmio_window", "mach-virt.ram"})
+        stateful = [row for row in rows if DEVICES[0] <= row[0] < DEVICES[1]]
+        self.assertEqual(max(start + size for start, size, _ in stateful), DEVICES[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
