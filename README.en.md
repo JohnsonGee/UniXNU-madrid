@@ -24,6 +24,7 @@ Updated 2027-01-02.
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
 | Amplifiers, haptics | Power and identification | Setup and audio path |
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
+| Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
 | Kernel, firmware and boot image | Board configuration in place | Compile the IOKit services and link the kernel |
 

@@ -13,6 +13,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
+- **启动准备**（`boot_image`、`boot_log`、`preflight`）：用合成的镜像、日志和记录检查[第一次临时启动](first-boot.md)要用的工具，并随机破坏输入。装有 `mkbootimg` 时，再与它生成的镜像逐字节比较，没有时跳过这一项。
 
 修改[任务清单](roadmap.md)时可以单独运行 `python3 tools/check.py roadmap`。它会检查任务编号是否唯一、前置任务是否排在前面、状态是否符合依赖关系，以及推荐给新贡献者的任务能否开始。
 

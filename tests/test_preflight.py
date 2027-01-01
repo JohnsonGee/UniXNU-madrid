@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""One complete made-up record passes. Without any single field, or with a wrong one, the test on the phone stops."""
+import copy
+import datetime
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+import sequence   # finds the tools
+import boot_fixture as made
+import preflight
+
+TODAY = datetime.date.today()
+RELEASE = tomllib.loads(preflight.STOCK.read_text("utf8"))["release"]
+
+
+def toml(record):
+    def value(item):
+        if isinstance(item, bool):
+            return str(item).lower()
+        return f"'{item}'" if isinstance(item, str) else str(item)
+    return "\n".join(f"[{group}]\n" + "".join(f"{key} = {value(item)}\n" for key, item in entries.items())
+                     for group, entries in record.items())
+
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        content = {"boot.img": made.image(), "before.txt": b"current-slot: a\n", "stock.zip": b"firmware"}
+        for name, data in content.items():
+            (self.folder / name).write_bytes(data)
+        sums = {name: hashlib.sha256(data).hexdigest() for name, data in content.items()}
+        self.record = {
+            "test": {"date": TODAY, "commit": "0123456789" * 4, "approved": "fastboot boot boot.img"},
+            "phone": {"device": "madrid", "release": RELEASE, "state": "unlocked", "spare": True, "battery": 80},
+            "slots": {"current": "_a", "update_finished": True},
+            "backup": {"data_restored": True, "before": "before.txt", "before_sha256": sums["before.txt"]},
+            "image": {"path": "boot.img", "sha256": sums["boot.img"], "partition_bytes": 0x6000000},
+            "recovery": {"fastboot_keys": True, "package": "stock.zip", "package_sha256": sums["stock.zip"],
+                         "package_release": RELEASE},
+            "exit": {"forced_restart": True, "minutes": 5},
+        }
+
+    def problems(self, record=None):
+        return preflight.problems(self.record if record is None else record, self.folder, TODAY, made.BOARD, RELEASE)
+
+    def changed(self, name, value):
+        record, (group, key) = copy.deepcopy(self.record), name.split(".")
+        record[group][key] = value
+        return self.problems(record)
+
+    def names(self):
+        return [f"{group}.{key}" for group, entries in self.record.items() for key in entries]
+
+    def test_complete_record(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_every_field_is_needed(self):
+        for name in self.names():
+            with self.subTest(name):
+                record, (group, key) = copy.deepcopy(self.record), name.split(".")
+                del record[group][key]
+                for wrong in (self.problems(record), self.changed(name, "")):
+                    self.assertEqual(len(wrong), 1, wrong)
+                    self.assertTrue(wrong[0].startswith(f"{name} is missing"), wrong)
+        for group in self.record:
+            record = {key: value for key, value in self.record.items() if key != group}
+            self.assertEqual(len(self.problems(record)), len(self.record[group]))
+
+    def test_the_template_asks_for_the_same_fields_and_is_empty(self):
+        template = tomllib.loads(preflight.TEMPLATE.read_text("utf8"))
+        self.assertEqual({group: list(entries) for group, entries in template.items()},
+                         {group: list(entries) for group, entries in self.record.items()})
+        self.assertEqual(len(self.problems(template)), len(self.names()))
+
+    def test_refuses_wrong_answers(self):
+        day = datetime.timedelta(1)
+        for name, *values in (
+                ("test.date", TODAY + day, TODAY - 2 * day, str(TODAY), datetime.datetime.now()),
+                ("test.commit", "d4717d0", "x" * 40),
+                ("phone.device", "popsicle", "Madrid"),
+                ("phone.release", "OS4.0.38.0.XEOCNXM"),
+                ("phone.state", "locked"),
+                ("phone.spare", False, "true", 1),
+                ("phone.battery", 49, 101, True, "80"),
+                ("slots.current", "a", "_c"),
+                ("slots.update_finished", False),
+                ("backup.data_restored", False, "yes"),
+                ("backup.before", "none.txt", "."),
+                ("image.path", "none.img"),
+                ("image.partition_bytes", 4096, "0x6000000", 1 << 40),
+                ("recovery.fastboot_keys", False),
+                ("recovery.package", "none.zip"),
+                ("recovery.package_release", "OS4.0.36.0.XEOCNXM"),
+                ("exit.forced_restart", False),
+                ("exit.minutes", 0, 31, "5"),
+                ("image.sha256", "0" * 64, "A" * 64),
+                ("backup.before_sha256", "0" * 64),
+                ("recovery.package_sha256", "0" * 64)):
+            for value in values:
+                with self.subTest(name, value=value):
+                    wrong = self.changed(name, value)
+                    self.assertEqual(len(wrong), 1, wrong)
+                    self.assertTrue(wrong[0].startswith(name + " "), wrong)
+        self.assertEqual(self.changed("phone.serial", "1"), ["phone.serial is no field of the template"])
+        self.assertIn("note. is no field of the template", self.problems({**self.record, "note": "text"}))
+
+    def test_approval_covers_one_command(self):
+        for command in ("fastboot flash boot_b boot.img", "fastboot boot other.img", "fastboot boot boot.img && reboot",
+                        "fastboot set_active b", "fastboot  boot boot.img", "FASTBOOT BOOT boot.img"):
+            with self.subTest(command):
+                wrong, = self.changed("test.approved", command)
+                self.assertTrue(wrong.startswith("test.approved "), wrong)
+
+    def test_the_image_is_read(self):
+        def use(data, size=0x6000000):
+            (self.folder / "boot.img").write_bytes(data)
+            self.record["image"].update(sha256=hashlib.sha256(data).hexdigest(), partition_bytes=size)
+            return self.problems()
+
+        other = made.image(code=made.kernel(device_tree=made.tree("xiaomi,popsicle")))
+        for wrong, reason in ((use(other), "not for xiaomi,madrid"), (use(made.image()[:-1]), "the parts need"),
+                              (use(made.image(ramdisk=bytes(2 << 20)), 2 << 20), "the partition has"),
+                              (use(b""), "empty file")):
+            self.assertEqual(len(wrong), 1, wrong)
+            self.assertRegex(wrong[0], f"^image.path .*{reason}")
+
+    def test_command_line(self):
+        path = self.folder / "record.toml"
+        path.write_text(toml(self.record), "utf8")
+
+        def run():
+            return subprocess.run([sys.executable, preflight.__file__, path], capture_output=True, text=True)
+
+        done = run()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertTrue(done.stdout.endswith("\nfastboot boot boot.img\n"))
+        text = path.read_text("utf8")
+        path.write_text(re.sub("battery = .*", "battery = 20", text), "utf8")
+        done = run()
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("phone.battery has to be", done.stderr)
+        self.assertIn("STOP: 1 open points", done.stderr)
+        path.write_text(text.replace("battery = 80", "battery = 80\nbattery = 90"), "utf8")
+        self.assertEqual(run().returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
