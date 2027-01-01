@@ -9,7 +9,7 @@ K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[p
 ```sh
 python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
   --root com.apple.iokit.IOHIDFamily \
-  --max-span 234799104 "QEMU 虚拟板，256 MiB 窗口，没有其他随附文件" \
+  --max-span 503234560 "QEMU 虚拟板，512 MiB 窗口，没有其他随附文件" \
   --kernelcache-sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3 \
   --native-sha256 K2记录的摘要 > prelink.json
 ```
@@ -72,10 +72,10 @@ window_size − 32 MiB 尾部 − 16 KiB 启动参数 − ADT − 各随附文�
 
 | 使用处 | 上限 | 依据 |
 | --- | --- | --- |
-| QEMU 虚拟板 | 234,799,104 字节 | [虚拟板](virtual-board.md)的窗口是 256 MiB，没有其他随附文件，给 ADT 留 64 KiB。现在的 ADT 约 11 KiB |
+| QEMU 虚拟板 | 503,234,560 字节 | [虚拟板](virtual-board.md)的窗口定为 512 MiB，没有其他随附文件，给 ADT 留 64 KiB。现在的 ADT 约 11 KiB |
 | 手机 | **未知** | 要等 B2 取得真实交接数据，再由 B3 确定窗口和随附文件 |
 
-M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.py) 写的是第一行的值。[测试](../tests/test_prelink.py)用虚拟板的窗口、ADT 长度和 `boot_layout.py` 的放置顺序重新计算它。
+M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.py) 写的是第一行的值。它大于 `loader_span` 的 254 MiB，所以在虚拟板上真正起限制作用的是后者。窗口取 512 MiB 是为了给 XNU 留出可用内存，是否够用要由 K5 确认。[测试](../tests/test_prelink.py)用虚拟板的窗口、ADT 长度和 `boot_layout.py` 的放置顺序重新计算它。
 
 得到 K4 的 `virtual_base` 和 `span` 后，仍要用 [boot_layout.py](../tools/boot_layout.py) 核对整个窗口。
 
@@ -185,9 +185,9 @@ python3 tools/prelink.py "$RUNNER_TEMP/k4"
 2. 确认 `_unixnu_kernel_stack_shift` 只有一个定义，打印各段大小。
 3. 运行 UniXNU 的 `build-fileset-release-reference.py --lto` 生成 RELEASE 参考内核。它只用来配对，不会启动。版本和页大小取自系统配置和 `madrid_defconfig`。
 4. 运行 `unixnu build prelink`，不重新编译内核。UniXNU 按系统配置里的地址只取 `KernelCache`，解压后核对摘要。
-5. 用 `prelink_check.py` 的同一套检查回读，组件和两个输入的摘要取自 `board.toml` 与第 1 步，上限用虚拟板的值。
+5. 用 `prelink_check.py` 的同一套检查回读，组件和两个输入的摘要取自 `board.toml` 与第 1 步，上限用虚拟板的值。通过后把报告写到 `$RUNNER_TEMP/k4/report.json`，没有通过就没有这个文件。
 
-成功后 K4 的产物是 `build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho` 和同名 `.json`，原生内核在 `$RUNNER_TEMP/k4`。K5 的启动步骤接在这一步之后、清理之前。
+成功后 K4 的产物是 `build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho` 和同名 `.json`，原生内核和报告在 `$RUNNER_TEMP/k4`。K5 只读取报告里的 `result`、`sha256`、`bytes`、`span`、`virtual_base` 和 `components` 的 `id`，这些字段的名称和含义不能随意改。K5 的启动步骤接在这一步之后、清理之前。
 
 - 内核、`kernelcache`、`kernel.map.json` 和参考内核都留在运行机上，不上传，也不放进缓存。最后一步不论成败都删除它们。
 - 参考内核要完整编译一次 XNU，并至少链接两次，耗时未测过。K2 所在的 job 用了约 19 分钟。现在 K4 的上限是 210 分钟，整个 job 是 300 分钟，取得实际时间后再收紧。

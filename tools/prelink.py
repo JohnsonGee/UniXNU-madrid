@@ -3,7 +3,8 @@
 
 """Prelink the kernel of tools/link_kernel.py with the components of V57AP and check the result (K4).
 
-Writes kernel/kernel.macho over the native kernel, of which a copy stays in KEEP. Needs Xcode and about one more
+Writes kernel/kernel.macho over the native kernel, of which a copy stays in KEEP. The report of a good prelink goes
+to KEEP/report.json, which the start in QEMU (K5) reads. Needs Xcode and about one more
 build of XNU. If a component calls a function of the kernel that has no counterpart, this fails and lists the gaps.
 The output has public names, addresses, sizes and digests only. docs/prelink-check.md has the background.
 """
@@ -25,9 +26,9 @@ from unixnu import kernel
 from unixnu.util import sha256_file
 
 SHIFT = "_unixnu_kernel_stack_shift"   # patches/xnu/kernel-stack-shift.patch
-# The image is for QEMU only. Its window has 256 MiB, of which DarwinBoot keeps 32 MiB at the end. The boot arguments
+# The image is for QEMU only. Its window has 512 MiB, of which DarwinBoot keeps 32 MiB at the end. The boot arguments
 # take one page, and 64 KiB are set aside for the device tree. Nothing else is loaded. The phone has no limit yet.
-SPAN = (256 - 32 << 20) - (16 << 10) - (64 << 10), "QEMU virtual board, 256 MiB window without other files"
+SPAN = (512 - 32 << 20) - (16 << 10) - (64 << 10), "QEMU virtual board, 512 MiB window without other files"
 
 
 def save(ctx, keep):
@@ -36,6 +37,7 @@ def save(ctx, keep):
     digest = sha256_file(ctx.work / "kernel/kernel.macho")
     require(digest == sha256_file(ctx.tree / ctx.board["kernel"]["prelink"]["kernel"]), "another kernel in the tree")
     keep.mkdir(parents=True, exist_ok=True)
+    (keep / "report.json").unlink(missing_ok=True)   # from an earlier run
     for name in ("kernel.macho", "kernel.json"):
         shutil.copyfile(ctx.work / "kernel" / name, keep / name)
     image = hid.load_image(data)
@@ -83,17 +85,19 @@ def emit(ctx):
     require(not done.returncode, "the prelink failed")
 
 
-def verify(ctx, native):
-    """Read the image back. A result without all components, or too large for the board, is an error."""
+def verify(ctx, native, keep):
+    """Read the image back. Without all components, or too large for the board, there is an error and no report."""
     image, spec = ctx.work / "kernel/kernel.macho", ctx.board["kernel"]["prelink"]
     record = json.loads(image.with_suffix(".json").read_text("utf8"))
     pins = {"kernelcache_sha256": spec["kernelcache_sha256"], "native_sha256": native}
-    print(json.dumps(prelink_check.check(image.read_bytes(), record, spec["roots"], SPAN, pins), indent=2))
+    report = json.dumps(prelink_check.check(image.read_bytes(), record, spec["roots"], SPAN, pins), indent=2)
+    (keep / "report.json").write_text(report + "\n", "utf8")
+    print(report)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("keep", type=Path, metavar="KEEP", help="folder for the copy of the native kernel")
+    parser.add_argument("keep", type=Path, metavar="KEEP", help="folder for the native kernel and the report")
     keep = parser.parse_args().keep.resolve()
     if sys.platform != "darwin":
         sys.exit("The prelink needs the native kernel and a reference kernel, which Xcode on macOS builds.")
@@ -102,7 +106,7 @@ def main():
     native = save(ctx, keep)
     reference(ctx)
     emit(ctx)
-    verify(ctx, native)
+    verify(ctx, native, keep)
 
 
 if __name__ == "__main__":

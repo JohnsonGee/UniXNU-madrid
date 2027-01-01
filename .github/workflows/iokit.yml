@@ -79,7 +79,7 @@ jobs:
       - name: Prelink the kernel with IOHIDFamily of V57AP and read it back (K4)
         timeout-minutes: 210
         run: python3 tools/prelink.py "$RUNNER_TEMP/k4"
-      # The start in QEMU (K5) belongs here. It reads kernel/kernel.macho in the folder of the steps above.
+      # The start in QEMU (K5) belongs here. It reads kernel/kernel.macho and $RUNNER_TEMP/k4/report.json.
       - name: Delete the kernels and the Apple files
         if: always()
         run: |

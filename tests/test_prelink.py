@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from prelink_fixture import ALPHA, KPI, OLD_FUNCTION, P, native_kernel, prelink
+from prelink_fixture import ALPHA, OLD_FUNCTION, P, native_kernel, prelink
 from build import ROOT, UNIXNU
 import boot_layout
 import prelink as tool
@@ -58,7 +58,10 @@ class Steps(unittest.TestCase):
             return self.quietly(tool.save, self.ctx, self.keep)
 
     def test_save(self):
+        self.keep.mkdir()
+        (self.keep / "report.json").write_text("{}")   # of an earlier run
         digest, out = self.save()
+        self.assertFalse((self.keep / "report.json").exists())
         self.assertEqual(digest, sha256(native_kernel()).hexdigest())
         self.assertIn(digest, out)
         self.assertRegex(out, r"(?m)^  __TEXT_EXEC +4096$")
@@ -133,13 +136,23 @@ class Steps(unittest.TestCase):
         self.assertFalse(self.prelinked())
         pins = json.loads(self.image.with_suffix(".json").read_text("utf8"))["inputs"]
         self.ctx.board["kernel"]["prelink"]["kernelcache_sha256"] = pins["kernelcache_sha256"]
-        report = json.loads(self.quietly(tool.verify, self.ctx, pins["native_sha256"])[1])
+        self.keep.mkdir()
+        out, saved = self.quietly(tool.verify, self.ctx, pins["native_sha256"], self.keep)[1], self.keep / "report.json"
+        report = json.loads(saved.read_text("utf8"))
+        self.assertEqual(json.loads(out), report)
+        # tools/kernel_boot.py reads these.
+        self.assertEqual((report["sha256"], report["bytes"]),
+                         (sha256(self.image.read_bytes()).hexdigest(), self.image.stat().st_size))
+        self.assertEqual((type(report["span"]), int(report["virtual_base"], 16) % P), (int, 0))
+        self.assertIn(ALPHA, [row["id"] for row in report["components"]])
+        saved.unlink()
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["space"]["board_span"]["limit"], tool.SPAN[0])
         with self.assertRaises(ValueError):
-            tool.verify(self.ctx, "0" * 64)
+            tool.verify(self.ctx, "0" * 64, self.keep)
         with patch.object(tool, "SPAN", (report["span"] - 1, "test")), self.assertRaises(ValueError):
-            tool.verify(self.ctx, pins["native_sha256"])
+            tool.verify(self.ctx, pins["native_sha256"], self.keep)
+        self.assertFalse(saved.exists())
 
     def test_reference(self):
         """The reference kernel has the version and the page size of the kernel that it is compared with."""
@@ -162,7 +175,8 @@ class Steps(unittest.TestCase):
 class Target(unittest.TestCase):
     def test_span(self):
         """The limit is what DarwinBoot leaves in the window of the virtual board, with room for a larger tree."""
-        window, room = virtual.KERNEL_MIB << 20, 64 << 10
+        # The branch of K5 has the window. Without it this is the size that was agreed on.
+        window, room = getattr(virtual, "WINDOW", 512 << 20), 64 << 10
         self.assertLess(len(virtual.adt()), room // 2)
         top = lambda size: boot_layout.image(
             {"source": "test", "base": 0, "size": size}, room, {})[1]
