@@ -1,1 +1,3 @@
-# Shared patches for this release come from UniXNU. None are added here yet.
+# Shared patches for this release come from UniXNU.
+# XNU 12377 is Darwin 25. This adds the interfaces of Darwin 26 that the components of 24A446 call (K4).
+arch:../../../patches/xnu-12377/darwin26-kpi.patch
