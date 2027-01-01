@@ -16,7 +16,7 @@
 
 | 功能 | 已经做到 | 接下来 |
 | --- | --- | --- |
-| 供电、时钟、引脚 | 一张表管理 39 个硬件块的开关顺序，并和原厂设备树逐项核对 | 接进内核，休眠 |
+| 供电、时钟、引脚 | 一张表管理 39 个硬件块的开关顺序，并和原厂设备树逐项核对 | 验证板级服务匹配和休眠 |
 | 双屏触控 | 两屏上电、十指报告、自动重启；模拟验证 HID 设备发布、拒收重试和重开 | 在内核中核对 IOHIDFamily 接口，用真机读数校准 |
 | 电池与充电 | 电量上报，原厂 40 个充电模块能在模拟器里跑完整的 100 W 快充 | 真机验证，默认关闭 |
 | 存储 | 控制器启动、接管固件的链路、只读请求 | 接进内核，挂载系统盘 |
@@ -29,11 +29,11 @@
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断 | 在 QEMU 启动预链接的 XNU |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核和启动镜像 | 两套板级静态库已编译；外设、电池、触控和 HID 跳板通过 [macOS 编译检查](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | 链接 DEVELOPMENT 内核 |
+| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全 | 核对 V57AP 的 HID 接口，再预链接系统组件 |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
-当前优先做 **K2 内核链接**。第一次参与可以从 **T1.1 触控边界测试** 开始，两项都不需要手机。
+下一步是 [K3：用 V57AP 24A446 的 IOHIDFamily 核对 51 个跳板](docs/hid-target.md)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
 
 ## 安全
 
@@ -63,7 +63,7 @@ python3 tools/check.py    # 编译并运行全部测试
 | [`package/links`](docs/links.md) | 存储、USB、PCIe、相机、I²C |
 | [`package/touch`](docs/touch.md) | 双屏触控 |
 | [`package/charging`](docs/charging.md) | 充电策略和原厂模块的运行环境 |
-| [`package/iokit`](package/iokit) | 内核服务，已用 XNU 头文件编译；运行测试使用模拟环境 |
+| [`package/iokit`](package/iokit) | 外设、电池和触控服务已链接进 XNU，运行测试使用模拟环境 |
 | [`package/uefi`](docs/testing.md) | UEFI 平台，目前只有给 QEMU 的 |
 | [`dts`](dts) | 设备树 |
 | [`tools`](tools)、[`tests`](docs/testing.md) | 生成、核对和测试 |

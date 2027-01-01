@@ -7,12 +7,11 @@
 
 ## 从哪里开始
 
-**当前优先做 K2 内核链接。** 两个板级静态库和四个 IOKit 目标文件已编译。K3.2 已在模拟环境验证两屏 HID 的五个接口。B2 的合成布局已通过主机检查；真实交接地址仍待确认。
+**下一步是 [K3：核对目标系统的 HID 接口](hid-target.md)。** K2 已链接原生 XNU，B1 已在 QEMU 验证 UEFI 向独立 ARM64 程序交接。K3 核对通过后，K4 预链接系统组件，K5 在 QEMU 中验证 XNU 启动和板级服务匹配。
 
 | 你熟悉的方向 | 可以先接的任务 | 入口和第一次检查 |
 | --- | --- | --- |
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
-| 构建、macOS | K2 链接 DEVELOPMENT 内核 | [编译和符号检查](../tools/iokit.py) · [复现步骤](testing.md) |
 | 存储、文件系统 | S2.1 用合成磁盘验证 GPT 读取 | [只读接口](../package/links/StorageQueue.h) · `python3 tools/check.py storage_queue` |
 | 图形、显示 | D1.1 双屏帧缓冲与模式校验，G1.1 GPU 接入模型 | [显示供电](power.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
 | 通信协议 | A1.1 在 GLINK 上实现 QRTR | [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py glink` |
@@ -47,8 +46,8 @@
 | K2.1 | 已验 | macOS Actions 构建目标文件 | K1 | 设备 / 编译 | [Actions 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141/job/164670228207)：干净检出，XNU 12377.121.6、Xcode 26.6，四个 arm64e 目标文件与符号检查通过 |
 | K3.1 | 已验 | 校验 HID 跳板生成和重定向 | — | 设备 / 主机 | `hid_bindings` 覆盖 51 项、错误地址和重复项；使用合成数据 |
 | K3.2 | 已验 | 实现 `IOHIDDevice` 子类 | K3.1 | 设备 / 模拟 | `digitizer`、`touch_protocol` 验证注册、打开、报告、重试、关闭；双屏交错、拒收和重开无重复或串屏 |
-| K2 | 可接 | 用 `./unixnu` 链接内核 | K2.1、K3.2 | 设备 / 编译 | Actions 生成 DEVELOPMENT 内核；链接映射含两个库、外设、电池和触控实现，无缺失的板级符号 |
-| K3 | 等待 | [核对目标系统的 HID 接口](hid-target.md) | K2 | 设备 / 编译 | 逐项比较已链接的 51 个跳板与 V57AP 24A446 的 IOHIDFamily，版本或地址不符时失败；工具目前只用合成样本验证 |
+| K2 | 已验 | 用 `./unixnu` 链接内核 | K2.1、K3.2 | 设备 / 编译 | [DEVELOPMENT 链接日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)：两个库和四个目标文件均在映射中，62 个板级符号齐全，内核无未定义符号，51 个跳板与仓库表一致 |
+| K3 | 可接 | [核对目标系统的 HID 接口](hid-target.md) | K2 | 设备 / 编译 | 逐项比较已链接的 51 个跳板与 V57AP 24A446 的 IOHIDFamily，版本或地址不符时失败；工具目前只用合成样本验证 |
 | K4 | 等待 | 预链接内核和系统组件 | K3 | 设备 / 编译 | 回读组件清单、地址和段大小；报告剩余空间，越界或缺失组件被拒绝 |
 
 ### 板级数据、内存和启动交接

@@ -16,7 +16,7 @@ Updated 2027-01-02.
 
 | Feature | Verified on a host or in simulation | Next |
 | --- | --- | --- |
-| Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Kernel, sleep |
+| Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Verify board service matching and sleep |
 | Touch on both screens | Power, ten-finger reports, restart after errors; HID publication, retries and reopening with simulated IOKit | Check the kernel's IOHIDFamily interface, calibrate on a phone |
 | Battery and charging | Gauge readings. The 40 charging modules of the vendor complete a 100 W charge in an emulator | Verification on a phone |
 | Storage | Controller start, takeover of the firmware's link, read requests | Kernel, system volume |
@@ -29,11 +29,11 @@ Updated 2027-01-02.
 | UEFI and DarwinBoot | Reproducible build; [menu and ARM64 guest handoff in QEMU](docs/testing.md) with memory, framebuffer, 16 KiB page and timer interrupt checks | Boot prelinked XNU in QEMU |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel and boot image | Both board archives built; [macOS built the IOKit services and HID thunks](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | Link the DEVELOPMENT kernel |
+| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present | Check the V57AP HID interface, then prelink the system components |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The next step is **K2** (link the kernel). **T1.1** (Goodix parser boundary tests) is a good first contribution. Neither requires a phone.
+The next step is [K3: check the 51 thunks against IOHIDFamily from V57AP 24A446](docs/hid-target.md). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

@@ -49,6 +49,24 @@ python3 tools/iokit.py
 
 同一工作流使用 `python3 tools/link_kernel.py`，在准备好依赖后调用 `./unixnu defconfig madrid_defconfig` 和 `./unixnu build kernel --skip-prelink`。驱动在生成编译记录后调用 `tools/build.py` 和 `tools/iokit.py --tree .`，最终链接使用 `configs/madrid_defconfig` 指定的两个库和四个目标文件。
 
+[`c3d0cdf` 的干净构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)用时 18 分 37 秒。主机为 macOS 26.7.3（x86_64），使用 Xcode 26.6（17F113）、SDK 26.5、Apple clang 21.0.0 和 Python 3.13.17。以下摘要仅标识该次构建：
+
+```text
+Staged arm64e MH_EXECUTE: 25505440 bytes, SHA-256 eb820cad54f7e2880359b1c96e5269e28abfe497a272f34e9356575e41feee14
+Link map: libmdr.a, libmdr-charging.a, MdrPeripherals.o, MdrBattery.o, MdrDigitizer.o, IOHIDBindings.o
+Verified 62 Madrid symbols, none undefined in kernel
+```
+
+51 个跳板全部与仓库地址表一致。工作流只保留日志。为 [K3](hid-target.md) 复建时，在 macOS 的设备仓库根目录执行以下命令，保留本机工作目录中的 `kernel/kernel.macho` 和 `kernel/kernel.json`：
+
+```sh
+python3 tools/setup.py
+python3 tools/link_kernel.py
+work=build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid
+```
+
+将 `$work` 作为 K3 的 `--work` 参数。另需本机的 V57AP 24A446 清单和原始 KernelCache。
+
 [`00588bd` 的链接日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53178793101/job/164677508844)列出了 ArmCpu 的七个可选弱引用。静态内核缺少三个平台睡眠与空闲回调，以及其他机型的四个状态接口。[Madrid 编译步骤](../tools/armcpu.py)在临时副本中将这七处存在性判断固定为假，编译后再次检查符号。ArmCpu 保留 GIC、计时器和多核启动逻辑；传入启动参数也不能注册这些睡眠和 PSCI 空闲回调。依赖版本或判断条件改变时须重新核对。主机测试需要 UniXNU 的 `drivers/ArmCpu` 子模块。
 
 检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、四个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。还会核对 `kernel.json` 标记和摘要，回读 51 个跳板，确认其引用 `_vm_kernel_slide` 并与仓库的地址表一致。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
