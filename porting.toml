@@ -22,6 +22,7 @@ completion = ["tools/check.py passes on a clean checkout, and ./unixnu status re
 limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKeyStoreState are selected but not linked."]
 next_action = ["Compile the IOKit objects on macOS (K2.1) and implement the digitizer (K3.2), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
 evidence = [
+  { kind = "host", reference = "docs/testing.md", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator, the seven of the firmware and the comparison with mkbootimg were skipped without their inputs.", command = "python3 tools/check.py", revision = "b92a69bedc519fdee829ef66fb6eb7bb04ba49d7" },
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
   { kind = "host", reference = ".github/workflows/check.yml", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator were skipped without the vendor modules. mkbootimg was installed, as it is in the workflow.", command = "python3 tools/check.py", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]
@@ -39,6 +40,8 @@ completion = ["The firmware builds, shows its menu in QEMU and hands the kernel 
 limits = ["The firmware runs in QEMU only. It has no driver for SM8975, keeps no framebuffer of a boot loader and did not start a kernel. The check of the record cannot tell whether an answer is true. Whether the boot loader of the phone accepts fastboot boot is not known."]
 next_action = ["Hand the memory map and the framebuffer to a test program for ARM64 in QEMU (B1).", "Describe the reserved memory in the device tree and build a UEFI that keeps the framebuffer of the boot loader."]
 evidence = [
+  { kind = "host", reference = "tests/test_firmware.py", result = "QEMU showed the menu of UniXNU on a screen of 1208 x 2624 and in a plain framebuffer, and took keys. Without a kernel or with a damaged one DarwinBoot refused and the menu came back without a countdown. Without a valid payload the firmware switched the machine off. An initrd outside of free memory was not used. All 17 deliberate faults in the platform were found.", command = "python3 tools/check.py firmware", revision = "b92a69bedc519fdee829ef66fb6eb7bb04ba49d7" },
+  { kind = "host", reference = ".github/workflows/firmware.yml", result = "Builds in folders of different length gave the same image with Debian clang 19.1.7, SHA-256 a301fc44c858c5a8a5bcd9c6110ffc325aa1a6a04405949a2a3676bafcdb238b. No module names a folder of the build machine.", command = "python3 tools/firmware.py --twice", revision = "b92a69bedc519fdee829ef66fb6eb7bb04ba49d7" },
   { kind = "host", reference = "tests/test_preflight.py", result = "A complete made-up record passes. It is refused without any single one of its 22 fields, with a wrong answer, a wrong file or any other command.", command = "python3 tools/check.py preflight", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]
 
