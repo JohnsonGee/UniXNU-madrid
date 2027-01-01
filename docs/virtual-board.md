@@ -61,7 +61,7 @@ MdrPeripherals: no touch controller is confirmed
 
 ## K5 开始前要补的
 
-1. **匹配条件。** 在 `patches/xnu/` 增加修改 `iokit/KernelConfigTables.cpp` 的补丁，或由 K4 的预链接组件携带。补上后 `test_personality` 会自动核对：
+1. **匹配条件。** 在 `patches/xnu/` 增加修改 `iokit/KernelConfigTables.cpp` 的补丁，或由 K4 的预链接组件携带。补丁写进 `series` 后，`test_personality` 会自动核对；改由组件携带时，要先让这项测试读取组件清单。内容如下：
 
    ```text
    'IOClass'         = MdrPeripherals;
