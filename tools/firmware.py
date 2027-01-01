@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""Build the UEFI for QEMU from package/uefi, with UniXNU and DarwinBoot inside.
+
+usage: firmware.py [OUTPUT] [--setup] [--twice]
+
+Writes MADRID_QEMU.fd to OUTPUT, which is build/uefi by default. --setup fetches the pinned EDK II next to this
+repository first. --twice builds again in another folder and fails if the image differs or names a folder of this
+computer. Needs Linux, clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h.
+"""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from build import ROOT, UNIXNU, sibling
+from setup import checkout, git
+
+# The release that the pinned Mu_Basecore of UniXNU is based on. Only EDK II itself has a platform for QEMU.
+EDK2 = ("https://github.com/tianocore/edk2", "2970e5699ba6267f3384ffab20f96647578aebc8")
+MODULES = ["BaseTools/Source/C/BrotliCompress/brotli", "MdeModulePkg/Library/BrotliCustomDecompressLib/brotli",
+           "MdePkg/Library/BaseFdtLib/libfdt", "MdePkg/Library/MipiSysTLib/mipisyst"]
+FOLDER = sibling("EDK2_DIR", "edk2")
+PLATFORM, IMAGE = "MadridPkg/MadridQemu.dsc", "MADRID_QEMU.fd"
+TOOLS = ("clang", "lld-link", "llvm-lib", "llvm-rc")
+
+
+class Failed(Exception):
+    pass
+
+
+def compiler():
+    """The folder of clang, which has to hold the other tools of the same version."""
+    clang = shutil.which("clang")
+    if not clang:
+        raise Failed("clang is not in PATH")
+    folder = Path(clang).resolve().parent
+    if missing := [name for name in TOOLS if not (folder / name).exists()]:
+        raise Failed(f"{folder} has no {', '.join(missing)}")
+    return folder
+
+
+def sources():
+    """Check what the build reads, and return its folders in the order in which EDK II looks for a package."""
+    for folder, commit in ((FOLDER, EDK2[1]), (UNIXNU, None)):
+        if not (folder / ".git").exists():
+            raise Failed(f"{folder} is missing, run tools/setup.py and tools/firmware.py --setup")
+        if commit and git(folder, "rev-parse", "HEAD") != commit:
+            raise Failed(f"{folder} is not at the pinned {commit}")
+    loader = UNIXNU / "drivers/DarwinBoot"
+    if not (loader / "DarwinBootPkg").is_dir():
+        raise Failed(f"run: git -C {UNIXNU} submodule update --init --depth 1 drivers/DarwinBoot")
+    return [FOLDER, UNIXNU / "package", loader, ROOT / "package/uefi"]
+
+
+def build(out):
+    """Build in this folder and return the image."""
+    folders, tools = sources(), FOLDER / "BaseTools"
+    run = {"cwd": out, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "errors": "replace"}
+    jobs = str(os.cpu_count() or 1)
+    out.mkdir(parents=True, exist_ok=True)
+    if not (tools / "Source/C/bin/GenFw").exists():
+        if (done := subprocess.run(["make", "-C", tools / "Source/C", "-j", jobs], **run)).returncode:
+            raise Failed(f"{done.stdout[-3000:]}\nthe tools of EDK II do not build")
+    shutil.rmtree(out / "Build", ignore_errors=True)
+    (out / "Conf").mkdir(exist_ok=True)
+    for name in ("build_rule", "target", "tools_def"):
+        shutil.copyfile(tools / f"Conf/{name}.template", out / f"Conf/{name}.txt")
+    environment = {
+        **os.environ, "WORKSPACE": str(out), "CONF_PATH": str(out / "Conf"), "EDK_TOOLS_PATH": str(tools),
+        "PACKAGES_PATH": os.pathsep.join(map(str, folders)), "CLANG_BIN": f"{compiler()}/",
+        "PATH": os.pathsep.join([str(tools / "BinWrappers/PosixLike"), os.environ["PATH"]]),
+        "PYTHON_COMMAND": sys.executable, "PYTHONDONTWRITEBYTECODE": "1",
+        # The date in the first line of the log. The pin of UniXNU is the same for everybody.
+        "SOURCE_DATE_EPOCH": git(UNIXNU, "log", "-1", "--format=%ct")}
+    done = subprocess.run(["build", "-p", PLATFORM, "-a", "AARCH64", "-b", "DEBUG", "-t", "CLANGPDB", "-n", jobs],
+                          env=environment, **run)
+    (out / "build.log").write_text(done.stdout, "utf8")
+    made = out / "Build/MadridQemu/DEBUG_CLANGPDB"
+    if done.returncode or not (made / "FV" / IMAGE).exists():
+        wrong = [line for line in done.stdout.splitlines() if "error" in line and " -Werror" not in line]
+        raise Failed("\n".join([*(wrong or done.stdout.splitlines())[-20:], f"see {out / 'build.log'}"]))
+    shutil.copyfile(made / "FV" / IMAGE, out / IMAGE)
+    return out / IMAGE
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def named_folders(out):
+    """Modules that tell where they were built. The image itself is compressed, so this looks at its parts."""
+    folders = [str(folder).encode() for folder in (out, *sources())]
+    return [path.name for path in sorted((out / "Build/MadridQemu/DEBUG_CLANGPDB/AARCH64").glob("*.efi"))
+            if any(folder in path.read_bytes() for folder in folders)]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("output", nargs="?", type=Path, default=ROOT / "build/uefi")
+    parser.add_argument("--setup", action="store_true")
+    parser.add_argument("--twice", action="store_true")
+    options = parser.parse_args()
+    out = options.output.resolve()
+    try:
+        if options.setup:
+            checkout(FOLDER, *EDK2, MODULES)
+        image = build(out)
+        if options.twice:
+            if found := named_folders(out):
+                raise Failed(f"{', '.join(found)} contain the path of a folder")
+            with tempfile.TemporaryDirectory(prefix="another-folder-") as folder:
+                if digest(build(Path(folder).resolve() / "uefi")) != digest(image):
+                    raise Failed("a second build in another folder gave another image")
+            print("a second build in another folder gave the same image")
+    except (Failed, subprocess.CalledProcessError, OSError) as error:
+        sys.exit(f"{error}\n{getattr(error, 'stderr', None) or ''}".strip())
+    version = subprocess.run([compiler() / "clang", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
+    print(f"{version}\n{digest(image)}  {image}")
+
+
+if __name__ == "__main__":
+    main()

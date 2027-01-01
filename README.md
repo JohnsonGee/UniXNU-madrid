@@ -26,9 +26,10 @@
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
 | 构建输入 | [核对了 2,074 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 用真实 V57AP 组件复验，补齐两份信任缓存的摘要 |
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用合成布局[生成并回读 Apple 设备树](docs/boot-layout.md) | 确认 DRAM 范围、动态分配结果和帧缓冲 |
+| UEFI 和 DarwinBoot | 构建结果可复现，在 QEMU 里[显示启动菜单](docs/testing.md)，没有启动项时自行关机 | 把内存描述和帧缓冲交给测试程序 |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核、固件和启动镜像 | 两套板级静态库已编译；外设、电池、触控和 HID 跳板通过 [macOS 编译检查](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | 链接 DEVELOPMENT 内核 |
+| 内核和启动镜像 | 两套板级静态库已编译；外设、电池、触控和 HID 跳板通过 [macOS 编译检查](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | 链接 DEVELOPMENT 内核 |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
@@ -63,6 +64,7 @@ python3 tools/check.py    # 编译并运行全部测试
 | [`package/touch`](docs/touch.md) | 双屏触控 |
 | [`package/charging`](docs/charging.md) | 充电策略和原厂模块的运行环境 |
 | [`package/iokit`](package/iokit) | 内核服务，已用 XNU 头文件编译；运行测试使用模拟环境 |
+| [`package/uefi`](docs/testing.md) | UEFI 平台，目前只有给 QEMU 的 |
 | [`dts`](dts) | 设备树 |
 | [`tools`](tools)、[`tests`](docs/testing.md) | 生成、核对和测试 |
 

@@ -30,6 +30,14 @@ UniXNU-sm8975-common   芯片的控制器驱动，不认识具体手机
 
 **默认什么都不做。** 节点是 `disabled`，服务在读到真机确认值之前不碰寄存器。
 
+## 启动固件
+
+```text
+引导程序  →  BootShim  →  UEFI  →  UniXNU 菜单  →  DarwinBoot  →  XNU
+```
+
+`package/uefi` 里目前只有给 QEMU 的平台。自己写的部分有两块：`HandoffLib` 接过引导程序给的设备树和 initrd，先核对地址再保留那段内存；`BootManagerLib` 接上屏幕和按键，没有东西可以启动时关机。菜单和内核加载用 UniXNU 和 DarwinBoot 的原样代码，其余来自 EDK II。手机的平台以后放在同一个包里，共用这条启动链。
+
 ## 名字
 
 | 前缀 | 含义 |

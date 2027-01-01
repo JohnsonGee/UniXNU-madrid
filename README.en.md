@@ -26,9 +26,10 @@ Updated 2027-01-02.
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
 | Build inputs | [2,074 board properties](docs/stock-diff.md) matched; [hashes of the stock tree and 40 charging modules](docs/firmware-inputs.md) verified | Check actual V57AP components and pin both trust cache digests |
 | Boot memory | [64 fixed reservations and 12 dynamic requests](docs/memory-map.md) identified; [Apple device tree generated and read back](docs/boot-layout.md) with a synthetic layout | Confirm DRAM banks, dynamic placements and framebuffer |
+| UEFI and DarwinBoot | Reproducible build, [shows the boot menu in QEMU](docs/testing.md), switches off when there is nothing to start | Hand memory map and framebuffer to a test program |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel, firmware and boot image | Both board archives built; [macOS built the IOKit services and HID thunks](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | Link the DEVELOPMENT kernel |
+| Kernel and boot image | Both board archives built; [macOS built the IOKit services and HID thunks](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141) | Link the DEVELOPMENT kernel |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 

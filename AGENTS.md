@@ -12,6 +12,7 @@ package/links        storage, USB, PCIe, cameras   docs/links.md
 package/touch        both touch screens            docs/touch.md
 package/charging     battery and charger           docs/charging.md
 package/iokit        thin classes for the kernel
+package/uefi         firmware for QEMU             docs/testing.md
 tests/               one simulated board           docs/testing.md
 tools/preflight.py   before a test on a phone      docs/first-boot.md
 porting.toml         state of every area, also shown on unixnu.com
