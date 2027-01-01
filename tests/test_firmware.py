@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+from sequence import not_in_path
 from boot_log import boots
 import firmware
 from qemu import MENU, Machine, main_screen, volume
@@ -107,8 +108,8 @@ class Tools(unittest.TestCase):
 class Firmware(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if missing := [name for name in NEEDED if not shutil.which(name)]:
-            raise FileNotFoundError(f"{', '.join(missing)} not in PATH")
+        if absent := not_in_path(*NEEDED):
+            raise FileNotFoundError(f"{', '.join(absent)} not in PATH")
         cls.scratch = tempfile.TemporaryDirectory()
         cls.folder = Path(cls.scratch.name)
         cls.screen = main_screen()

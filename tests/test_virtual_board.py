@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import unittest
 
-from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all
+from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all, not_in_path
 import board
 import boot_layout
 from boot_log import STAGES
@@ -28,6 +28,7 @@ from unixnu.devicetree import physical, registers
 from unixnu.util import Error
 
 KERNEL_MIB = WINDOW >> 20
+MISSING = not_in_path("ld.lld", "qemu-system-aarch64")
 
 # What `-M virt,gic-version=3 -cpu max -m 2048` of QEMU 10.0.13 has. test_machine compares it with the QEMU at hand.
 MACHINE = {
@@ -552,7 +553,7 @@ class Xnu(unittest.TestCase):
         with machine:
             return machine.wait(r"XNU pe_serial.c: ready|STOP: .+", seconds=10)
 
-    @unittest.skipUnless(shutil.which("ld.lld") and shutil.which("qemu-system-aarch64"), "needs ld.lld and QEMU")
+    @unittest.skipIf(MISSING, f"missing: {', '.join(MISSING)}")
     def test_serial_port(self):
         """The driver finds the port in the Apple device tree of the virtual board and prints."""
         self.assertEqual(self.port(adt()), "XNU pe_serial.c: ready")
