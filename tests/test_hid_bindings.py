@@ -2,6 +2,8 @@
 # Copyright (c) 2027, JohnsonGee
 
 """Check the thunks that lead from the kernel into IOHIDFamily. Apple's fileset is not needed."""
+from hashlib import sha256
+import json
 from pathlib import Path
 import shutil
 from struct import pack, pack_into
@@ -64,6 +66,15 @@ class Bindings(unittest.TestCase):
                 continue
             with self.assertRaises(ValueError):
                 hid.read(bad)
+        # Each of these passes all other conditions of the table.
+        first, last = text[len(hid.HEADER):].splitlines(keepends=True)
+        twice = first.replace("0xfffffff009123450", "0xfffffff009123460")
+        metaclass = f"HID_THUNK {hid.PREFIX}{hid.METACLASS}, 0xfffffff009000000\n"
+        for name, bad in (("macro", text.replace("bti c", "bti j")), ("order", hid.HEADER + last + first),
+                          ("two addresses", hid.HEADER + first + twice + last),
+                          ("data", hid.HEADER + metaclass + first + last)):
+            with self.subTest(name), self.assertRaises(ValueError):
+                hid.read(bad)
         for names in (TABLE, {**TABLE, "_other": 4, hid.METACLASS: 8}):
             with self.assertRaises(ValueError):
                 hid.render(names)
@@ -94,6 +105,55 @@ class Bindings(unittest.TestCase):
         lost = {name: at for name, at in image.symbols.items() if name != hid.PREFIX + FREE}
         with self.assertRaises(ValueError):
             hid.check(image, lost, bindings)
+
+    def test_extent_of_a_thunk(self):
+        image = Image(TABLE)
+        del image.code[-1]
+        with self.assertRaisesRegex(ValueError, "extent"):
+            hid.check_methods(image, image.symbols, TABLE)
+        image = Image(TABLE)
+        image.code[:0] = bytes(2)
+        symbols = {name: at + 2 if name.startswith(hid.PREFIX) else at for name, at in image.symbols.items()}
+        with self.assertRaisesRegex(ValueError, "extent"):
+            hid.check_methods(image, symbols, TABLE)
+
+    def test_names_of_the_thunks(self):
+        image = Image({**TABLE, hid.METACLASS: 8})
+        for methods in ({}, {**TABLE, hid.METACLASS: 8}):
+            symbols = image.symbols if methods else {"_vm_kernel_slide": SLIDE}
+            with self.assertRaisesRegex(ValueError, "HID thunks in the kernel"):
+                hid.check_methods(image, symbols, methods)
+
+    def test_native_kernel(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            work = Path(scratch)
+            (work / "kernel").mkdir()
+
+            def stage(data, **changes):
+                digest = sha256(data).hexdigest()
+                record = dict(mode="native-only", format="MH_EXECUTE", prelink_skipped=True, candidate_bytes=len(data),
+                              kernelcache_kexts_added=False, candidate_sha256=digest, native_sha256=digest)
+                (work / "kernel/kernel.macho").write_bytes(data)
+                (work / "kernel/kernel.json").write_text(json.dumps({**record, **changes}), "utf8")
+                return hid.native_kernel(work)
+
+            kernel = pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, 2, 0, 0, 0, 0)
+            self.assertEqual(stage(kernel), kernel)
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                stage(kernel[:-1])
+            for at, value in ((0, 0xfeedface), (4, 0x1000007), (8, 0), (12, 12)):
+                other = bytearray(kernel)
+                pack_into("<I", other, at, value)
+                with self.assertRaisesRegex(ValueError, "expected arm64e"):
+                    stage(bytes(other))
+            for bad in (dict(mode="prelinked"), dict(format="MH_FILESET"), dict(prelink_skipped=False),
+                        dict(kernelcache_kexts_added=True), dict(candidate_bytes=33), dict(candidate_sha256="0" * 64),
+                        dict(native_sha256="0" * 64)):
+                with self.subTest(bad), self.assertRaisesRegex(ValueError, "unexpected native kernel"):
+                    stage(kernel, **bad)
+            (work / "kernel/kernel.json").write_text("[]", "utf8")
+            with self.assertRaisesRegex(ValueError, "unexpected native kernel"):
+                hid.native_kernel(work)
 
     def test_ambiguous_symbols(self):
         image = Image(TABLE)
