@@ -23,7 +23,7 @@ limits = ["No kernel was built from this repository yet. SoftwareAES and AppleKe
 next_action = ["Compile the IOKit objects on macOS (K2.1) and implement the digitizer (K3.2), then use ./unixnu to link the kernel with libmdr.a and libmdr-charging.a (K2)."]
 evidence = [
   { kind = "host", reference = "docs/testing.md", result = "All checks passed on Windows with clang 19.1.5. The 20 tests of the charging emulator are part of them and need the vendor modules, which were present.", command = "python3 tools/check.py", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
-  { kind = "host", reference = ".github/workflows/check.yml", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator were skipped without the vendor modules, and the comparison with mkbootimg without that program. The workflow installs mkbootimg for it.", command = "python3 tools/check.py", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+  { kind = "host", reference = ".github/workflows/check.yml", result = "All checks passed on Linux with clang 19.1.7 and Python 3.13. The 20 tests of the charging emulator were skipped without the vendor modules. mkbootimg was installed, as it is in the workflow.", command = "python3 tools/check.py", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]
 
 [[area]]
@@ -39,7 +39,7 @@ completion = ["The firmware builds, shows its menu in QEMU and hands the kernel 
 limits = ["Only the check of the record is implemented. It cannot tell whether an answer is true. Whether the boot loader of the phone accepts fastboot boot is not known."]
 next_action = ["Describe the reserved memory in the device tree and build a UEFI that keeps the framebuffer of the boot loader."]
 evidence = [
-  { kind = "host", reference = "tests/test_preflight.py", result = "A complete made-up record passes. It is refused without any single one of its 22 fields, with a wrong answer, a wrong file or any other command.", command = "python3 tools/check.py preflight", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+  { kind = "host", reference = "tests/test_preflight.py", result = "A complete made-up record passes. It is refused without any single one of its 22 fields, with a wrong answer, a wrong file or any other command.", command = "python3 tools/check.py preflight", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]
 
 [[area]]
@@ -258,7 +258,7 @@ completion = ["An image that fits the boot partition is built from a clean check
 limits = ["Only the check of a finished image is implemented. It was used on made-up images. Which header version and which size the boot loader of the phone accepts is not known."]
 next_action = ["Link the kernel first (task K2), then collect the components for the prelink step."]
 evidence = [
-  { kind = "host", reference = "tests/test_boot_image.py", result = "Made-up images with the headers 0 to 4 are read back. Cut images, repeated fields, sizes that disagree, overlapping addresses, damaged firmware and other phones are refused.", command = "python3 tools/check.py boot_image", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+  { kind = "host", reference = "tests/test_boot_image.py", result = "Made-up images with the headers 0 to 4 are read back. Cut images, repeated fields, sizes that disagree, overlapping addresses, damaged firmware and other phones are refused. The images are the same, byte for byte, as those of mkbootimg 34.0.5 from Debian and 34.0.4 from Ubuntu.", command = "python3 tools/check.py boot_image", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]
 
 [[area]]
@@ -274,5 +274,5 @@ completion = ["A failed boot leaves a log that can be read after the restart."]
 limits = ["No log of a real boot exists. The stages are found in made-up logs with the lines of the pinned UniXNU and DarwinBoot sources. Nothing writes a log that survives a restart."]
 next_action = ["Reserve memory for the panic log together with the memory map (task B2)."]
 evidence = [
-  { kind = "host", reference = "tests/test_boot_log.py", result = "Boots that stop at each stage, repeat or are damaged are kept apart. Made-up identifiers in 17 forms do not reach the exported log or the summary.", command = "python3 tools/check.py boot_log", revision = "9ac93ea9709bfb49ee2a0ce32bbcc26f70e1d5da" },
+  { kind = "host", reference = "tests/test_boot_log.py", result = "Boots that stop at each stage, repeat or are damaged are kept apart. Made-up identifiers in 17 forms do not reach the exported log or the summary.", command = "python3 tools/check.py boot_log", revision = "0fac2abe2a48b74685e33ab7c63dc0cd303d76fc" },
 ]
