@@ -107,7 +107,7 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 
 `adt()` 还写入 `/defaults` 的 `vmm-present = 1`。AMFI 启动时等待 `ApplePMGRNub`，这是 Apple 电源管理硬件的驱动，虚拟板上永远不会出现。约 30 秒后 AMFI 以 `AMFI: No PMGR?` panic。XNU 从 `vmm-present` 得知自己在虚拟机里，AMFI 就跳过等待。
 
-**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。AMFI 需要的另一项 `/chosen/amfi-only-platform-code` 来自系统配置，这里只检查：内核含 AMFI 而设备树缺少它时，命令拒绝启动。
+**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。AMFI 还需要 `/chosen/amfi-only-platform-code`，AppleImage4 需要 `/chosen/crypto-hash-method`。两项都来自系统配置，这里只检查：内核含有这个组件而设备树缺少对应的一项时，命令拒绝启动。
 
 ## 中断控制器的编号
 

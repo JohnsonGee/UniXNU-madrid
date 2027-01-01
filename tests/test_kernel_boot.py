@@ -15,14 +15,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Timer
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from prelink_fixture import ALPHA, CACHE, NATIVE, P, prelink
 from test_firmware import FIRMWARE, NEEDED
 import boot_layout
+from boot_log import clean
 import kernel_boot as tool
 import prelink_check
+from qemu import Machine, complete
 from tree import ROOT
 
 LOADED = f"DARWINBOOT: ARM64 va=0x{CACHE:X} pa=0x4B004000 args=0x4B070000 entry=0x4B03C000 owned=0x20000000"
@@ -70,6 +74,31 @@ class Judge(unittest.TestCase):
         self.assertEqual(tool.judge([*LOADER, XNU, "ASSERT is off", DRIVER], CACHE)[0], tool.PASSED)
 
 
+class Partial(unittest.TestCase):
+    def test_complete(self):
+        """An address that is not finished would look like another window."""
+        whole = "\r\n".join(LOADER).encode()
+        for data, lines in ((whole, 2), (whole + b"\r\n", 3), (whole + b"\r", 3), (b"half", 0), (b"", 0)):
+            self.assertEqual([line for line in clean(complete(data)) if line], LOADER[:lines])
+        half = LOADED[:-4].encode()
+        self.assertEqual(tool.judge(clean(LOADER[0].encode() + b"\r\n" + half), CACHE)[0], tool.FAILED)
+        self.assertEqual(tool.judge(clean(complete(LOADER[0].encode() + b"\r\n" + half)), CACHE)[0], tool.LATE)
+
+    def test_wait(self):
+        """Machine.wait returns whole lines, too. At the end of the time it takes what is there."""
+        machine = Machine.__new__(Machine)
+        machine.process = SimpleNamespace(poll=lambda: None)
+        with tempfile.TemporaryDirectory() as folder:
+            machine.serial = Path(folder) / "serial.log"
+            machine.serial.write_bytes(b"B1: START\r\nSTOP: Unable to fi")
+            later = Timer(0.5, lambda: machine.serial.write_bytes(b"B1: START\r\nSTOP: Unable to find it\r\n"))
+            later.start()
+            self.assertEqual(machine.wait("STOP: .+", seconds=10), "STOP: Unable to find it")
+            later.join()
+            machine.serial.write_bytes(b"STOP: no end")
+            self.assertEqual(machine.wait("STOP: .+", seconds=0.3), "STOP: no end")
+
+
 class Inputs(unittest.TestCase):
     """What is refused before anything starts."""
     @classmethod
@@ -92,20 +121,20 @@ class Inputs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "passed"):
             tool.check_kernel(b"kernel", [], self.tree)
 
-    def test_amfi(self):
-        """AMFI reads this property of the system profile, so a tree without it is refused before the start."""
+    def test_chosen(self):
+        """Some components read properties of the system profile. A tree without one is refused before the start."""
         nodes = boot_layout.read_adt(self.tree)
-        report = self.report(components=[{"id": tool.AMFI}])
-        for value in (None, bytes(4)):
-            chosen = {key: data for key, data in nodes["/chosen"].items() if key != "amfi-only-platform-code"}
-            if value:
-                chosen["amfi-only-platform-code"] = value
+        for name, key in (("com.apple.driver.AppleMobileFileIntegrity", "amfi-only-platform-code"),
+                          ("com.apple.security.AppleImage4", "crypto-hash-method")):
+            report = self.report(components=[{"id": name}])
+            chosen = {**nodes["/chosen"], "amfi-only-platform-code": bytes(4), "crypto-hash-method": b"sha2-384\0"}
             tree = tool.encode({**nodes, "/chosen": chosen})
-            if value:
-                self.assertEqual(tool.check_kernel(b"kernel", report, tree), CACHE)
-            else:
-                with self.assertRaisesRegex(ValueError, "AMFI"):
-                    tool.check_kernel(b"kernel", report, tree)
+            self.assertEqual(tool.check_kernel(b"kernel", report, tree), CACHE)
+            del chosen[key]
+            tree = tool.encode({**nodes, "/chosen": chosen})
+            with self.subTest(key), self.assertRaisesRegex(ValueError, f"{name} panics without /chosen/{key}"):
+                tool.check_kernel(b"kernel", report, tree)
+            self.assertEqual(tool.check_kernel(b"kernel", self.report(), tree), CACHE)
 
     def test_window(self):
         """Any kernel that DarwinBoot reads leaves the two windows of the driver alone."""
@@ -213,6 +242,12 @@ class Boot(unittest.TestCase):
         # Nothing that identifies a phone, and no line that the runner of a workflow would obey
         self.assertNotIn("MADEUP12345", out)
         self.assertNotRegex(out, r"(?m)^::")
+
+    def test_slow_line(self):
+        """The log is read while the kernel writes. Half a line is no verdict, and the whole line is the reason."""
+        status, out = self.boot(f"{XNU}\r\n{PANIC[:-4]}\1\1{PANIC[-4:]}\r\n")
+        self.assertEqual(status, tool.FAILED, out)
+        self.assertIn(f"K5: failed: {PANIC} (after", out)
 
     def test_large_kernel(self):
         """A file as long as the one that K4 expects. Nothing but its length differs."""

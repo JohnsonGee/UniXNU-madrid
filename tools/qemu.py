@@ -75,6 +75,11 @@ def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cp
             *(["-dtb", str(tree)] if tree else [])]
 
 
+def complete(data):
+    """The log of a running machine up to the end of its last whole line. The rest may be half a number."""
+    return data[:max(data.rfind(b"\n"), data.rfind(b"\r")) + 1]
+
+
 class Stopped(Exception):
     """The machine crashed, ended or did not get to the expected line."""
 
@@ -129,15 +134,17 @@ class Machine:
             raise Stopped(answer["error"]["desc"])
         return answer["return"]
 
-    def log(self):
-        return "\n".join(clean(self.serial.read_bytes())) if self.serial.exists() else ""
+    def log(self, whole=True):
+        """The text of the serial port, or only its finished lines."""
+        data = self.serial.read_bytes() if self.serial.exists() else b""
+        return "\n".join(clean(data if whole else complete(data)))
 
     def wait(self, pattern, count=1, seconds=60):
         """Return the line that matches for the count-th time."""
         deadline = time.monotonic() + seconds
         while True:
             over = self.process.poll() is not None or time.monotonic() > deadline
-            log = self.log()
+            log = self.log(whole=over)
             if len(found := re.findall(f"(?m)^.*(?:{pattern}).*$", log)) >= count:
                 return found[count - 1]
             if crash := CRASH.search(log):

@@ -28,7 +28,7 @@ import boot_layout
 from board import windows
 from boot_log import LARGEST, boots, clean, cut, redact
 from memory_map import Region, disjoint
-from qemu import CRASH, FIRMWARE, MEMORY_MIB, Machine, Stopped, volume
+from qemu import CRASH, FIRMWARE, MEMORY_MIB, Machine, Stopped, complete, volume
 from tree import BOARD_DTS, ROOT, board_tree, require
 from unixnu.devicetree import node
 from unixnu.util import Error
@@ -45,7 +45,9 @@ BLOCK = 32 * MIB
 TREE = 64 << 10
 MAX_SPAN = WINDOW - BLOCK - boot_layout.PAGE - TREE
 ARGUMENTS = "-v serial=3 debug=0x14e"
-AMFI = "com.apple.driver.AppleMobileFileIntegrity"
+# These components panic without a property in /chosen that the system profile has.
+NEEDED = {"com.apple.driver.AppleMobileFileIntegrity": "amfi-only-platform-code",
+          "com.apple.security.AppleImage4": "crypto-hash-method"}
 DRIVER = "MdrPeripherals: no touch controller is confirmed"
 PLACED = re.compile(r"DARWINBOOT: ARM64 va=0x([0-9A-Fa-f]+) pa=0x([0-9A-Fa-f]+) .*owned=0x([0-9A-Fa-f]+)")
 CONFIG = """version = 1
@@ -116,8 +118,9 @@ def check_kernel(data, report, tree):
         raise ValueError("the report lacks span, virtual_base or components") from None
     require(0 < span <= MAX_SPAN, f"the kernel needs {span} bytes, this board has {MAX_SPAN}")
     require(len(tree) <= TREE, "the device tree is too large")
-    require(AMFI not in names or "amfi-only-platform-code" in boot_layout.read_adt(tree)["/chosen"],
-            "AMFI panics without /chosen/amfi-only-platform-code")
+    chosen = boot_layout.read_adt(tree)["/chosen"]
+    for name, key in NEEDED.items():
+        require(name not in names or key in chosen, f"{name} panics without /chosen/{key}")
     return base
 
 
@@ -190,7 +193,7 @@ def watch(machine, base, seconds, settle):
         data = machine.serial.read_bytes() if machine.serial.exists() else b""
         if len(data) > LARGEST:
             return clean(data[:LARGEST]), (FAILED, f"the log has more than {LARGEST >> 20} MiB")
-        lines = clean(data)
+        lines = clean(data if ended else complete(data))
         status, reason = judge(lines, base)
         now = time.monotonic()
         if ended and status != FAILED:
@@ -203,7 +206,7 @@ def watch(machine, base, seconds, settle):
             if now - passed >= settle:
                 return lines, (status, reason)
         elif now - start >= seconds:
-            return lines, (status, f"{seconds:g} seconds are over: {reason}")
+            return clean(data), (status, f"{seconds:g} seconds are over: {reason}")
         time.sleep(0.5)
 
 
