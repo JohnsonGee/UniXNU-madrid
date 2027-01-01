@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2027, JohnsonGee
+
+// The virt machine of QEMU with one node of the phone, for the first start of XNU (K5). Only
+// tests use it. tests/test_virtual_board.py compares every value with the running QEMU.
+/dts-v1/;
+
+/ {
+    model = "QEMU virt for the Xiaomi 18 Pro Max port";
+    // The driver only starts on a board of this name. "linux,dummy-virt", as QEMU calls itself,
+    // would select a platform driver that this kernel does not have.
+    compatible = "xiaomi,madrid", "unixnu,madrid-virtual";
+    interrupt-parent = <&intc>;
+    #address-cells = <2>;
+    #size-cells = <2>;
+
+    // QEMU gives no frequency in its tree. This is CNTFRQ_EL0 of the CPU "max". Others differ.
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        timebase-frequency = <1000000000>;
+
+        cpu@0 {
+            device_type = "cpu";
+            compatible = "arm,armv8";
+            reg = <0>;
+            enable-method = "psci";
+        };
+    };
+
+    psci {
+        compatible = "arm,psci-1.0";
+        method = "hvc";
+    };
+
+    memory@40000000 {
+        device_type = "memory";
+        reg = <0 0x40000000 0 0x80000000>;
+    };
+
+    // Secure, physical, virtual and hypervisor timer. ArmCpu uses the virtual one, INTID 27.
+    timer {
+        compatible = "arm,armv8-timer";
+        interrupts = <1 13 4>, <1 14 4>, <1 11 4>, <1 10 4>;
+    };
+
+    clk24mhz: apb-pclk {
+        compatible = "fixed-clock";
+        #clock-cells = <0>;
+        clock-frequency = <24000000>;
+    };
+
+    // ArmCpu takes a GICv3 only, so the machine needs gic-version=3.
+    intc: interrupt-controller@8000000 {
+        compatible = "arm,gic-v3";
+        reg = <0 0x8000000 0 0x10000>, <0 0x80a0000 0 0xf60000>;
+        #interrupt-cells = <3>;
+        interrupt-controller;
+        unixnu,adt-name = "intc";
+    };
+
+    serial@9000000 {
+        compatible = "arm,pl011", "arm,primecell";
+        reg = <0 0x9000000 0 0x1000>;
+        interrupts = <0 1 4>;
+        clocks = <&clk24mhz>, <&clk24mhz>;
+        clock-names = "uartclk", "apb_pclk";
+        phandle = <0x10>;  // for /defaults/serial-device of the Apple device tree
+        unixnu,adt-name = "uart0";
+    };
+
+    // The same node as in dts/madrid.dts, but enabled. It has no registers of its own.
+    peripherals {
+        compatible = "xiaomi,madrid-peripherals";
+        unixnu,adt-name = "madrid-peripherals";
+        status = "okay";
+    };
+};

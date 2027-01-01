@@ -4,14 +4,17 @@ on:
   push:
     paths: &paths
       - .github/workflows/firmware.yml
+      - board.toml
+      - dts/**
+      - feeds.toml
+      - os-profiles/**
       - package/uefi/**
       - tests/test_firmware.py
       - tests/test_handoff.py
       - tests/handoff/**
-      - tools/boot_layout.py
-      - tools/firmware.py
-      - tools/qemu.py
-      - tools/setup.py
+      # The tests use most of the tools through each other, from the device tree to the boot log.
+      - tools/*.py
+      - unixnu.lock
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -24,7 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: >-
@@ -40,7 +43,7 @@ jobs:
         env:
           MDR_FIRMWARE: ${{ github.workspace }}/build/uefi/MADRID_QEMU.fd
       - run: python3 tools/qemu.py --picture menu.png
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.ref == 'refs/heads/main'
         with:
           name: menu

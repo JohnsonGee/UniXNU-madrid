@@ -1,0 +1,20 @@
+Start the owner of the supplies and of the touch controllers on the node
+madrid-peripherals. A tree without an enabled node of this name starts nothing.
+
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index 2f374b75..cce743df 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -52,6 +52,12 @@ const char * gIOKernelConfigTables =
+     "     'IOProbeScore'    = 5000:32;"
+     "   },"
+     "   {"
++    "     'IOClass'         = MdrPeripherals;"
++    "     'IOProviderClass' = IOPlatformDevice;"
++    "     'IONameMatch'     = 'madrid-peripherals';"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++    "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"
+     "     'IOProbeScore'    = 0:32;"

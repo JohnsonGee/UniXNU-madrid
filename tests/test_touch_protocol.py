@@ -150,7 +150,7 @@ class TouchProtocol(unittest.TestCase):
     def setUp(self):
         self.memory = {}       # what the controller holds at an address, or a list of its next answers
         self.commands = []     # the bytes of each transfer up to the reply
-        self.fails = False     # the serial engine reports an error
+        self.fails = False     # the serial engine reports an error, or only for a "release"
         self.reports, self.refuses = [], False
         self.exchange, self.receive = Exchange(self.transfer), Receive(self.take)
         self.code.test_exchange(self.exchange)
@@ -159,7 +159,7 @@ class TouchProtocol(unittest.TestCase):
     def transfer(self, out, answer, size):
         command = bytes(out[:min(size, 8)])
         self.commands.append(command)
-        if self.fails:
+        if self.fails and (not answer or self.fails != "release"):
             return -5
         address = int.from_bytes(command[1:5], "big")
         if answer:
@@ -329,6 +329,11 @@ class TouchProtocol(unittest.TestCase):
         self.fails = True
         self.assertEqual(self.report(frame([(1, 2, 3)])), REPROBE)
         self.assertEqual((len(self.commands), self.reports), (1, []))
+        # The controller may still hold a frame that was not released, and would never send another.
+        self.fails = "release"
+        self.assertEqual(self.report(frame([(1, 2, 3)])), REPROBE)
+        self.assertTrue(self.released())
+        self.assertEqual(self.reports, [])
 
     def test_other_events(self):
         """A frame without contacts of fingers neither adds nor ends one."""

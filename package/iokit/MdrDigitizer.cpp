@@ -144,12 +144,14 @@ MdrDigitizer *mdr_digitizer_open(IOService *provider, const MdrTouchProfile *pro
 MdrTouchResult mdr_digitizer_irq(MdrDigitizer *device, uint64_t generation, uint64_t ticks)
 {
     if (!device || device->closing) return MDR_TOUCH_STALE;
+    if (device->isInactive()) return MDR_TOUCH_REPROBE;
     return mdr_stream_report(&device->stream, generation, ticks);
 }
 
 MdrTouchResult mdr_digitizer_retry(MdrDigitizer *device, uint64_t generation)
 {
     if (!device || device->closing) return MDR_TOUCH_STALE;
+    if (device->isInactive()) return MDR_TOUCH_REPROBE;
     return mdr_stream_retry(&device->stream, generation);
 }
 
@@ -160,7 +162,9 @@ bool mdr_digitizer_close(MdrDigitizer **slot, uint64_t generation, uint64_t tick
     if (!device) return true;
     if (generation != device->generation) return false;
     device->closing = true;
-    if (device->stream.profile.generation && !mdr_stream_close(&device->stream, generation, ticks)) return false;
+    // IOKit may have ended the service already. It refuses every report then, also the release.
+    if (!device->isInactive() && device->stream.profile.generation &&
+        !mdr_stream_close(&device->stream, generation, ticks)) return false;
     // Mark the service inactive now. IOKit finishes teardown when clients close.
     if (!device->terminate(kIOServiceRequired)) return false;
     *slot = nullptr;

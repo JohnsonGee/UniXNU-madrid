@@ -2,8 +2,10 @@
 # Copyright (c) 2027, JohnsonGee
 
 """Check the macOS object builder without requiring an SDK or a kernelcache."""
+from contextlib import redirect_stdout
 from copy import deepcopy
-from io import BytesIO
+from hashlib import sha256
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -13,8 +15,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from sequence import KERNEL_FLAGS, ROOT, compile_all, symbols
+from sequence import KERNEL_FLAGS, compile_all, symbols
 import armcpu
+from build import unixnu_options
 import iokit
 import link_kernel as link
 
@@ -23,13 +26,21 @@ class IOKit(unittest.TestCase):
     def test_profile(self):
         # Resolve the same layers on a clean checkout without fetching or changing submodules.
         with tempfile.TemporaryDirectory() as out:
-            args = ["status", "-D", str(ROOT), "--out", out, "--local-module", f"soc:sm8975={iokit.SOC}"]
-            ctx = iokit.cli.Context(iokit.cli.parser().parse_args(args))
+            ctx = iokit.cli.Context(iokit.cli.parser().parse_args(["status", *unixnu_options(out)]))
             modules = iokit.cli.feeds.resolve(ctx)
             for name, commit in iokit.pins().items():
                 self.assertEqual(modules["refer", name].source["commit"], commit)
             self.assertTrue(iokit.patches.plan(ctx, modules))
             self.assertEqual(ctx.board["arch"]["page_size"], 16384)
+        loads = iokit.tomllib.loads
+        for old, new, reason in (('ios_version = "27.0"', 'ios_version = "26.0"', "kernel target"),
+                                 (iokit.pins()["xnu"], "0" * 40, "xnu: profile and lock disagree")):
+            # Only the profile changes. The lock has the revision of XNU in a table of its own.
+            def changed(text):
+                return loads(text.replace(old, new) if "[os]" in text else text)
+            with patch.object(iokit.tomllib, "loads", side_effect=changed):
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    iokit.pins()
 
     def test_bootstrap(self):
         with tempfile.TemporaryDirectory() as out:
@@ -45,7 +56,7 @@ class IOKit(unittest.TestCase):
 
     def test_native_plan(self):
         with tempfile.TemporaryDirectory() as out:
-            args = ["-D", str(ROOT), "--out", out, "--local-module", f"soc:sm8975={iokit.SOC}"]
+            args = unixnu_options(out)
             cli = iokit.cli
             cli.cmd_defconfig(cli.Context(cli.parser().parse_args(["defconfig", "madrid_defconfig", *args])))
             ctx = cli.Context(cli.parser().parse_args(["build", "kernel", "--skip-prelink", *args]))
@@ -119,8 +130,32 @@ class IOKit(unittest.TestCase):
             with self.assertRaises(ValueError, msg=missing):
                 broken = text.replace(missing, "unrelated.o") + f"# Dead Stripped Symbols:\n[  9] {missing}\n"
                 link.check_map(BytesIO(broken.encode()))
+        # Names before the list, such as the path of the output, are no inputs.
+        with self.assertRaisesRegex(ValueError, "missing Madrid link inputs"):
+            link.check_map(BytesIO(text.replace("# Object files:", "# Path: kernel").encode() + b"# Object files:\n"))
         with self.assertRaisesRegex(ValueError, "MdrBattery"):
             link.check_map(BytesIO(text.encode().replace(b"MdrBattery", b"Mdr\x86Battery")))
+
+    def test_objects_of_another_build(self):
+        """The report beside the objects has to name this target and these sources."""
+        with tempfile.TemporaryDirectory() as out:
+            work = Path(out)
+            objects = work / "tree/build/madrid"
+            objects.mkdir(parents=True)
+            (work / "native").write_bytes(pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, 2, 0, 0, 0, 0))
+            iokit.kernel.stage_native(work / "native", work / "kernel/kernel.macho")
+            (objects / "kernel.map").write_text("# Object files:\n" + "".join(
+                f"[  1] {name}\n" for name in ("libmdr.a(a.o)", "libmdr-charging.a(b.o)", *link.OBJECTS)))
+            report = dict(target=iokit.TRIPLE, sources=iokit.pins(), symbols={})
+            reached = RuntimeError("the symbols come next")
+            with patch.object(link, "kernel_names", side_effect=reached), redirect_stdout(StringIO()):
+                for changed in ({"target": "arm64-apple-ios27.0"}, {"sources": {**report["sources"], "xnu": "0" * 40}}):
+                    (objects / "iokit.json").write_text(json.dumps({**report, **changed}))
+                    with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "IOKit build inputs"):
+                        link.verify(work)
+                (objects / "iokit.json").write_text(json.dumps(report))
+                with self.assertRaises(RuntimeError):
+                    link.verify(work)
 
     def test_kernel_names(self):
         with patch.object(subprocess, "check_output", return_value=b"_mdr_\x86board_matches\n_linux_installed\n"):
@@ -140,8 +175,9 @@ class IOKit(unittest.TestCase):
             self.assertEqual(iokit.hid.native_kernel(work), header)
             metadata = dest.with_suffix(".json")
             stage = json.loads(metadata.read_text())
-            for key, value in (("mode", "prelinked"), ("prelink_skipped", False), ("kernelcache_kexts_added", True),
-                               ("candidate_bytes", 0), ("candidate_sha256", ""), ("native_sha256", "")):
+            for key, value in (("mode", "prelinked"), ("format", "MH_FILESET"), ("prelink_skipped", False),
+                               ("kernelcache_kexts_added", True), ("candidate_bytes", 0),
+                               ("candidate_sha256", ""), ("native_sha256", "")):
                 metadata.write_text(json.dumps({**stage, key: value}))
                 with self.assertRaises(ValueError, msg=key):
                     iokit.hid.native_kernel(work)
@@ -149,6 +185,14 @@ class IOKit(unittest.TestCase):
             for bad in (header[:12], header[:-1] + b"\1", header[:8] + bytes(4) + header[12:]):
                 dest.write_bytes(bad)
                 with self.assertRaises(ValueError):
+                    iokit.hid.native_kernel(work)
+            # Another kind of Mach-O is refused also if its digest is the staged one.
+            for word, value in enumerate((0xfeedface, 0x1000007, 0, 12)):
+                bad = header[:4 * word] + pack("<I", value) + header[4 * word + 4:]
+                digest = sha256(bad).hexdigest()
+                dest.write_bytes(bad)
+                metadata.write_text(json.dumps({**stage, "candidate_sha256": digest, "native_sha256": digest}))
+                with self.subTest(word=word), self.assertRaisesRegex(ValueError, "arm64e MH_EXECUTE"):
                     iokit.hid.native_kernel(work)
 
     def test_recipe(self):
@@ -171,6 +215,8 @@ class IOKit(unittest.TestCase):
                     self.assertIn("__Z4testv:", output.read_text())
                 else:
                     self.assertIn("__Z4testv", symbols([output])[0])
+            with self.assertRaises(ValueError):
+                iokit.command({**record, "file": "/other/IOService.cpp"}, source, output, [])
             record["arguments"] = [arg.replace("XNU_ARM64_16K_PAGES=1", "XNU_ARM64_16K_PAGES=0")
                                    for arg in record["arguments"]]
             with self.assertRaises(ValueError):
