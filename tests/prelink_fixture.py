@@ -20,6 +20,7 @@ KIT = UNIXNU / "kits/XnuPrelink"
 sys.path.insert(0, str(KIT))
 try:
     from fileset_match import MATCHER_VERSION, matcher_signature
+    from kc_image import Image
 finally:
     sys.path.pop(0)
 

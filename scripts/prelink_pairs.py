@@ -5,8 +5,9 @@
 """Prelink with the reviewed pairs of prelink_pairs.json. Takes the arguments of UniXNU's emit_prelink.py.
 
 The pinned kit first pairs the functions and the data of the two kernels by itself. That result stays next to the
-output as .map.json, as it does without this script. Then each pair of the table takes the place of the automatic one,
-and the unchanged emit_prelink.py gets the result with --fileset-map. docs/prelink-check.md has the rules for the table.
+output as .map.json, as it does without this script. The table adds what the kit did not find, and corrects it only
+where the table names the wrong symbol too. The unchanged emit_prelink.py gets the result with --fileset-map.
+docs/prelink-check.md has the rules for the table.
 
 This cannot be a fixture of the kit: the matcher starts from its fixtures, and with these pairs in them it lost others.
 """
@@ -44,6 +45,13 @@ def automatic(original, native, reference, saved):
     return pairs
 
 
+def own_reviews(inputs):
+    """Every address that the kit has a review of: a function, an object or the site of one pointer."""
+    records = [json.loads(path.read_text("utf8")) for path in (KIT / "fixtures").glob("fileset-*-symbols.json")]
+    return {int(row["site" if group == "sites" else "original"], 16) for record in records
+            if record["inputs"] == inputs for group in ("functions", "data", "sites") for row in record.get(group, [])}
+
+
 def places(image):
     """Return a function that says what is at an address: a function, the name of a data segment, or None."""
     starts = set(image.function_starts())
@@ -55,48 +63,69 @@ def places(image):
 
 
 def review(pairs, table, original, native):
-    """Put the pairs of the table into those of the kit. Return a line for every automatic pair that this changes."""
-    if sha256(original).hexdigest() != table["kernelcache_sha256"]:
+    """Put the pairs of the table into those of the kit. Return a line for every pair of the kit that this corrects.
+
+    Every fault is named at once, and the pairs stay as they are after one.
+    """
+    if sha256(original).hexdigest() != table["inputs"]["kernelcache_sha256"]:
         raise ValueError("The reviewed pairs are for another kernelcache")
-    old = places(Image(original, Image(original).entries["com.apple.kernel"][1]))
-    image = Image(native)
-    new, symbols = places(image), {}
+    source, image = Image(original, Image(original).entries[table["inputs"]["entry"]][1]), Image(native)
+    old, new, symbols = places(source), places(image), {}
     for address, names in image.symbols().items():
         for name in names:
             symbols.setdefault(name, []).append(address)
 
-    wrong, reviewed = [], {}
-    rows = [(int(row["original"], 16), row) for row in table["pairs"]]
-    listed = Counter([address for address, _ in rows] + [int(row["original"], 16) for row in table["unconfirmed"]])
-    wrong += [f"{address:#x} is listed {count} times" for address, count in listed.items() if count > 1]
-    for address, row in rows:
-        found = symbols.get(row["symbol"], [])
-        if len(found) != 1:
-            wrong.append(f"{address:#x}: the native kernel has {len(found)} symbols {row['symbol']}")
-        elif old(address) is None or old(address) != new(found[0]):
-            wrong.append(f"{address:#x} is {old(address) or 'nothing'}, but {row['symbol']} is {new(found[0]) or 'nothing'}")
-        else:
-            reviewed[address] = found[0], row["symbol"]
-    shared = Counter(target for target, _ in reviewed.values())
-    wrong += [f"{address:#x}: {symbol} is the counterpart of another address too"
-              for address, (target, symbol) in reviewed.items() if shared[target] > 1]
+    rows = {group: [(int(row["original"], 16), row) for row in table[group]]
+            for group in ("functions", "data", "unconfirmed")}
+    listed = Counter(address for group in rows.values() for address, _ in group)
+    wrong = [f"{address:#x} is listed {count} times" for address, count in listed.items() if count > 1]
+    wrong += [f"{address:#x} has a review in the kit already"
+              for address in sorted(listed.keys() & own_reviews(table["inputs"]))]
+
+    reviewed = {}
+    for group in ("functions", "data"):
+        for address, row in rows[group]:
+            symbol, here = row["native_symbol"], old(address)
+            found = symbols.get(symbol, [])
+            if here is None or (here == "function") != (group == "functions"):
+                wrong.append(f"{address:#x} is {here or 'nothing'}, but is listed in {group}")
+            elif group == "functions" and \
+                    sha256(source.read(address, row["original_size"])).hexdigest() != row["original_sha256"]:
+                wrong.append(f"{address:#x}: the function has other bytes")
+            elif len(found) != 1:
+                wrong.append(f"{address:#x}: the native kernel has {len(found)} symbols {symbol}")
+            elif here != new(found[0]):
+                wrong.append(f"{address:#x} is {here}, but {symbol} is {new(found[0]) or 'nothing'}")
+            else:
+                reviewed[address] = found[0], row
+    owners = {}
+    for address, (target, row) in reviewed.items():
+        first = reviewed.get(int(row.get("copy_of", "0"), 16))
+        if "copy_of" not in row:
+            owners.setdefault(target, []).append(address)
+        elif first is None or first[0] != target or "copy_of" in first[1]:
+            wrong.append(f"{address:#x} is no copy of {row['copy_of']}, which has another counterpart or none")
+    wrong += [f"{target:#x} is the counterpart of {' and '.join(map(hex, several))}"
+              for target, several in owners.items() if len(several) > 1]
+
+    lines, seen = [], {**pairs["functions"], **pairs["data"]}
+    for key, pair in seen.items():
+        address, target, name = int(key, 16), int(pair["native"], 16), pair.get("name")
+        if address not in reviewed:
+            # The pure leaves of the kit are pairs by what they do, so they may share a counterpart.
+            if target in owners and pair.get("how") != "pure-leaf":
+                wrong.append(f"{address:#x}: the kit took {name}, which the table has for {owners[target][0]:#x}")
+        elif target != reviewed[address][0]:
+            row = reviewed[address][1]
+            if target not in symbols.get(row.get("automatic"), []):
+                wrong.append(f"{address:#x}: the kit took {name}, the table has {row['native_symbol']}")
+            lines.append(f"{address:#x} changes from {name} to {row['native_symbol']}")
     if wrong:
         raise ValueError("The reviewed pairs do not fit these kernels:\n  " + "\n  ".join(wrong))
 
-    lines = []
-    for group in ("functions", "data"):
-        for key, pair in list(pairs[group].items()):
-            address, target = int(key, 16), int(pair["native"], 16)
-            # A counterpart that belongs to a reviewed address was wrong here. Without a pair, the prelink stops if a
-            # component uses the address. The pure leaves of the kit are pairs by what they do, so they may share one.
-            if address not in reviewed and target in shared and pair.get("how") != "pure-leaf":
-                lines.append(f"{address:#x} loses {pair.get('name')}")
-                del pairs[group][key]
-            elif address in reviewed and target != reviewed[address][0]:
-                lines.append(f"{address:#x} changes from {pair.get('name')} to {reviewed[address][1]}")
-    for address, (target, symbol) in reviewed.items():
+    for address, (target, row) in reviewed.items():
         group = "functions" if old(address) == "function" else "data"
-        pairs[group][hex(address)] = {"native": hex(target), "name": symbol, "how": "reviewed"}
+        pairs[group][hex(address)] = {"native": hex(target), "name": row["native_symbol"], "how": "reviewed"}
     return lines
 
 
@@ -113,8 +142,8 @@ def main():
         lines = review(pairs, table, original, native)
     except ValueError as error:
         sys.exit(str(error))
-    print("\n  ".join([f"reviewed pairs: {len(table['pairs'])}, automatic pairs changed: {len(lines)}", *lines]),
-          flush=True)
+    count = len(table["functions"]) + len(table["data"])
+    print("\n  ".join([f"reviewed pairs: {count}, automatic pairs corrected: {len(lines)}", *lines]), flush=True)
     with tempfile.TemporaryDirectory() as folder:
         final = Path(folder) / "pairs.json"
         final.write_text(json.dumps(pairs), "utf8")
