@@ -2,21 +2,21 @@
 
 K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[prelink_check.py](../tools/prelink_check.py) 回读这份镜像和发射器写的 JSON 记录，核对组件、地址、文件范围和剩余空间。格式以固定版本 UniXNU 的 `kits/XnuPrelink`（`emit_prelink.py`、`fileset_segmented.py`）和 `scripts/unixnu/kernel.py` 实际写出的内容为准。
 
-**还没有生成过真正的 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。正式预链接需要 macOS 构建的两个内核，并且要先处理[已知问题](#会让-k4-失败的问题)。
+**还没有生成过真正的 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。正式预链接需要 macOS 构建的两个内核，已接入 Actions 但[还没有运行过](#正式运行)，[已知问题](#会让-k4-失败的问题)中有两项要靠它确认。
 
 ## 本地运行
 
 ```sh
 python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
   --root com.apple.iokit.IOHIDFamily \
-  --max-span 234881024 "B2 布局：窗口减去尾部和附件" \
+  --max-span 503234560 "QEMU 虚拟板，512 MiB 窗口，没有其他随附文件" \
   --kernelcache-sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3 \
   --native-sha256 K2记录的摘要 > prelink.json
 ```
 
 - 镜像旁边要有同名的 `.json` 记录，也可以用 `--record` 指定。预链接失败时 UniXNU 会保留上一次的 `kernel.macho` 和 `kernel.json`，另写 `kernel.failed.json`；不要把失败记录改名使用。
 - `--root` 可重复，写法与 `[kernel.prelink]` 的 `roots` 相同，应传入完整列表。`!组件名` 表示该组件必须不在镜像里。
-- `--max-span` 给出本板允许内核占用的字节数和依据。上例的数值只演示写法。
+- `--max-span` 给出本板允许内核占用的字节数和依据。上例是 QEMU 虚拟板的[上限](#加载跨度的上限)，不适用于手机。
 - `--kernelcache-sha256` 和 `--native-sha256` 核对发射器用了哪两个输入。省略时只在报告里列出记录值，正式验收必须都给。
 - 需要 Python 3.11 或更新版本、固定版本的 UniXNU 和 `kits/XnuPrelink`。工具不联网，不改动输入，不解压 IPSW。
 
@@ -58,13 +58,24 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 | --- | --- | --- |
 | `file` | 256 MiB | `DarwinBoot.c` 的 `KERNEL_LIMIT` |
 | `loader_span` | 254 MiB | `DarwinBoot.c` 的 `ParseKernelHeader`：`WINDOW_SIZE - SIZE_2MB` |
-| `board_span` | `--max-span` | 由调用者提供。仓库里还没有依据 |
+| `board_span` | `--max-span` | 由调用者提供，见下文 |
 
-根段数量还不能超过 `DarwinBoot.c` 的 64 个。`board_span` 取决于窗口大小和随附文件，两者要等 B2 取得真实交接数据。窗口按 `PlaceImage` 的顺序放置时，算式是：
+根段数量还不能超过 `DarwinBoot.c` 的 64 个。
+
+### 加载跨度的上限
+
+`board_span` 取决于窗口大小和随附文件。窗口按 `PlaceImage` 的顺序放置时，算式是：
 
 ```text
 window_size − 32 MiB 尾部 − 16 KiB 启动参数 − ADT − 各随附文件（每项向上取整到 16 KiB）
 ```
+
+| 使用处 | 上限 | 依据 |
+| --- | --- | --- |
+| QEMU 虚拟板 | 503,234,560 字节 | [虚拟板](virtual-board.md)的窗口定为 512 MiB，没有其他随附文件，给 ADT 留 64 KiB。现在的 ADT 约 11 KiB |
+| 手机 | **未知** | 要等 B2 取得真实交接数据，再由 B3 确定窗口和随附文件 |
+
+M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.py) 写的是第一行的值。它大于 `loader_span` 的 254 MiB，所以在虚拟板上真正起限制作用的是后者。窗口取 512 MiB 是为了给 XNU 留出可用内存，是否够用要由 K5 确认。[测试](../tests/test_prelink.py)用虚拟板的窗口、ADT 长度和 `boot_layout.py` 的放置顺序重新计算它。
 
 得到 K4 的 `virtual_base` 和 `span` 后，仍要用 [boot_layout.py](../tools/boot_layout.py) 核对整个窗口。
 
@@ -141,61 +152,69 @@ window_size − 32 MiB 尾部 − 16 KiB 启动参数 − ADT − 各随附文�
 
 ## 会让 K4 失败的问题
 
-1. **原生内核缺少 `_unixnu_kernel_stack_shift`，必须先补。** 固定版本的配对表要求把 AMFI 的槽位 `0xfffffe000812db68` 绑到该符号。AMFI 用它检查内核栈的剩余空间。UniXNU、SoC 和本仓库的补丁都没有定义它，发射器会报 `Reviewed site names a missing native symbol: _unixnu_kernel_stack_shift`，已用合成内核复现。需要在 `patches/xnu/` 增加补丁。按固定版本的 XNU 源码，本板应取 **14**：DEVELOPMENT 内核的 `KERNEL_STACK_SIZE` 是 16 KiB，`stack.c` 按栈大小对齐分配，再跳过两个 16 KiB 保护页，栈底仍按 16 KiB 对齐。原厂槽位指向的页移位也是 14。这是读源码的结论，没有运行过；使用 `kernel_stack_pages` 启动参数、`DEBUG` 或 `KASAN` 会改变栈大小。其他机型使用 4 KiB 页，所以取 15 并额外对齐，不能照用。
-2. **函数配对可能不完整，实际缺口未知。** 最小集合引用 1065 个内核目标，固定配对表已审查其中 109 个，其余依靠自动匹配。31 项方案是 1878 个和 223 个。官方 iPad 配置允许的缺口中，有 1 个缺失和 20 处替代落在最小集合的组件里。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上使用另一组组件和另一份内核，加参考内核后仍有 95 个目标未解决。
-3. **原生内核的段可能放不下，尺寸未知。** 集合留给 `__DATA_CONST` 加 `__LASTDATA_CONST` 的空间是 1,627,752 字节，留给 `__TEXT_EXEC` 加 `__KLD` 的是 12,222,464 字节。两种组件集合的数值相同。K2 日志没有记录各段大小，运行前先用下文的命令查看。
+1. **`_unixnu_kernel_stack_shift`：已补上，还没有编译过。** 固定版本的配对表把 AMFI 的槽位 `0xfffffe000812db68` 绑到该符号，缺少时发射器报 `Reviewed site names a missing native symbol`。[补丁](../patches/xnu/kernel-stack-shift.patch)在 `stack_init()` 里按实际的栈对齐计算它，见[下文](#内核栈的位移)。
+2. **函数配对可能不完整，实际缺口未知。** 最小集合引用 1065 个内核目标，固定配对表已审查其中 109 个，其余依靠自动匹配。31 项方案是 1878 个和 223 个。官方 iPad 配置允许的缺口中，有 1 个缺失和 20 处替代落在最小集合的组件里。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上使用另一组组件和另一份内核，加参考内核后仍有 95 个目标未解决。**第一次正式运行很可能停在这里**，日志会列出[全部缺口](#配对缺口)。
+3. **原生内核的段可能放不下，尺寸未知。** 集合留给 `__DATA_CONST` 加 `__LASTDATA_CONST` 的空间是 1,627,752 字节，留给 `__TEXT_EXEC` 加 `__KLD` 的是 12,222,464 字节。两种组件集合的数值相同。`prelink.py` 会先打印原生内核各段的大小，放不下时由发射器拒绝。
 
 **不要用 `--allow-missing` 绕过第 2 项。** 有缺口时应补配对，再重新运行。
 
 本机没有 K2 的原生内核，也没有 Xcode，不能生成 RELEASE 参考内核，所以没有运行过正式配对和预链接。
 
+### 内核栈的位移
+
+AMFI 用 `sp & ((1 << shift) - 1)` 计算内核栈还剩多少空间，不足 128 字节时放弃。原厂内核的栈与页一样大，它直接借用了 `PAGE_SHIFT_CONST`。
+
+- **本板是 14。** 页是 16 KiB，固定版本 XNU 的 `KERNEL_STACK_SIZE` 也是 16 KiB。`stack.c` 按栈大小对齐分配，再跳过两个 16 KiB 保护页，栈底仍按 16 KiB 对齐。
+- **其他机型是 15，不能照用。** 它们的页是 4 KiB，栈从 32 KiB 对齐的分配里偏 8 KiB 处开始，只能取整个分配的对齐，并额外调整。在本板用 15 会算错剩余空间。
+
+补丁不写死数值，而是取分配时使用的对齐。启动参数 `kernel_stack_pages` 改变栈大小时它跟着变。如果以后的页或栈大小让保护页破坏对齐，编译会停在 `_Static_assert`。
+
+[测试](../tests/test_kernel_stack.py)从固定提交取出 `stack.c`、`vm_param.h` 和 `BCM2837.h`，按顺序应用相关补丁，再编译其中的 `stack_init()` 和 `stack_alloc_internal()` 并在本机运行，逐个位置核对 AMFI 的算式。需要用 `MDR_XNU` 指定 XNU 源码，否则跳过。
+
 ## 正式运行
 
-以下步骤接在同一个 macOS job 的 K2 链接和 [K3](hid-target.md) 核对之后，**尚未在 Actions 运行过**。工作流文件由 K3 一并维护。
+[iokit.yml](../.github/workflows/iokit.yml) 在 K2 链接和 [K3](hid-target.md) 核对之后运行下面的命令，**尚未在 Actions 运行过**：
 
 ```sh
-set -euo pipefail
-WORK="$PWD/build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid"
-TREE="$WORK/tree"
-KEEP="$(mktemp -d "$RUNNER_TEMP/k4.XXXXXX")"
-trap 'rm -rf "$KEEP" "$PWD/build/unixnu/ipsw"' EXIT
-
-# 1. 预链接会覆盖 K2 的产物，先另存，并确认构建树里还是同一个内核
-cp "$WORK/kernel/kernel.macho" "$WORK/kernel/kernel.json" "$KEEP/"
-cmp "$KEEP/kernel.macho" "$TREE/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
-NATIVE="$(shasum -a 256 "$KEEP/kernel.macho" | cut -d ' ' -f 1)"
-
-# 2. 两项前提：符号已定义，各段放得下
-xcrun nm -U "$KEEP/kernel.macho" | grep -w _unixnu_kernel_stack_shift
-xcrun size -m "$KEEP/kernel.macho" | grep '^Segment'
-
-# 3. RELEASE 参考内核，只用来配对，不会启动
-env UNIXNU_IOS_VERSION=27.0 UNIXNU_XNU_DARWIN=25.5.0 UNIXNU_XNU_VERSION=12377.121.6 \
-  UNIXNU_XNU_TARGET=ios XNU_ARM64_16K_PAGES=1 \
-  python3 "$TREE/scripts/build-fileset-release-reference.py" --tree "$TREE" --lto
-
-# 4. 只做预链接，不重新编译内核。UniXNU 按系统配置里的地址只取 KernelCache，解压后核对摘要
-../UniXNU/unixnu build prelink -D "$PWD" --out "$PWD/build/unixnu" \
-  --local-module "soc:sm8975=$(cd ../UniXNU-sm8975-common && pwd)"
-
-# 5. 回读
-python3 tools/prelink_check.py "$WORK/kernel/kernel.macho" \
-  --root com.apple.iokit.IOHIDFamily \
-  --kernelcache-sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3 \
-  --native-sha256 "$NATIVE"
+python3 tools/prelink.py "$RUNNER_TEMP/k4"
 ```
 
-- 第 5 步没有给 `--max-span`，结构全部一致时返回 `3`，步骤会显示失败。这是有意的：取得 B2 或 K5 的窗口依据后再补上该参数，只有返回 `0` 才算通过。
-- 配对不完整时第 4 步失败，缺口在 `kernel/kernel.failed.json` 的 `missing` 中。日志只需列出组件名、地址和次数。
-- 内核、`kernelcache`、`kernel.map.json` 和参考内核都留在运行机上，不上传产物，也不放进缓存。自建运行机还要在用完后删除 `$WORK/kernel` 和 `$TREE/build/xnu/fileset-reference`。
-- 第 3 步会完整编译一次 XNU，并至少链接两次，耗时未测过。K2 所在的 job 用了约 19 分钟，现有上限是 60 分钟，建议先放宽。
+它依次做五件事，任何一步不符就失败：
+
+1. 把 K2 的 `kernel.macho` 和 `kernel.json` 另存到参数给出的目录，因为预链接会覆盖它们，并确认构建树里还是同一个内核。
+2. 确认 `_unixnu_kernel_stack_shift` 只有一个定义，打印各段大小。
+3. 运行 UniXNU 的 `build-fileset-release-reference.py --lto` 生成 RELEASE 参考内核。它只用来配对，不会启动。版本和页大小取自系统配置和 `madrid_defconfig`。
+4. 运行 `unixnu build prelink`，不重新编译内核。UniXNU 按系统配置里的地址只取 `KernelCache`，解压后核对摘要。
+5. 用 `prelink_check.py` 的同一套检查回读，组件和两个输入的摘要取自 `board.toml` 与第 1 步，上限用虚拟板的值。通过后把报告写到 `$RUNNER_TEMP/k4/report.json`，没有通过就没有这个文件。
+
+成功后 K4 的产物是 `build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho` 和同名 `.json`，原生内核和报告在 `$RUNNER_TEMP/k4`。K5 只读取报告里的 `result`、`sha256`、`bytes`、`span`、`virtual_base` 和 `components` 的 `id`，这些字段的名称和含义不能随意改。K5 的启动步骤接在这一步之后、清理之前。
+
+- 内核、`kernelcache`、`kernel.map.json` 和参考内核都留在运行机上，不上传，也不放进缓存。最后一步不论成败都删除它们。
+- 参考内核要完整编译一次 XNU，并至少链接两次，耗时未测过。K2 所在的 job 用了约 19 分钟。现在 K4 的上限是 210 分钟，整个 job 是 300 分钟，取得实际时间后再收紧。
+
+### 配对缺口
+
+配对不完整时第 4 步失败，日志列出缺口。下面是格式，数值是编的：
+
+```text
+K4: 2 addresses without a counterpart, 4 references
+      3  com.apple.driver.AppleMobileFileIntegrity
+      1  com.apple.security.AppleImage4
+  0xfffffe000a000010  com.apple.driver.AppleMobileFileIntegrity 2, com.apple.security.AppleImage4 1
+  0xfffffe000a000420  com.apple.driver.AppleMobileFileIntegrity 1
+```
+
+先是每个组件的引用次数，再按地址列出谁引用了它。地址已换算回原始 `kernelcache`，与配对表的 `original` 是同一种地址，可以直接查找和补充。UniXNU 自己的 `kernel.failed.json` 记录的是移动后的地址，要减去其中的 `collection_slide`。低 12 位全为 0 的地址可能是一个页，而不是函数：发射器找不到完整的取址指令时只记录页地址。
 
 ## K5 需要准备的设备树属性
 
-AMFI 进入镜像后会读取设备树，目前 V57AP 系统配置里都没有这两项：
+AMFI 和它依赖的 AppleImage4 进入镜像后会读取设备树：
 
-- `/chosen` 的 `amfi-only-platform-code`，4 字节。缺少或长度不对时 AMFI 直接 panic。官方 iPad 配置取 1。根节点的 `model` 也必须有，系统配置已提供。
-- `/defaults` 的 `vmm-present`。AMFI 会等待 `ApplePMGRNub`，约 30 秒后以 `AMFI: No PMGR?` panic；声明为虚拟机时跳过。QEMU 虚拟板适合设为 1。真机是否使用要另行决定，因为用户态也会看到这个值。
+- `/chosen` 的 `amfi-only-platform-code`，4 字节。缺少或长度不对时 AMFI 直接 panic：`AMFI: no amfi-only-platform-code device tree node!`。[系统配置](../os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)取 1，与 UniXNU 的 iPadOS 24A446 配置相同。UniXNU 的公开记录 `fuxi-hanzi123-bilp` 在 V57AP 上用 1 越过了这处 panic，并称原厂设备树里存的是 0。根节点的 `model` 也必须有，系统配置已提供。
+- `/chosen` 的 `crypto-hash-method`，字符串。V57AP 的 AppleImage4（`0xfffffe0008fcae10`）只接受 `sha1` 和 `sha2-384`，没有该属性或是其他值时 panic：`non-sensical crypto hash method`。系统配置取 `sha2-384`。同一份 UniXNU 公开记录称 V57AP 原厂设备树就是这个值，iPadOS 配置也相同。本机没有原厂设备树文件，没有自行核对。
+- `/defaults` 的 `vmm-present`。AMFI 会等待 `ApplePMGRNub`，约 30 秒后以 `AMFI: No PMGR?` panic；声明为虚拟机时跳过。**它只由 K5 加在虚拟板上，不写进系统配置。** 真机如何处理要另行决定，因为用户态也会看到这个值。
+
+[测试](../tests/test_prelink.py)从手机和虚拟板生成的 Apple 设备树读回前两项，并确认手机的设备树没有第三项。
 
 ## 合成测试
 
@@ -206,3 +225,5 @@ python3 tools/check.py prelink_check
 [样本](../tests/prelink_fixture.py)用代码自造一个原生内核和一个组件集合，再运行固定版本的 `emit_prelink.py` 生成镜像和记录，因此格式由发射器决定。`native-only` 记录同样由 UniXNU 的 `stage_native()` 写出。[测试](../tests/test_prelink_check.py)逐项破坏镜像或记录，并重新计算长度和摘要，让每个反例只剩一处错误；另外随机破坏头部 1000 次，确认结果只有通过或明确拒绝。
 
 2027-01-02 在 Linux、Python 3.13.5 上，47 项测试通过。其中两项核对 `board.toml` 在两种模式下交给 UniXNU 的参数，不检查镜像。把工具里的判断、复合条件的每个分项和边界比较逐一改坏，共 118 处，115 处使测试失败。其余 3 处不改变结果：两处是对齐检查之后不可能出现的地址边界，一处是已由长度相等覆盖的比较。
+
+[prelink.py](../tools/prelink.py) 的步骤由 [test_prelink.py](../tests/test_prelink.py) 用同一个样本测试，包括由固定版本发射器写出的不完整配对记录。参考内核的编译和 UniXNU 的命令在测试中被替换，没有真正运行。
