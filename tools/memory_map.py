@@ -225,7 +225,8 @@ def smmu(tree):
 def disjoint(rows):
     ordered = sorted(rows, key=lambda row: row.base)
     for left, right in zip(ordered, ordered[1:]):
-        require(left.end <= right.base, f"{left.source} overlaps {right.source}")
+        require(left.end <= right.base,
+                f"{left.source} overlaps {right.source}: ends at {left.end:#x}, the other starts at {right.base:#x}")
 
 
 def inventory(blob):

@@ -10,13 +10,15 @@ import json
 from pathlib import Path
 import plistlib
 import random
-from struct import pack_into, unpack_from
+from struct import pack, pack_into, unpack_from
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from prelink_fixture import ALPHA, BETA, GAMMA, KPI, NATIVE, P, SITE, TARGET, native_kernel, prelink
+import darwinboot_parser
+from prelink_fixture import (ALPHA, BETA, GAMMA, KPI, NATIVE, P, SITE, TARGET, header, native_kernel, prelink, segment,
+                             thread)
 from build import ROOT, SOC, UNIXNU   # prelink_fixture put tools/ on the path
 import prelink_check as tool
 from unixnu import cli, kernel
@@ -69,6 +71,11 @@ class Case(unittest.TestCase):
     def refuse(self, message, **options):
         with self.assertRaisesRegex(ValueError, message):
             self.check(**options)
+
+    def rename(self, old, new):
+        self.assertEqual(len(old), len(new))
+        at = self.data.index(old.encode() + b"\0")
+        self.data[at:at + len(old)] = new.encode()
 
     def info(self, edit):
         """Rewrite the component list of the image."""
@@ -125,7 +132,7 @@ class Accepted(Case):
         pack_into("<I", self.data, self.cache.entries[GAMMA][1] + 8, 0)
         self.check()
         pack_into("<I", self.data, self.cache.entries[KERNEL][1] + 8, 0)
-        self.refuse(f"{KERNEL}: expected arm64e")
+        self.refuse(f"{KERNEL}: CPU subtype 0x0, expected arm64e")
 
     def test_kernel_in_the_list(self):
         """Its address is that of the original kernel, which is no longer in the image."""
@@ -175,11 +182,6 @@ class Components(Case):
         at = next(at for command, at, _ in self.cache.commands if command == 0x80000034)
         pack_into("<I", self.data, at + 8, len(IMAGE) - 4)
         self.refuse("collection: unreadable pointers", left_out=[{"site": hex(SITE), "target": hex(TARGET)}])
-
-    def rename(self, old, new):
-        self.assertEqual(len(old), len(new))
-        at = self.data.index(old.encode() + b"\0")
-        self.data[at:at + len(old)] = new.encode()
 
     def test_missing_kernel(self):
         self.rename(KERNEL, "com.apple.kernal")
@@ -335,7 +337,7 @@ class Ranges(Case):
         for owner in (None, KERNEL):
             self.change(self.command("__BOOTDATA", owner), va=NATIVE - P - address)
         self.record["statistics"]["segment_layout"]["__BOOTDATA"]["new"] = hex(NATIVE - P)
-        self.refuse("collection __BOOTDATA: below the collection header")
+        self.refuse("collection __BOOTDATA: at .* below the collection header")
 
     def test_repeated_segment(self):
         at = self.command("__BOOTDATA") + 8
@@ -465,28 +467,218 @@ class Damaged(Case):
                     self.refuse(f"{owner}: ")
         self.setUp()
         pack_into("<I", self.data, 8, 0)
-        self.refuse("collection: expected arm64e")
+        self.refuse("collection: CPU subtype 0x0, expected arm64e")
 
     def test_entry_point(self):
         at, = (offset for command, offset, _ in self.cache.commands if command == tool.LC_UNIXTHREAD)
         entry, = unpack_from("<Q", self.data, at + 272)
-        for value, message in ((entry + 4, "starts at another address"), (entry + 2, "outside executable"),
+        for value, message in ((entry + 4, "starts at another address"), (entry + 2, "not aligned"),
                                (NATIVE, "outside executable"), (0, "outside executable"),
                                (NATIVE + 16 * P, "outside executable")):   # the first byte after the code
             with self.subTest(value=value):
                 pack_into("<Q", self.data, at + 272, value)
                 self.refuse(f"collection: .*{message}")
         pack_into("<I", self.data, at + 8, 7)   # another kind of thread state
-        self.refuse("collection: no single entry point")
+        self.refuse(r"collection: LC_UNIXTHREAD has length, flavor and count \(288, 7, 68\), expected \(288, 6,")
         pack_into("<I", self.data, at, 0x1b)
         self.refuse("collection: no single entry point")
         other, = (offset for command, offset, _ in self.cache.commands if command == 0x80000034)
         pack_into("<I", self.data, other, tool.LC_UNIXTHREAD)
         pack_into("<2I", self.data, other + 8, 6, 68)   # the right kind, but too short for a thread state
-        self.refuse("collection: no single entry point")
+        self.refuse(r"collection: LC_UNIXTHREAD .* \(16, 6, 68\)")
+        # Nothing follows this one in the file.
+        short = header(tool.MH_EXECUTE, [segment("__TEXT", 0, 0, P), pack("<2I", tool.LC_UNIXTHREAD, 8)])
+        with self.assertRaisesRegex(tool.Refused, r"count \(8,\), expected"):
+            tool.entry_point(tool.image_at(short, 0, tool.MH_EXECUTE), [], KERNEL)
+
+
+class Loader(Case):
+    """The pinned DarwinBoot.c reads each damaged image too, so the test does not depend on how we understand it."""
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(folder.cleanup)
+        cls.loader = staticmethod(darwinboot_parser.parser(Path(folder.name)))
+
+    def setUp(self):
+        super().setUp()
+        self.kernel = self.cache.entries[KERNEL][1]
+
+    def word(self, at, value):
+        pack_into("<I", self.data, at, value)
+
+    def quad(self, at, value):
+        pack_into("<Q", self.data, at, value)
+
+    def thread(self, at):
+        kind = tool.MH_EXECUTE if at else tool.MH_FILESET
+        return next(row for command, row, _ in tool.image_at(IMAGE, at, kind).commands if command == tool.LC_UNIXTHREAD)
+
+    def entry(self, name):
+        return self.data.index(name.encode() + b"\0") - 32
+
+    def count(self, at, more):
+        self.word(at + 16, unpack_from("<I", self.data, at + 16)[0] + more)
+
+    def insert(self, at, command):
+        """Add a load command to a header."""
+        end = at + 32 + unpack_from("<I", self.data, at + 20)[0]
+        self.assertFalse(any(self.data[end:end + len(command)]))
+        self.data[end:end + len(command)] = command
+        self.word(at + 20, end + len(command) - at - 32)
+        self.count(at, 1)
+
+    def cut(self, command, length):
+        """Shorten a load command. An unknown one takes the rest."""
+        before, = unpack_from("<I", self.data, command + 4)
+        self.word(command + 4, length)
+        pack_into("<2I", self.data, command + length, 0x7f000000, before - length)
+
+    def many(self, at):
+        """Fill a header up to the last segment that the loader takes."""
+        used = sum(row["size"] > 0 for row in tool.image_at(IMAGE, at, 2 if at else 12).segments)
+        for number in range(64 - used):
+            self.insert(at, segment(f"__S{number}", NATIVE, (37 + number) * P, P, stored=0))
+
+    def shift(self, delta):
+        """Move the addresses of the collection."""
+        for at in (0, *(at for _, at in self.cache.entries.values())):
+            count, place = unpack_from("<I", IMAGE, at + 16)[0], at + 32
+            for _ in range(count):
+                command, length = unpack_from("<2I", IMAGE, place)
+                fields = {0x19: [VA, *range(72 + 32, length, 80)], tool.LC_UNIXTHREAD: [272],
+                          tool.LC_FILESET_ENTRY: [8]}.get(command, ())
+                for field in fields:
+                    self.quad(place + field, unpack_from("<Q", IMAGE, place + field)[0] + delta)
+                place += length
+
+    def header_faults(self, at, owner):
+        """Messages and faults of ParseKernelHeader, which reads the header of the collection and that of the kernel."""
+        last, state = self.command("__BOOTDATA", owner), self.thread(at)   # the segment with the highest address
+        start, = unpack_from("<Q", IMAGE, state + 272)
+        segments = [row["command_offset"] for row in tool.image_at(IMAGE, at, 2 if at else 12).segments]
+        size = len(IMAGE)
+        beyond = "addresses outside the collection" if owner else "loader_span of"
+        yield "wrong ARM64 .*magic 0x0,", lambda: self.word(at, 0)
+        yield "wrong ARM64 .*CPU 0xc,", lambda: self.word(at + 4, 12)
+        yield "wrong ARM64 .*type 11, expected", lambda: self.word(at + 12, 11)
+        yield "load command count or size: ", lambda: self.word(at + 20, 1 << 30)
+        yield "truncated load command: 0 bytes left", lambda: self.count(at, 1)
+        yield "load command size: 0,", lambda: self.word(last + 4, 0)
+        yield "load command size: 76,", lambda: self.word(last + 4, 76)
+        yield "load command size: 65536,", lambda: self.word(last + 4, 1 << 16)
+        yield "section count: 0 sections in a command of 64", lambda: (self.cut(last, 64), self.count(at, 1))
+        yield "section count: 9 sections in a command of 72", lambda: self.word(last + 64, 9)
+        yield "a segment after 64 others", lambda: (self.many(at), self.insert(at, segment("__S", 0, 0, 0)))
+        yield beyond, lambda: self.quad(last + SIZE, 257 << 20)
+        yield "__BOOTDATA: range overflows", lambda: self.quad(last + VA, (1 << 64) - 0x1000)
+        yield "__BOOTDATA: more bytes in the file", lambda: self.change(last, filesize=P)
+        yield "__BOOTDATA: file range ends after", lambda: self.quad(last + FILEOFF, size + P)
+        yield "__BOOTDATA: file range ends after", lambda: self.quad(last + FILEOFF, size - 0x1000)
+        yield "2 LC_UNIXTHREAD", lambda: self.insert(at, thread(start))
+        yield r"count \(280, 6, 68\)", lambda: (self.cut(state, 280), self.count(at, 1))
+        yield r"count \(288, 7, 68\)", lambda: self.word(state + 8, 7)
+        yield r"count \(288, 6, 66\)", lambda: self.word(state + 12, 66)
+        yield "bytes after the last one", lambda: self.count(at, -1)
+        yield "0 LC_UNIXTHREAD", lambda: self.word(state, 0x1b)
+        yield ("__TEXT: section __const outside its segment" if owner else "missing segments",   # all of them are empty
+               lambda: [self.quad(row + field, 0) for row in segments for field in (SIZE, FILESIZE)])
+        # Components share __LINKEDIT, but inside the kernel nothing else may lie there.
+        link = self.command("__LINKEDIT", owner)
+        yield (("__LINKINFO overlaps .*__LINKEDIT", lambda: self.change(link, va=-P, fileoff=-P)) if owner else
+               ("__KLDDATA overlaps .*__BOOTDATA", lambda: self.change(last, va=-P)))
+        yield "entry point .* outside executable code", lambda: self.quad(state + 272, NATIVE)
+        yield "entry point .* not aligned to 4 bytes", lambda: self.quad(state + 272, start + 2)
+        yield ("does not point to its header" if owner else "__TEXT: not aligned",
+               lambda: self.change(segments[0], va=0x800, size=-0x800, filesize=-0x800))
+        top = (1 << 64) - (256 << 20) - P - (2 * P if owner else 0) - NATIVE   # the highest place for this header
+        yield f"{owner or 'collection'}: starts at 0xfffffffff0000000,", lambda: self.shift(top + P)
+        yield beyond, lambda: self.quad(last + SIZE, 255 << 20)
+
+    def other_faults(self):
+        """Messages and faults of ParseKernel."""
+        size, entry, last = len(IMAGE), self.entry(GAMMA), self.command("__BOOTDATA", KERNEL)
+        state = self.thread(self.kernel)
+        yield "missing Mach-O header", lambda: self.data.__delitem__(slice(31, None))
+        yield "collection: CPU subtype 0x3, expected arm64e", lambda: self.word(8, 3)
+        yield "no text at 32 in an entry of 32 bytes", lambda: (self.cut(entry, 32), self.count(0, 1))
+        yield "no text at 24 in an entry of 56 bytes", lambda: self.word(entry + 24, 24)
+        yield "no text at 56 in an entry of 56 bytes", lambda: self.word(entry + 24, 56)
+        yield "no text at 32 in an entry of 56 bytes", lambda: pack_into("24s", self.data, entry + 32, b"A" * 24)
+        yield f"{GAMMA}: missing Mach-O header", lambda: self.quad(entry + 16, 1 << 40)
+        yield f"{GAMMA}: missing Mach-O header", lambda: self.quad(entry + 16, size - 16)
+        yield f"{GAMMA}: header is not aligned", lambda: self.quad(entry + 16, self.cache.entries[GAMMA][1] + 4)
+        yield (f"{GAMMA}: fileset entry does not point to its header",
+               lambda: self.quad(entry + 8, self.cache.entries[GAMMA][0] + 0x1000))
+        # The root segment has the address of this header, but would be loaded without it.
+        yield (f"{KERNEL} __TEXT: file range differs from collection __PRELINK_TEXT",
+               lambda: self.quad(self.command("__PRELINK_TEXT") + FILESIZE, P + 31))
+        yield f"ambiguous fileset entry {KERNEL}", lambda: pack_into("24s", self.data, entry + 32, KERNEL.encode())
+        yield (f"{KERNEL}: CPU subtype 0x80000002, but 0xc0000002 in the collection",
+               lambda: self.word(self.kernel + 8, 0x80000002))
+        yield f"{KERNEL}: header flags 0x200001 without 0x80000000", lambda: self.word(self.kernel + 24, 0x200001)
+        yield (f"another address than {KERNEL}",
+               lambda: self.quad(state + 272, unpack_from("<Q", IMAGE, state + 272)[0] + 4))
+        yield (f"{KERNEL}: entry point .* outside executable code",   # it would be filled with zeros
+               lambda: self.quad(self.command("__TEXT_EXEC", KERNEL) + FILESIZE, 0))
+        yield (f"{KERNEL}: starts at 0xfffffffff0000000,",   # an empty segment does not count
+               lambda: (self.shift((1 << 64) - (256 << 20) - 2 * P - NATIVE),
+                        self.quad(self.command("__LAST", KERNEL) + VA, 0)))
+        yield f"{KERNEL} __BOOTDATA: protection 0x7, but 0x3 in collection", lambda: self.word(last + 60, 7)
+        for fields in (dict(va=P), dict(va=-37 * P), dict(size=P)):
+            yield f"{KERNEL} __BOOTDATA: addresses outside", lambda: self.change(last, **fields)
+        yield f"{KERNEL} __BOOTDATA: file range differs", lambda: self.change(last, fileoff=-8)
+        yield (f"{KERNEL} __BOOTDATA: file range differs",
+               lambda: self.change(self.command("__BOOTDATA"), filesize=-8))
+        yield f"{KERNEL}: required component missing", lambda: self.rename(KERNEL, "com.apple.kernal")
+
+    def test_source(self):
+        found, limits = darwinboot_parser.shape()
+        self.assertEqual(found, {
+            "ParseKernelHeader": dict(refusals=32, proofs=[3], returns=10, operators=28),
+            "ParseKernel": dict(refusals=15, proofs=[4, 5], returns=9, operators=20)},
+            "DarwinBoot.c refuses a kernel on other conditions than before. Compare both functions with "
+            "tools/prelink_check.py again, then the faults below, then change these numbers.")
+        self.assertEqual(limits, dict(WINDOW_SIZE="SIZE_256MB", KERNEL_LIMIT="SIZE_256MB", MAX_SEGMENTS="64"))
+        self.assertEqual((tool.WINDOW, tool.FILE_LIMIT, tool.SEGMENT_LIMIT), (256 << 20, 256 << 20, 64))
+
+    def test_conditions(self):
+        """Each condition of DarwinBoot.c refuses at least one of these images, and so do we."""
+        self.assertEqual(self.loader(self.data), (True, set()))
+        seen = set()
+        for name, faults in (("collection", lambda: self.header_faults(0, None)),
+                             (KERNEL, lambda: self.header_faults(self.kernel, KERNEL)), ("", self.other_faults)):
+            for message, fault in faults():
+                with self.subTest(name=name, message=message):
+                    self.data = bytearray(IMAGE)
+                    fault()
+                    accepted, conditions = self.loader(self.data)
+                    self.assertFalse(accepted)
+                    seen |= conditions
+                    self.refuse(message if not name or ":" in message else f"{name}.*{message}")
+        # Up to 62, even numbers are for the collection and odd ones for the kernel. The collection is at offset 0, and
+        # ParseKernel looks at the place, type and subtype of the kernel before it calls ParseKernelHeader.
+        self.assertEqual(set(range(2 * 32 + 15)) - seen, {0, 1, 3, 9, 11})
+
+    def test_limits(self):
+        """The last value that the loader accepts is accepted here too."""
+        last = self.command("__BOOTDATA", KERNEL)
+        for name, change in (
+                ("span", lambda: self.quad(self.command("__BOOTDATA") + SIZE, (254 << 20) - 36 * P)),
+                ("segments", lambda: self.many(0)), ("fewer permissions", lambda: self.word(last + 60, 2)),
+                ("zero fill", lambda: [self.quad(last + at, 0) for at in (FILEOFF, FILESIZE)])):
+            with self.subTest(name=name):
+                self.setUp()
+                change()
+                self.assertEqual(self.loader(self.data), (True, set()))
+                self.check(budget=(1 << 40, "larger than the loader"))
+        self.setUp()
+        self.shift((1 << 64) - (256 << 20) - P - 2 * P - NATIVE)
+        self.assertEqual(self.loader(self.data), (True, set()))
+        tool.check_segments(tool.image_at(bytes(self.data), 0, tool.MH_FILESET))   # the record has other addresses
 
     def test_random_damage(self):
-        """Any damage to the headers is either harmless or refused, and never ends in another exception."""
+        """Damage to the headers is refused, or the loader accepts it too. It never ends in another exception."""
         rolls = random.Random(4)
         headers = [0, *(at for _, at in self.cache.entries.values())]
         refused = 0
@@ -499,6 +691,8 @@ class Damaged(Case):
             except ValueError as error:
                 self.assertNotIsInstance(error, UnicodeError)
                 refused += 1
+            else:
+                self.assertEqual(self.loader(self.data), (True, set()))
         self.assertGreater(refused, 400)
 
 
@@ -518,10 +712,9 @@ class Space(Case):
         self.change(self.command("__BOOTDATA"), size=254 << 20)
         self.refuse("__BOOTDATA: loader_span", budget=(1 << 40, "larger than the loader"))
         self.setUp()
-        for name, value, message in (("FILE_LIMIT", len(IMAGE) - 1, "file of"), ("SEGMENT_LIMIT", 8, "9 root segments")):
-            with patch.object(tool, name, value):
-                self.refuse(message)
-        with patch.multiple(tool, FILE_LIMIT=len(IMAGE), SEGMENT_LIMIT=9):
+        with patch.object(tool, "FILE_LIMIT", len(IMAGE) - 1):
+            self.refuse("file of")
+        with patch.object(tool, "FILE_LIMIT", len(IMAGE)):
             self.check()
 
 
