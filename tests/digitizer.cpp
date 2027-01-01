@@ -23,7 +23,7 @@ struct Object {
 using IOReturn = int;
 using IOOptionBits = unsigned;
 enum { kOSReturnSuccess, kIOReturnBadArgument, kIOReturnNotReady, kIOReturnNoMemory, kIOReturnError,
-       kIOReturnUnsupported, kIODirectionOut, kIODirectionInOut, kIOServiceRequired };
+       kIOReturnUnsupported, kIOReturnOffline, kIODirectionOut, kIODirectionInOut, kIOServiceRequired };
 constexpr int kIOReturnSuccess = 0;
 enum IOHIDReportType { kIOHIDReportTypeFeature, kIOHIDReportTypeInput };
 struct kmod_info_t { const char *name; };
@@ -73,6 +73,8 @@ struct OSMetaClass {
 class IOService : public Object {
 public:
     static const OSMetaClass *metaClass;
+    bool inactive = false;
+    bool isInactive() const { return inactive; }
 };
 static OSMetaClass service("IOService", nullptr, sizeof(IOService));
 const OSMetaClass *IOService::metaClass = &service;
@@ -140,7 +142,8 @@ struct IOHIDDevice : IOService {
         return true;
     }
     IOReturn handleReportWithTime(uint64_t ticks, IOMemoryDescriptor *input, IOHIDReportType type, IOOptionBits flags) {
-        assert(parent && type == kIOHIDReportTypeInput && !flags && input->getLength() == 62);
+        assert((parent || inactive) && type == kIOHIDReportTypeInput && !flags && input->getLength() == 62);
+        if (inactive) return kIOReturnOffline;
         if (refuse) return kIOReturnNotReady;
         accepted.push_back({ticks, input->data});
         return kIOReturnSuccess;
@@ -148,6 +151,8 @@ struct IOHIDDevice : IOService {
     bool terminate(IOOptionBits options) {
         assert(options == kIOServiceRequired);
         if (fault == Terminate) return false;
+        if (inactive) return true;  // already on its way out
+        inactive = true;
         detach(parent);
         ++terminations;
         return true;
@@ -267,6 +272,20 @@ static void exercise(bool failPost) {
     assert(b->accepted.size() == 1 && reads[1] == 1 && releases[1] == 1);
     assert(mdr_digitizer_close(&b, 11, 114) && mdr_digitizer_close(&a, 12, 115));
     assert(!attached && publications == 3 && terminations == 3);
+
+    // IOKit can end the service on its own, here while a contact is down and a report waits. No report
+    // gets through any more, so the controller has to be stopped without a release.
+    main.generation = 13;
+    a = open();
+    assert(a && mdr_digitizer_irq(a, 13, 116) == MDR_TOUCH_HANDLED && a->accepted.size() == 1);
+    a->refuse = true;
+    assert(mdr_digitizer_irq(a, 13, 117) == MDR_TOUCH_BACKPRESSURE);
+    const int before = reads[0];
+    assert(a->terminate(kIOServiceRequired) && terminations == 4);
+    assert(mdr_digitizer_irq(a, 13, 118) == MDR_TOUCH_REPROBE && mdr_digitizer_retry(a, 13) == MDR_TOUCH_REPROBE);
+    assert(reads[0] == before);
+    assert(!mdr_digitizer_close(&a, 12, 119) && a);
+    assert(mdr_digitizer_close(&a, 13, 120) && !a && terminations == 4 && !attached);
 }
 
 int main(int argc, char **) {
