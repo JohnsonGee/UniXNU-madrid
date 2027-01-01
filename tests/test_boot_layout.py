@@ -21,6 +21,7 @@ from build import ROOT, UNIXNU
 from memory_map import Region, inventory
 from test_memory_map import blob, memory, wide
 from tree import BOARD_DTS, compile_dts
+from unixnu import cli
 from unixnu.devicetree import generate, node
 
 BANK, CAPACITY, PAGE = 1 << 32, 1 << 30, 1 << 14
@@ -153,8 +154,10 @@ class Layout(unittest.TestCase):
             expected = reference.read_bytes()
             seed = read_adt(actual)["/chosen"]["random-seed"]
             self.assertEqual(actual.replace(seed, read_adt(expected)["/chosen"]["random-seed"]), expected)
-            with self.assertRaisesRegex(ValueError, "new directory"):
-                write(tree, plan, output, synthetic=True)
+            # An earlier result stays, and nothing private lands in the repository.
+            for taken in (output, ROOT / "build/layout"):
+                with self.subTest(output=taken.name), self.assertRaisesRegex(ValueError, "new directory"):
+                    write(tree, plan, taken, synthetic=True)
 
     def test_empty_or_large_sidecar_list(self):
         report, data = build(self.found, {**self.plan, "sidecars": {}})
@@ -232,6 +235,8 @@ class Layout(unittest.TestCase):
                 with self.subTest(field=field, value=value):
                     self.reject("invalid", kernel={**self.plan["kernel"], field: value})
         self.reject("missing source", source="  ")
+        self.reject("layout kind", kind="phone")
+        self.reject("OS environment", environment="debug")
         self.reject("missing ranges", firmware=[])
         self.reject("unexpected", boot_args={"base": ARGS})
         self.reject("unexpected", device_tree={"base": TREE})
@@ -271,12 +276,15 @@ class Layout(unittest.TestCase):
             with self.subTest(change=change):
                 self.reject(reason, dynamic=[{**binding, **change}])
         unconstrained = replace(self.found, dynamic=[replace(request, alloc_ranges=())])
-        for base, reason in ((BANK + CAPACITY, "outside DRAM"), (BANK + 0x4000000, "overlaps")):
+        for base, reason in ((BANK + CAPACITY, "outside DRAM"), (BANK - (2 << 20), "outside DRAM"),
+                             (BANK + 0x4000000, "overlaps")):
             self.reject(reason, found=unconstrained, dynamic=[{**binding, "base": base}])
 
     def test_window_limits_and_arithmetic(self):
         for change, reason in (({"base": BANK, "virtual_base": 0xffff000000000000}, "overlaps"),
                                ({"base": BANK + 0x38004000}, "outside"),
+                               ({"base": BANK - (32 << 20) + PAGE}, "outside"),
+                               ({"base": BANK + 0x4001, "virtual_base": 0xffff000000004001}, "alignment"),
                                ({"base": BANK + 0x4000000}, "alignment"), ({"base": BANK + 0x4001}, "alignment"),
                                ({"size": 255 << 20}, "loaded span"), ({"window_size": 128 << 20}, "window size"),
                                ({"window_size": (256 << 20) + PAGE}, "window size"),
@@ -285,8 +293,33 @@ class Layout(unittest.TestCase):
             with self.subTest(change=change):
                 self.reject(reason, kernel={**self.plan["kernel"], **change})
         for change, reason in (({"size": 1}, "whole"), ({"base": BANK + CAPACITY}, "outside"),
+                               ({"base": BANK - PAGE}, "outside"),
                                ({"base": (1 << 64) - PAGE, "size": 2 * PAGE}, "overflows")):
             self.reject(reason, log={**self.plan["log"], **change})
+
+    def test_exact_limits_are_accepted(self):
+        """Every range ends where the next one or its limit starts. One page more is refused."""
+        found = replace(self.found, fixed=[])
+        request = found.dynamic[0]
+        start, length = request.alloc_ranges[0]
+        plan = {**self.plan, "log": {**self.plan["log"], "base": BANK},
+                "kernel": {**self.plan["kernel"], "base": BANK + CAPACITY - (256 << 20), "size": 254 << 20,
+                           "virtual_base": 0xffff000000000000},
+                "framebuffer": {**self.plan["framebuffer"], "base": BANK + PAGE, "width": 1024, "height": 1024,
+                                "stride": 4096},
+                "firmware": [{**self.plan["firmware"][0], "base": BANK + PAGE + 0x400000}],
+                "dynamic": [{**self.plan["dynamic"][0], "base": start}]}
+        with self.assertRaisesRegex(ValueError, "one block"):
+            build(found, plan)
+        plan["kernel"]["size"] = 128 << 20
+        plan["dynamic"][0]["base"] = start + length - request.size
+        report, _ = build(found, {**plan, "sidecars": {"TrustCache": 32}})
+        room = report["window_remaining"] - (32 << 20)
+        self.assertEqual(report["window"]["base"] + report["window"]["size"], BANK + CAPACITY)
+        report, _ = build(found, {**plan, "sidecars": {"TrustCache": 32, "RAMDisk": room}})
+        self.assertEqual(report["window_remaining"], 32 << 20)
+        with self.assertRaisesRegex(ValueError, "one block"):
+            build(found, {**plan, "sidecars": {"TrustCache": 32, "RAMDisk": room + 1}})
 
     def test_framebuffer_limits(self):
         for change in ({"format": "RGB"}, {"stride": 3196}, {"stride": 3329}, {"height": 0}, {"width": True},
@@ -301,12 +334,63 @@ class Layout(unittest.TestCase):
                         node("device-tree", children=[node("chosen"), node("chosen")])):
             with self.subTest(length=len(damaged)), self.assertRaises(ValueError):
                 read_adt(damaged)
+        # DarwinBoot and XNU compare the whole 32 bytes of a key and stop at the first zero of a name.
+        key = tree.index(b"one\0")
+        for at, change, reason in ((key + 31, b"x", "key"), (key, b"\0", "key"), (key + 37, b"x", "padding")):
+            with self.subTest(at=at), self.assertRaisesRegex(ValueError, reason):
+                read_adt(tree[:at] + change + tree[at + 1:])
+        for name in (b"chosen", b"", b"\0", b"cho\0sen\0", b"cho/sen\0"):
+            value = struct.pack("<I", len(name)) + name + bytes(-len(name) % 4)
+            child = node("chosen").replace(struct.pack("<I", 7) + b"chosen\0\0", value)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "node name"):
+                read_adt(node("device-tree", children=[child]))
+        deep = node("leaf")
+        for _ in range(65):
+            deep = node("branch", children=[deep])
+        with self.assertRaisesRegex(ValueError, "nesting"):
+            read_adt(node("device-tree", children=[deep]))
+        for size in (0, (16 << 20) + 1):
+            with self.assertRaisesRegex(ValueError, "ADT size"):
+                read_adt(bytes(size))
         _, data = build(self.found, self.plan)
         for field in (b"dram-base", b"TrustCache"):
             damaged = bytearray(data)
             damaged[damaged.index(field) + 36] ^= 1
             with patch("boot_layout.devicetree.generate", return_value=bytes(damaged)):
                 self.reject("ADT")
+        for name, reason in ((b"cpu0\0", "platform"), (b"main\0", "environment")):
+            damaged = data.replace(name, name[:-2] + b"x\0")
+            with self.subTest(name=name), patch("boot_layout.devicetree.generate", return_value=damaged):
+                self.reject(reason)
+
+    def test_profile_conflicts(self):
+        """A profile that asks for another kind of window must not be overruled without a word."""
+        context = cli.Context
+
+        def changed(table, key, value):
+            def load(args):
+                ctx = context(args)
+                place = ctx.board
+                for name in table.split("."):
+                    place = place.setdefault(name, {})
+                place[key] = value
+                return ctx
+            return load
+
+        for table, key, value, reason in (
+                ("arch", "page_size", 4096, "page size"), ("device_tree", "source", "other.dts", "device tree"),
+                ("payload.adt", "owned_memory_excluded_ranges", 4, "ordinary"),
+                ("payload.adt", "owned_memory_outside_ranges", 4, "ordinary"),
+                ("payload.adt", "owned_memory_floor", 1, "ordinary"),
+                ("payload.adt", "packed_data_ramdisk", True, "ordinary"),
+                ("payload.adt", "owned_memory_size", "0x20000000", "another window size"),
+                ("adt.chosen.string", "osenvironment", "recoveryos", "another OS environment")):
+            with self.subTest(key=key), patch("boot_layout.cli.Context", side_effect=changed(table, key, value)):
+                self.reject(reason)
+        for table, key, value in (("payload.adt", "owned_memory_size", "0x10000000"),
+                                  ("adt.chosen.string", "osenvironment", "main")):
+            with self.subTest(key=key), patch("boot_layout.cli.Context", side_effect=changed(table, key, value)):
+                build(self.found, self.plan)
 
 
 if __name__ == "__main__":

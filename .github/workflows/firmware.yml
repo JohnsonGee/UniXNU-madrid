@@ -4,14 +4,17 @@ on:
   push:
     paths: &paths
       - .github/workflows/firmware.yml
+      - board.toml
+      - dts/**
+      - feeds.toml
+      - os-profiles/**
       - package/uefi/**
       - tests/test_firmware.py
       - tests/test_handoff.py
       - tests/handoff/**
-      - tools/boot_layout.py
-      - tools/firmware.py
-      - tools/qemu.py
-      - tools/setup.py
+      # The tests use most of the tools through each other, from the device tree to the boot log.
+      - tools/*.py
+      - unixnu.lock
   pull_request:
     paths: *paths
   workflow_dispatch:

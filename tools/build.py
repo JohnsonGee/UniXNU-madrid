@@ -39,6 +39,13 @@ KITS = SOC / "kits"
 SMMU, SPI = UNIXNU / "kits/ArmSmmu4K", UNIXNU / "drivers/QcomGeniSpi"
 INCLUDE = [PACKAGE, KITS, SMMU, SPI]
 
+
+def unixnu_options(out=ROOT / "build/unixnu"):
+    """The device, the output and the local SoC repository, for every command of UniXNU. The bootstrap of
+    the IOKit objects and the kernel link have to work in the same tree."""
+    return ["-D", str(ROOT), "--out", str(out), "--local-module", f"soc:sm8975={SOC}"]
+
+
 BOARD = [PACKAGE / f"{name}.c" for name in (
     "board/Board", "power/Supply", "power/PowerState", "power/SmmuOwner",
     "links/ChipBus", "links/RadioPort", "links/UsbPort", "links/StorageQueue", "links/StoragePort",

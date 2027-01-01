@@ -12,8 +12,9 @@ import sys
 import tempfile
 import tomllib
 
+from build import unixnu_options
 from memory_map import Inventory, Region, disjoint, inventory, stock_inventory
-from tree import BOARD_DTS, ROOT, SOC, compile_dts, require
+from tree import BOARD_DTS, ROOT, compile_dts, require
 from unixnu import cli, devicetree
 from unixnu.util import Error
 
@@ -182,8 +183,7 @@ def generate_adt(dram, window, layout):
         # Ignore the machine's private build settings, including any platform identifier.
         local = Path(folder) / "empty.toml"
         local.write_text("[build]\n", "ascii")
-        args = ["status", "-D", str(ROOT), "--out", folder, "--config", str(local),
-                "--local-module", f"soc:sm8975={SOC}"]
+        args = ["status", *unixnu_options(folder), "--config", str(local)]
         ctx = cli.Context(cli.parser().parse_args(args))
         config = ctx.board
         require(ctx.schema_version == 2 and config["arch"]["page_size"] == PAGE, "unexpected board format/page size")
