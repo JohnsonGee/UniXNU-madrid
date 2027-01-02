@@ -803,7 +803,9 @@ class Board(unittest.TestCase):
         command = [str(part) for part in run.call_args.args[0]]
         self.assertEqual(command[1:-2], [
             str(ctx.tree / "scripts/prelink_pairs.py"), "--kernel", str(native), "--prelinked", str(self.cache),
-            "--slide=0", "--root", "com.apple.iokit.IOHIDFamily", "--root", "!com.apple.driver.ApplePMGR",
+            "--slide=0", "--root", "com.apple.iokit.IOHIDFamily", "--root", "com.apple.iokit.IOStorageFamily",
+            "--root", "com.apple.filesystems.apfs", "--root", "!com.apple.driver.ApplePMGR",
+            "--root", "!com.apple.driver.AppleARMWatchdogTimer",
             "--early-security-init", "com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092329cc",
             "--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf",
             "--page-size", str(tool.PAGE)])

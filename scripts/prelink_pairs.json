@@ -1,5 +1,5 @@
 {
-  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. \"left_out\" has the pointers that components in the image have into ApplePMGR, which is not in it. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
+  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. \"left_out\" has the pointers that components in the image have into ApplePMGR and AppleARMWatchdogTimer, which are not in it. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
   "inputs": {
     "kernelcache_sha256": "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3",
     "entry": "com.apple.kernel"
@@ -28,6 +28,20 @@
       "evidence": "Read: x0 plus the sleep offset that ab84564 subtracts. Imports, sorted by name: in 9 of 9 components after __os_log_internal and before _absolutetime_to_microtime."
     },
     {
+      "original": "0xfffffe000abda5f8",
+      "original_size": 716,
+      "original_sha256": "767fddbbace832bc36dc1096091f90b0d217cc3dedcf6d66b0202eef7275bdd7",
+      "native_symbol": "_lck_mtx_sleep_with_inheritor",
+      "evidence": "Read: makes the two blocks that take the mutex again for each of the sleep actions (bits 0, 3 and 5 of x1, and none) and hands them to _sleep_with_inheritor_and_turnstile. Refers to ___lck_mtx_sleep_with_inheritor_block_invoke_2. Calls: _sleep_with_inheritor_and_turnstile. Signatures: the same discriminators in its calls and pointers, 0x6ae1. Place: between ___lck_ticket_sleep_with_inheritor_block_invoke and ___lck_mtx_sleep_with_inheritor_block_invoke_2. Imports, sorted by name: in 1 of 1 components after _lck_mtx_lock and before _lck_mtx_unlock. Both have second names, _IOLockLock and _IOLockUnlock."
+    },
+    {
+      "original": "0xfffffe000abdc318",
+      "original_size": 812,
+      "original_sha256": "dba9b12df6a6e76cc684e5dbe85d9e7b3817e3b6eb92c4008c64b24609f2afe3",
+      "native_symbol": "_lck_rw_gate_wait",
+      "evidence": "Read: makes two blocks for each of the sleep actions (bits 0, 1 and 2 of x2, and none), hands them to _gate_wait with the gate in x1, and disposes of the block variable. Refers to ___lck_rw_gate_wait_block_invoke. Calls: __Block_object_dispose, _gate_wait. Signatures: the same discriminators in its calls and pointers, 0x6ae1. Place: between _gate_steal and ___lck_rw_gate_wait_block_invoke. Imports, sorted by name: in 1 of 1 components after _lck_rw_gate_open and before _lck_rw_init."
+    },
+    {
       "original": "0xfffffe000abdd13c",
       "original_size": 12,
       "original_sha256": "7a6e19c0a1c733f7f867d31e962d8f3f2e21ef8a9e9e005fb467c251d1eb12fd",
@@ -49,6 +63,27 @@
       "evidence": "Read: moves the arguments of lck_mtx_gate_wait, tests the spin and unlock bits of lck_sleep_action and calls _gate_wait. Calls: _gate_wait. Data: __NSConcreteStackBlock. Imports, sorted by name: in 1 of 1 components after _lck_mtx_gate_try_close and before _lck_mtx_lock."
     },
     {
+      "original": "0xfffffe000abf7c30",
+      "original_size": 236,
+      "original_sha256": "76e22a18c80e57e56823090c785b14c9718d40795ac2ddd99c084d8face709ef",
+      "native_symbol": "_thread_wakeup_prim",
+      "evidence": "Read: hashes the event in x0 into the table of wait queues and wakes one thread if x1 is set and all of them (-1) if not. The name in its panic is that of the inline function that both kernels have there. Calls: _panic. Strings: \"%s() called with NO_EVENT @%s:%d\", \"sched_prim.c\", \"thread_wakeup_nthreads_prim\". Place: after _thread_get_urgency. Imports, sorted by name: in 19 of 19 components after _thread_tid and before _uio_addiov."
+    },
+    {
+      "original": "0xfffffe000abf97a0",
+      "original_size": 16,
+      "original_sha256": "3fe2a0f96709e8269f551bca107efec1241d91fc047df3785aa28e27675d15e8",
+      "native_symbol": "_thread_block",
+      "evidence": "Read: calls _thread_block_reason with two zeros behind x0. Body: 3 of 3 instructions are those of the reference build of the same source. Calls: _thread_block_reason. Place: before _thread_wait. Imports, sorted by name: in 19 of 19 components after _termioschars and before _thread_block_parameter."
+    },
+    {
+      "original": "0xfffffe000ac04d84",
+      "original_size": 464,
+      "original_sha256": "fa18a61d46ed6ee253c15b1f435e1d57ea4be28f2862c29ba65c14da88302a3a",
+      "native_symbol": "_smr_call",
+      "evidence": "Read: calls x3 at once as long as the startup phase is below 0x12 (0x11 in the reference). Later it turns preemption off and appends the node x1 with the size x2 and the callback x3 to the queue of the CPU. Calls: ___smr_cpu_lazy_up, __enable_preemption_underflow, _kernel_preempt_check. Signatures: the same discriminators in its calls and pointers, 0x9f76. Place: between _smr_synchronize and _smr_cpu_up. Imports, sorted by name: in 1 of 1 components after _read_random and before _smr_enter."
+    },
+    {
       "original": "0xfffffe000ac2a224",
       "original_size": 12,
       "original_sha256": "fc6f7c0c2557b2070883206fc4291d2d57d292153d374f211ba35b96c4fa8b16",
@@ -56,11 +91,32 @@
       "evidence": "Read: sets the options in w3 to 0 and continues in thread_call_allocate_with_options. Place: between _thread_call_func_cancel and _thread_call_allocate_with_options. Imports, sorted by name: in 9 of 9 components after _thread_call_allocate_with_options and before _thread_call_cancel."
     },
     {
+      "original": "0xfffffe000ac4710c",
+      "original_size": 88,
+      "original_sha256": "80c205ecaafe8b7291632e9022875ff737c9f9517ccb8ab2d8dc5b78514c60e8",
+      "native_symbol": "_zfree",
+      "evidence": "Read: takes zone and element as they are, clears the element and ends in _zfree_ext. Differs from the reference in the two switches of tag checks only. Body: 18 of 20 instructions are those of the reference build of the same source. Calls: ___bzero, _zfree_ext. Place: between _zfree_nozero_n and _zfree_percpu. Imports, sorted by name: in 2 of 2 components after _zdestroy and before _zone_create."
+    },
+    {
       "original": "0xfffffe000ac47d08",
       "original_size": 20,
       "original_sha256": "7d1c24e9e7f2ab11b0893e163dbe55b604c4af4c94a354bab8d18332f295fb74",
       "native_symbol": "_zalloc_flags",
       "evidence": "Read: passes zone_or_view and flags on to zalloc_ext after loading the statistics of the zone. Calls: _zalloc_ext. Place: between _zalloc_noblock and _zalloc_ro. Imports, sorted by name: in 3 of 3 components after _vsnprintf and before _zalloc_ro."
+    },
+    {
+      "original": "0xfffffe000ad12c70",
+      "original_size": 96,
+      "original_sha256": "f6ccc88eded4f6ed253717fb648f6872e86b9999797cee8916122e595331f726",
+      "native_symbol": "_strncasecmp",
+      "evidence": "Read: compares up to x2 characters of two strings with A to Z made small. _strcasecmp before it has no count, and _strncmp does not change the case. Place: after _strcasecmp. Imports, sorted by name: in 7 of 7 components after _strlen and before _strncmp."
+    },
+    {
+      "original": "0xfffffe000ad58f08",
+      "original_size": 16,
+      "original_sha256": "353c8ea056d629ade7f49db779d2124943370967ac4819c73ec5e9a353430685",
+      "native_symbol": "_ml_get_max_cpu_number",
+      "evidence": "Read: returns the word at offset 8 of the structure that _ml_get_topology_info returns, as the reference does: max_cpu_id. Place: after _ml_get_cluster_number_local. Imports, sorted by name: in 3 of 3 components after _ml_get_cpu_number and before _ml_get_wake_timebase."
     },
     {
       "original": "0xfffffe000ad5ff50",
@@ -84,6 +140,13 @@
       "evidence": "Body: 22 of 22 instructions are those of the reference build of the same source. Data: _RTClockData. Signatures: the same discriminators in its calls, 0x44. Place: between _absolutetime_to_nanoseconds and _thread_state64_to_saved_state. Imports, sorted by name: in 42 of 42 components after _msleep and before _nanotime."
     },
     {
+      "original": "0xfffffe000ad65468",
+      "original_size": 16,
+      "original_sha256": "fb3263a46651eb2ad6f2d7d9904e7d14fc046130d482f3b3e02c2e29ae66fd08",
+      "native_symbol": "__get_commpage_priv_address",
+      "evidence": "Read: returns one pointer of the kernel. In the reference that is _commpage_rw_addr. Place: after _commpage_populate. Imports, sorted by name: in 6 of 6 components after ___strncpy_chk and before __os_log_internal."
+    },
+    {
       "original": "0xfffffe000ad84b70",
       "original_size": 72,
       "original_sha256": "672d0c941eb4fa50f415f1b3c3d5a27553c031a40ab3c02037a1fb1e1a79de3c",
@@ -91,11 +154,60 @@
       "evidence": "Read: compares x2 bytes at x0 with w1 and returns the address of the first match or 0. Body: 12 of 17 instructions are those of the reference build of the same source. Place: between _strsep and _url_decode. Imports, sorted by name: in 3 of 3 components after _mach_msg_send_from_kernel_proper and before _memcmp."
     },
     {
+      "original": "0xfffffe000ad97c3c",
+      "original_size": 240,
+      "original_sha256": "f57d8df1e82928be435be73ea6e728da6dd40b2acbafb1bd22e676de2d4e6066",
+      "native_symbol": "_vnode_getparent",
+      "evidence": "Read: reads the parent of the vnode x0 under the lock of the name cache, holds it, and returns it only if _vnode_getwithvid got it by its id. Body: 45 of 58 instructions are those of the reference build of the same source. Calls: _IORWLockRead, _IORWLockUnlock, _panic, _vnode_drop_internal. Strings: \"vfs_subr.c\", \"vnode_hold\". Signatures: the same discriminators in its calls and pointers, 0xf506. Place: between _vfs_addname and _vnode_getparent_if_different. Imports, sorted by name: in 2 of 3 components after _vnode_getname and before _vnode_getwithref. In the third the name after it is a wrong automatic pair, which nothing here uses."
+    },
+    {
+      "original": "0xfffffe000adb198c",
+      "original_size": 88,
+      "original_sha256": "7bf1c2ece51b541c817b49d01b8a32f2ef6372f15930a0068161eba03823e255",
+      "native_symbol": "_vnode_hasdirtyblks",
+      "evidence": "Body: 19 of 19 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x22de. Place: between _vnode_writedone and _vnode_hascleanblks. Imports, sorted by name: in 2 of 2 components after _vnode_getwithvid and before _vnode_hold."
+    },
+    {
+      "original": "0xfffffe000adb5b44",
+      "original_size": 312,
+      "original_sha256": "6fe2bfeb08533de88f9706a67a8c49f19ac91880576a6f4189a2afa446170d4a",
+      "native_symbol": "_vfs_getnewfsid",
+      "evidence": "Body: 64 of 75 instructions are those of the reference build of the same source. Calls: _lck_mtx_lock_contended, _lck_mtx_unlock_contended. Signatures: the same discriminators in its calls and pointers, 0xfb4a. Place: after _vfs_getvfs_with_vfsops. Imports, sorted by name: in 3 of 3 components after _vfs_get_thread_fs_private and before _vfs_getvfs_with_vfsops."
+    },
+    {
       "original": "0xfffffe000adb5c8c",
       "original_size": 16,
       "original_sha256": "28722c00e4307a8e059d852c60527aa0c47e75dd3ff81eb6d8b17391484879a9",
       "native_symbol": "_vnode_ref",
       "evidence": "Read: sets the second and third argument to 0 and continues in vnode_ref_ext, which is the whole body of vnode_ref. Calls: _vnode_ref_ext. Place: between _vfs_getvfs_with_vfsops and _vflush. Imports, sorted by name: in 6 of 6 components after _vnode_recycle and before _vnode_rele."
+    },
+    {
+      "original": "0xfffffe000adb5c9c",
+      "original_size": 12,
+      "original_sha256": "c5d483139ea73376ce4e2ed7d9b63e406d6876c9383ad2ea80d3af2a337bc98e",
+      "native_symbol": "_vnode_rele_ext",
+      "evidence": "Read: clears the last argument and jumps to _vnode_rele_internal. Calls: _vnode_rele_internal. Place: between _vnode_ref and _vflush. Imports, sorted by name: in 1 of 1 components after _vnode_rele and before _vnode_removefsref."
+    },
+    {
+      "original": "0xfffffe000adbe208",
+      "original_size": 132,
+      "original_sha256": "de43b5c462ec369e2092ca9cb8f7c70e3d0b74d6de42e6d3a844bad526c14ed6",
+      "native_symbol": "_vnode_attr_authorize_init",
+      "evidence": "Read: fills the structure of 0x90 bytes at x0 with the arguments and the default of the actions. The reference writes the first 16 bytes with two instructions less. Body: 24 of 30 instructions are those of the reference build of the same source. Place: between _vnode_attr_authorize and _vnode_authattr_new. Imports, sorted by name: in 1 of 1 components after _vnode_attr_authorize and before _vnode_authattr."
+    },
+    {
+      "original": "0xfffffe000ade38e4",
+      "original_size": 68,
+      "original_sha256": "de371781b2bacce03f801c680369e666a1da09bac25b2eca609125e9e9ca095a",
+      "native_symbol": "_vnode_setasnamedstream",
+      "evidence": "Body: 10 of 12 instructions are those of the reference build of the same source. Calls: _vnode_setasnamedstream_internal. Signatures: the same discriminators in its calls and pointers, 0xd6ef. Place: between _xattr_protected and _vnode_setasnamedstream_internal. Imports, sorted by name: in 1 of 1 components after _vnode_removefsref and before _vnode_setmountedon."
+    },
+    {
+      "original": "0xfffffe000ade5cd8",
+      "original_size": 28,
+      "original_sha256": "b440438a783bd2e600d90ab1bd6e51f77da976616809d14e931d696a6a525a4e",
+      "native_symbol": "_vfs_typenum",
+      "evidence": "Read: returns the number of the type from the table of the mount x0. Body: 5 of 5 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0xfb4a. Place: before _vfs_mntlabel. Imports, sorted by name: in 2 of 2 components after _vfs_statfs and before _vfs_unmountbyfsid."
     },
     {
       "original": "0xfffffe000ade788c",
@@ -110,6 +222,77 @@
       "original_sha256": "f2870d72e5b1d279b0dbc96d0906f4fae80c28f6b8693a5ae036c2cf9bb37cf1",
       "native_symbol": "_vnode_mount",
       "evidence": "Read: returns v_mount of the vnode, authenticated with the discriminator of that field. Body: 9 of 9 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xd6ef. Imports, sorted by name: in 6 of 6 components after _vnode_lookup and before _vnode_open."
+    },
+    {
+      "original": "0xfffffe000ade7e48",
+      "original_size": 28,
+      "original_sha256": "f4906fac8dc725ae850f4c4b220cd808c3b444dc52821983f462fc818fed83cf",
+      "native_symbol": "_vnode_specrdev",
+      "evidence": "Read: returns the device number of the special vnode x0. Body: 5 of 5 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x26e. Place: between _vnode_clearfsnode and _vnode_isvroot. Imports, sorted by name: in 3 of 3 components after _vnode_settag and before _vnode_tag."
+    },
+    {
+      "original": "0xfffffe000ade8b7c",
+      "original_size": 40,
+      "original_sha256": "fa0b52e253aa732019c017fa070bb94cc1f78651873763bafc3ad8217911f4ac",
+      "native_symbol": "_vnode_parent",
+      "evidence": "Read: returns the field v_parent of x0 without a lock or a reference. Body: 7 of 7 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0xf506. Place: after _vnode_tag. Imports, sorted by name: in 1 of 1 components after _vnode_open and before _vnode_put."
+    },
+    {
+      "original": "0xfffffe000adf7b00",
+      "original_size": 80,
+      "original_sha256": "1401c7d28bd8f3ed5a3727439f6c0110e044f1b2e8e558892c65ab7e69170991",
+      "native_symbol": "_fifo_pathconf",
+      "evidence": "Read: answers the names 1, 6 and 7 and returns EINVAL for others. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_pathconf_desc, for which the source has this name. Body: 17 of 17 instructions are those of the reference build of the same source. Place: before _fifo_inactive."
+    },
+    {
+      "original": "0xfffffe000adf7b50",
+      "original_size": 12,
+      "original_sha256": "08df8e2fe088d7a74ac9e012b00241d6c8ef878f542655db02cea557c6b3e7de",
+      "native_symbol": "_fifo_inactive",
+      "automatic": "_fifo_lookup",
+      "evidence": "Read: returns 0. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_inactive_desc, for which the source has this name. The automatic pair is the first entry. Place: between _fifo_pathconf and _fifo_select."
+    },
+    {
+      "original": "0xfffffe000adf7b5c",
+      "original_size": 420,
+      "original_sha256": "2e2005464548c5828e9405b5e81f35f5d8e17fcf43e7a900a428453f14340bbe",
+      "native_symbol": "_fifo_select",
+      "evidence": "Read: asks the sockets for reading, for writing or both. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_select_desc, for which the source has this name. Signatures: the same discriminators in its calls and pointers, 0x853c, 0xc7eb. Place: between _fifo_inactive and _fifo_ioctl."
+    },
+    {
+      "original": "0xfffffe000adf7d00",
+      "original_size": 456,
+      "original_sha256": "7bb9863d2810ad9d30621cd1698788a253ac2fcecbcfdfe36f1e5ddccfb3b1f5",
+      "native_symbol": "_fifo_ioctl",
+      "evidence": "Read: returns 0 for FIONBIO and asks the sockets for reading, for writing or both. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_ioctl_desc, for which the source has this name. Signatures: the same discriminators in its calls and pointers, 0x853c, 0xc7eb. Place: between _fifo_select and _fifo_write."
+    },
+    {
+      "original": "0xfffffe000adf7f64",
+      "original_size": 288,
+      "original_sha256": "6cb03e4881bc0d42c25feb3e9f965efb59a3290ea7d5a14704d96e8b27bd91bc",
+      "native_symbol": "_fifo_read",
+      "evidence": "Read: receives from the socket for reading. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_read_desc, for which the source has this name. Calls: _lock_vnode_and_post, _socket_lock, _socket_unlock, _soreceive. Signatures: the same discriminators in its calls and pointers, 0xc7eb. Place: after _fifo_write. Imports, sorted by name: in 2 of 2 components after _fifo_close and before _fifo_write."
+    },
+    {
+      "original": "0xfffffe000adf8090",
+      "original_size": 24,
+      "original_sha256": "46cde01ad3be418fc252c48e8c7433a513204c0cfd906c9b990b09bdbd0289cd",
+      "native_symbol": "_fifo_close",
+      "evidence": "Read: hands the vnode and the flags to the function that counts readers and writers. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_close_desc, for which the source has this name. Body: 4 of 5 instructions are those of the reference build of the same source. Imports, sorted by name: in 1 of 1 components after _doc_tombstone_should_save and before _fifo_read."
+    },
+    {
+      "original": "0xfffffe000adf8984",
+      "original_size": 20,
+      "original_sha256": "f2c1f774bd5c31b04c60075ddd116687ed815e979a3b7439459b3662c2293d5b",
+      "native_symbol": "_fifo_lookup",
+      "evidence": "Read: clears the vnode at the pointer in the arguments and returns ENOTDIR. In the table of the vnode operations of FIFOs, fifo_vnodeop_entries at 7e800a8, it is the entry of vnop_lookup_desc, for which the source has this name. Body: 3 of 3 instructions are those of the reference build of the same source. Place: between _fifo_open and _fifo_freespace."
+    },
+    {
+      "original": "0xfffffe000b0b573c",
+      "original_size": 64,
+      "original_sha256": "3a9212cb88df17d5de99e9fceaa19a7ac9425ee62c5920d5edb996f48e7cc736",
+      "native_symbol": "_kauth_cred_ismember_gid",
+      "evidence": "Read: looks for the group x1 in the list of groups in the credential x0 and writes the answer to x2. Place: between _kauth_cred_guid2ntsid and _kauth_cred_ismember_guid. Imports, sorted by name: in 1 of 1 components after _kauth_cred_getuid and before _kauth_cred_issuser."
     },
     {
       "original": "0xfffffe000b0b7d2c",
@@ -154,6 +337,21 @@
       "evidence": "Read: compares the process with initproc and, without one, its pid with 1. Body: 13 of 13 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x706f. Place: between _proc_is64bit_data and _proc_setpidversion. Imports, sorted by name: in 3 of 3 components after _proc_is_translated and before _proc_issetugid."
     },
     {
+      "original": "0xfffffe000b0f85c0",
+      "original_size": 124,
+      "original_sha256": "647a3a2e01094fd5538c116eb2f5a28afe7c12cbfb7c4c5a91b45135a23fa75b",
+      "native_symbol": "_proc_skip_mtime_update",
+      "evidence": "Body: 26 of 29 instructions are those of the reference build of the same source. Calls: _current_thread_ro. Place: before _proc_allow_low_space_writes. Imports, sorted by name: in 1 of 1 components after _proc_selfppid and before _proc_task."
+    },
+    {
+      "original": "0xfffffe000b0f863c",
+      "original_size": 16,
+      "original_sha256": "a2b7f414de92f7ba03c49cc6cab085b624e2135bbe123fd2d9a9c03e96293500",
+      "native_symbol": "_proc_allow_low_space_writes",
+      "automatic": "_proc_use_alternative_symlink_ea",
+      "evidence": "Read: returns bit 8 of the policies at offset 0x616 of the process. The automatic pair returns bit 10 in the reference build, and its name does not fit the order of the imports. Place: between _proc_skip_mtime_update and _proc_is_rsr. Imports, sorted by name: in 1 of 1 components after _printf and before _proc_exiting."
+    },
+    {
       "original": "0xfffffe000b1329e8",
       "original_size": 120,
       "original_sha256": "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c",
@@ -182,11 +380,60 @@
       "evidence": "Read: hands selector 55 and two arguments to the TXM monitor. Its only caller is Image4, a8677f0 in Image4UserClient::objectLoad, only if code_signing_configuration names a monitor. No public source has this function. patches/xnu/image4-without-monitor.patch defines what takes its place without a monitor, under a name of this repository."
     },
     {
+      "original": "0xfffffe000b15488c",
+      "original_size": 60,
+      "original_sha256": "e1a17eaa43a48edef55e7b86a3024656f6b5cc86c6f939f7f4161e5e095d3370",
+      "native_symbol": "_ubc_getsize",
+      "evidence": "Body: 12 of 12 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x22de. Place: after _ubc_setsize. Imports, sorted by name: in 2 of 2 components after _ubc_create_upl and before _ubc_is_mapped."
+    },
+    {
+      "original": "0xfffffe000b155838",
+      "original_size": 8,
+      "original_sha256": "95259ee037436d849f181ef297685a5b327f037f64924271dd03b61d2b7a4c64",
+      "native_symbol": "_ubc_upl_range_needed",
+      "evidence": "Read: jumps to the function that tells which pages of an UPL have data (acd5a4c), between the other small ones of ubc_subr.c. Place: before _ubc_is_mapped. Imports, sorted by name: in 2 of 2 components after _ubc_upl_maxbufsize and before _ubc_upl_unmap."
+    },
+    {
+      "original": "0xfffffe000b155840",
+      "original_size": 80,
+      "original_sha256": "68ab231e274d31e92cb3baeb35d7903b06e0443dc5a9f34923b8b5ec9418c233",
+      "native_symbol": "_ubc_is_mapped",
+      "evidence": "Body: 17 of 17 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x22de. Place: between _ubc_upl_range_needed and _ubc_is_mapped_writable. Imports, sorted by name: in 1 of 1 components after _ubc_getsize and before _ubc_is_mapped_writable."
+    },
+    {
+      "original": "0xfffffe000b155890",
+      "original_size": 72,
+      "original_sha256": "45eaffa2ceb54cd7c26badacebf712f92c8464280b2ed319938f3b7ae4ae7085",
+      "native_symbol": "_ubc_is_mapped_writable",
+      "evidence": "Body: 15 of 15 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x22de. Place: between _ubc_is_mapped and _ubc_was_mapped_writable. Imports, sorted by name: in 4 of 4 components after _ubc_is_mapped and before _ubc_msync."
+    },
+    {
+      "original": "0xfffffe000b1558d8",
+      "original_size": 72,
+      "original_sha256": "b028b5a35bbf3ba4666f750d890fdc363c0a47132f8a3bc7180ee528dc7b2314",
+      "native_symbol": "_ubc_was_mapped_writable",
+      "evidence": "Body: 15 of 15 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x22de. Place: after _ubc_is_mapped_writable. Imports, sorted by name: in 1 of 1 components after _ubc_upl_unmap and before _uio_addiov."
+    },
+    {
       "original": "0xfffffe000b1591ec",
       "original_size": 24,
       "original_sha256": "d494aa8df1ab4f4539e349c1ceac4cb27af68fada457840c8684505ebcf982e1",
       "native_symbol": "_cs_blob_reset_cache",
       "evidence": "Read: adds 2 to cs_blob_generation_count in one atomic step, which is the whole body of cs_blob_reset_cache. Body: 5 of 5 instructions are those of the reference build of the same source. Place: between _ubc_cs_blob_revalidate and _cs_validate_range. Imports, sorted by name: in 1 of 1 components after _copyoutstr and before _cs_entitlement_flags."
+    },
+    {
+      "original": "0xfffffe000b19addc",
+      "original_size": 232,
+      "original_sha256": "c6724febc55459f8892411df03d6acbabc9bcb3e03b4ea2f11e365fad7b0b32a",
+      "native_symbol": "_proc_pidoriginatorpid_uuid",
+      "evidence": "Read: asks the voucher of the thread for the process it works for, writes its number to x2 and copies the UUID of that process to x0, which has x1 bytes. Calls: _mach_voucher_attr_command, _proc_find, _proc_find_zombref, _proc_rele. Place: between _proc_security_policy and _proc_fileport_info. Imports, sorted by name: in 1 of 1 components after _proc_pid and before _proc_rele."
+    },
+    {
+      "original": "0xfffffe000b263e60",
+      "original_size": 228,
+      "original_sha256": "053048da7e30ff1eac92a7773528b5ddd1bf0e25f81745c93b153b3e357517a7",
+      "native_symbol": "_bdevsw_isfree",
+      "evidence": "Read: returns the first free number of a block device at or after x0, or -1, by comparing entries of 0x38 bytes with an empty one. The reference lacks the checks of the bounds of the table. Body: 40 of 55 instructions are those of the reference build of the same source. Calls: _memcmp. Place: between _current_proc and _bdevsw_add. Imports, sorted by name: in 1 of 1 components after _bdevsw_add and before _bdevsw_remove."
     },
     {
       "original": "0xfffffe000b26529c",
@@ -323,11 +570,25 @@
       "evidence": "Read: loads the value from the OSSharedPtr at x2 and continues in setObject(const char *, const OSMetaClassBase *). Signatures: the same discriminators in its calls, 0xc323. Place: between __ZN12OSDictionary14withDictionaryEPKS_j and __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE. Imports, sorted by name: in 24 of 24 components after __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE and before __ZN13IOCommandGateC2EPK11OSMetaClass."
     },
     {
+      "original": "0xfffffe000b29babc",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN8OSNumberD2Ev",
+      "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from OSNumber. Place: between __ZN8OSNumberC1EPK11OSMetaClass and __ZN8OSNumberdlEPvm. Imports, sorted by name: in 2 of 2 components after __ZN8OSNumberC2EPK11OSMetaClass and before __ZN8OSObjectC2EPK11OSMetaClass."
+    },
+    {
       "original": "0xfffffe000b29bf38",
       "original_size": 40,
       "original_sha256": "f72d28a1f5e0dafaab8c9712baf3d4a69864038701d89774d22dce5403c60903",
       "native_symbol": "__ZNK8OSNumber11doubleValueEv",
       "evidence": "Body: 9 of 9 instructions are those of the reference build of the same source. Place: between __ZN8OSNumber9withFloatEf and __ZNK12OSOrderedSet9isEqualToEPKS_. Imports, sorted by name: in 4 of 4 components after __ZNK15OSMetaClassBase8metaCastEPKc and before ___stack_chk_fail."
+    },
+    {
+      "original": "0xfffffe000b29d5e0",
+      "original_size": 180,
+      "original_sha256": "92c580483e9dccdfa3d8f6215ceee2f70c4dbfb0c8e99622094a7ba7a25c9ea0",
+      "native_symbol": "__ZN12OSOrderedSet12withCapacityEjPFiPK15OSMetaClassBaseS2_PvES3_",
+      "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x1601, 0x3a87, 0x452d. Imports, sorted by name: in 15 of 15 components after __ZN12OSDictionary9setObjectEPKcRK11OSSharedPtrIK15OSMetaClassBaseE and before __ZN12OSOrderedSetC2EPK11OSMetaClass."
     },
     {
       "original": "0xfffffe000b29fe64",
@@ -377,6 +638,13 @@
       "original_sha256": "0306eb498001d4c20f643c6426068e1e173ce20cae3f50bcdadd91f2b1db795b",
       "native_symbol": "__ZN11OSSerialize18binaryWithCapacityEjPFPK15OSMetaClassBasePvPS_P12OSCollectionPK8OSSymbolS2_ES3_",
       "evidence": "Read: refuses a capacity below 4, sets up an OSSerialize with the editor and its reference, marks it as binary and writes the signature 0xd3; Darwin 27 has an array of 16 more. Data: __ZN11OSSerialize10gMetaClassE. Place: between __Z16OSUnserializeXMLPKcmPP8OSString and __ZN11OSSerialize10setIndexedEb. Imports, sorted by name: in 10 of 10 components after __ZN11OSSerialize10setIndexedEb and before __ZN12IODMACommandC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b2af9b4",
+      "original_size": 12,
+      "original_sha256": "b50fe8a1f6bf8076998832a62b68f8eeaa6a572fb9b0f229eb0e6f7ac7e2ac58",
+      "native_symbol": "_uuid_clear",
+      "evidence": "Read: writes 16 zeros to x0. Place: before _uuid_compare. Imports, sorted by name: in 6 of 6 components after _utf8_normalizestr and before _uuid_compare."
     },
     {
       "original": "0xfffffe000b2bdf60",
@@ -429,6 +697,27 @@
       "evidence": "Read: takes the lock of the registry entry, calls getProperty(const char *) and retains the result; that of IORootParent, b3cf5d0, is one jump to this one. Body: 69 of 74 instructions are those of the reference build of the same source. Calls: _lck_mtx_lock_contended, _lck_mtx_unlock_contended. Signatures: the same discriminators in its calls, 0x37a5, 0x2e4a. Vtable: 110 of 110 component classes have it in slot 41, discriminator 0x5a20, like __ZTV13IOUserService. Place: between __ZNK15IORegistryEntry24dictionaryWithPropertiesEv and __ZNK15IORegistryEntry12copyPropertyEPK8OSString."
     },
     {
+      "original": "0xfffffe000b2e43a8",
+      "original_size": 12,
+      "original_sha256": "0e5e680cc2fe906f26638d2c620a78df622ac5f02640a2a55a42c167cd880229",
+      "native_symbol": "__ZNK15IORegistryEntry16getPropertyTableEv",
+      "evidence": "Read: returns the table of properties at offset 0x18, without a reference to it. Place: before __ZNK15IORegistryEntry16copyPropertyKeysEv. Imports, sorted by name: in 8 of 8 components after __ZNK11OSMetaClass19instanceConstructedEv and before __ZNK15OSMetaClassBase8metaCastEPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b2e450c",
+      "original_size": 64,
+      "original_sha256": "e3b33761e87effda3b45c4a9c73f5560d898d39954740c8335a0f057fbd16e7b",
+      "native_symbol": "__ZN15IORegistryEntry14propertyExistsEPKc",
+      "evidence": "Read: calls getProperty(const char *) and tells if there was an object. The variants for OSSymbol and OSString call functions with the discriminators 0x82eb and 0x164e. Signatures: the same discriminators in its calls and pointers, 0x37a5. Place: before __ZN15IORegistryEntry16propertyHasValueEPK8OSSymbolPK8OSObject. Imports, sorted by name: in 24 of 24 components after __ZN14IOReportLegend9getLegendEv and before __ZN15IORegistryEntry15getRegistryRootEv."
+    },
+    {
+      "original": "0xfffffe000b2e46cc",
+      "original_size": 192,
+      "original_sha256": "120da452f81eb5de6d918c9ab7f4697dd91d2699448e47f97b2a0dd7aba12922",
+      "native_symbol": "__ZN15IORegistryEntry16propertyHasValueEPKcPK8OSObject",
+      "evidence": "Read: calls copyProperty(const char *) and compares the objects. The variants for OSSymbol and OSString call functions with the discriminators 0xb3b6 and 0x6bcb. Body: 41 of 46 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x3a87, 0x5a20, 0xfc74. Imports, sorted by name: in 7 of 7 components after __ZN15IORegistryEntry14propertyExistsEPKc and before __ZN15IORegistryEntry18getRegistryEntryIDEv."
+    },
+    {
       "original": "0xfffffe000b2f08f8",
       "original_size": 212,
       "original_sha256": "a73f298376342caedeef7f6ea2ddc920bd12ea2f39fabaa2f2b7a3f69ddec43a",
@@ -463,6 +752,13 @@
       "original_sha256": "c057c9856358a9c12385c922742da5e07bdbf4310609a3a805a93beeba63ef8b",
       "native_symbol": "__ZN9IOService11getPlatformEv",
       "evidence": "Read: returns one variable, and that variable is the one which IOService::setPlatform writes. Imports, sorted by name: in 21 of 21 components after __ZN9IOService11Stop_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E and before __ZN9IOService12Start_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E."
+    },
+    {
+      "original": "0xfffffe000b30183c",
+      "original_size": 16,
+      "original_sha256": "bf3ba8bc50fdf3b6f09495a003206348b5841635d9823a8e3f94c4151107069e",
+      "native_symbol": "__ZN9IOService18getResourceServiceEv",
+      "evidence": "Read: returns one pointer of the kernel. In the reference that is gIOResources. Imports, sorted by name: in 9 of 9 components after __ZN9IOService16resourceMatchingEPKcP12OSDictionary and before __ZN9IOService18requireMaxBusStallEj."
     },
     {
       "original": "0xfffffe000b303778",
@@ -591,6 +887,13 @@
       "evidence": "Read: sets the vtable of IOGeneralMemoryDescriptor, releases _reserved->dp, sets that of IOMemoryDescriptor and releases its mapping, as the destructors of the superclasses of IOBufferMemoryDescriptor do. Body: 37 of 45 instructions are those of the reference build of the same source, as are those of __ZN27IOGuardPageMemoryDescriptorD2Ev. Place: between __ZN24IOBufferMemoryDescriptorC1EPK11OSMetaClass and __ZN24IOBufferMemoryDescriptordlEPvm. Imports, sorted by name: in 5 of 5 components after __ZN24IOBufferMemoryDescriptorC2EPK11OSMetaClass and before __ZN24IOProviderPropertyMergerC2EPK11OSMetaClass."
     },
     {
+      "original": "0xfffffe000b339078",
+      "original_size": 208,
+      "original_sha256": "b30aed926c419b080d5be1e904c7bc758b282fed2809b7a2cf7438f1c2295406",
+      "native_symbol": "__ZN24IOBufferMemoryDescriptor17inTaskWithOptionsEP4taskjmm",
+      "evidence": "Read: makes an object of IOBufferMemoryDescriptor and hands the task, the options, the capacity and the alignment in x0 to x3 to initWithPhysicalMask with the mask 0. The variant with tags has two more arguments, and inTaskWithPhysicalMask has a mask. Body: 45 of 50 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x1601, 0x1c03, 0x3a87. Imports, sorted by name: in 14 of 14 components after __ZN24IOBufferMemoryDescriptor12withCapacityEmjb and before __ZN24IOBufferMemoryDescriptor9withBytesEPKvmjb."
+    },
+    {
       "original": "0xfffffe000b3393dc",
       "original_size": 200,
       "original_sha256": "794dcbb7b4879a6b860a6ed082ac6127967c381525a42a532642307faafacbf0",
@@ -605,11 +908,39 @@
       "evidence": "Body: 48 of 53 instructions are those of the reference build of the same source. Data: __ZN24IOBufferMemoryDescriptor10gMetaClassE, _kernel_task. Signatures: the same discriminators in its calls, 0x1c03. Place: between __ZN24IOBufferMemoryDescriptor11withOptionsEjmm and __ZN24IOBufferMemoryDescriptor9withBytesEPKvmjb. Imports, sorted by name: in 53 of 53 components after __ZN21IOSubMemoryDescriptorD2Ev and before __ZN24IOBufferMemoryDescriptor9withBytesEPKvmjb."
     },
     {
+      "original": "0xfffffe000b33c9fc",
+      "original_size": 244,
+      "original_sha256": "35d8903de3bf03bfa53b640ea6996be9f680b7792fc3a72bd8af6176941b8020",
+      "native_symbol": "__ZN12IODMACommand17withSpecificationEPFbPS_NS_9Segment64EPvjEhyNS_14MappingOptionsEyjP8IOMapperS2_",
+      "evidence": "Body: 59 of 59 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x1601, 0x1be2, 0x3a87. Place: before __ZNK12IODMACommand21getIOMemoryDescriptorEv. Imports, sorted by name: in 31 of 31 components after __ZN11OSSerialize18binaryWithCapacityEjPFPK15OSMetaClassBasePvPS_P12OSCollectionPK8OSSymbolS2_ES3_ and before __ZN12IODMACommand9readBytesEyPvy."
+    },
+    {
       "original": "0xfffffe000b34da3c",
       "original_size": 208,
       "original_sha256": "c162e1379cfe5ed01b7cb2f1edcc5afc0d3ac38e50ebbf2f8e667a6663431a07",
       "native_symbol": "__ZN18IOMemoryDescriptor16withAddressRangeEyyjP4task",
       "evidence": "Body: 52 of 52 instructions are those of the reference build of the same source. Data: __ZN25IOGeneralMemoryDescriptor10gMetaClassE. Signatures: the same discriminators in its calls, 0xfe46. Place: between __ZN18IOMemoryDescriptor11withAddressEPvyj and __ZN18IOMemoryDescriptor9withVNodeEP5vnodeyyj. Imports, sorted by name: in 38 of 38 components after __ZN18IOMemoryDescriptor15getDescriptorIDEv and before __ZN18IOMemoryDescriptor19createMappingInTaskEP4taskyjyy."
+    },
+    {
+      "original": "0xfffffe000b34dd8c",
+      "original_size": 220,
+      "original_sha256": "bb4ecc624361a2c95afdf5081397d8aea2e8a6397768dacff77c54c867ac08fa",
+      "native_symbol": "__ZN18IOMemoryDescriptor11withOptionsEPvjjP4taskjP8IOMapper",
+      "evidence": "Body: 53 of 53 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x1601, 0x3a87, 0xfe46. Place: between __ZN18IOMemoryDescriptor9withVNodeEP5vnodeyyj and __ZN18IOMemoryDescriptor30withPersistentMemoryDescriptorEPS_. Imports, sorted by name: in 5 of 5 components after __ZN18IOMemoryDescriptor11withAddressEPvyj and before __ZN18IOMemoryDescriptor12setOwnershipEP4taskij."
+    },
+    {
+      "original": "0xfffffe000b34f4ac",
+      "original_size": 12,
+      "original_sha256": "30a0e2412a771c2aa6b8d5a638bd655640028516d30a4d62e4c49d46ca32f8df",
+      "native_symbol": "__ZN18IOMemoryDescriptor16setMapperOptionsEt",
+      "evidence": "Read: writes x1 to the 16 bits that the function after it reads. Place: between __ZN18IOMemoryDescriptor10initializeEv and __ZN18IOMemoryDescriptor16getMapperOptionsEv. Imports, sorted by name: in 7 of 7 components after __ZN18IOMemoryDescriptor16getMapperOptionsEv and before __ZN18IOMemoryDescriptor16withAddressRangeEyyjP4task."
+    },
+    {
+      "original": "0xfffffe000b34f4b8",
+      "original_size": 12,
+      "original_sha256": "2e06bda738ff93c0b332bb8e94d761c0de490fb72f0705aaa773b3f1b9653a10",
+      "native_symbol": "__ZN18IOMemoryDescriptor16getMapperOptionsEv",
+      "evidence": "Read: reads the 16 bits that the function before it writes. Place: between __ZN18IOMemoryDescriptor16setMapperOptionsEt and __ZN18IOMemoryDescriptor18getPhysicalAddressEv. Imports, sorted by name: in 7 of 7 components after __ZN18IOMemoryDescriptor15getDescriptorIDEv and before __ZN18IOMemoryDescriptor16setMapperOptionsEt."
     },
     {
       "original": "0xfffffe000b34f4c4",
@@ -829,6 +1160,13 @@
       "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOProviderPropertyMerger. Place: between __ZN24IOProviderPropertyMergerC1EPK11OSMetaClass and __ZN24IOProviderPropertyMergerdlEPvm. Imports, sorted by name: in 4 of 4 components after __ZN24IOProviderPropertyMergerC2EPK11OSMetaClass and before __ZN5OSSetC2EPK11OSMetaClass."
     },
     {
+      "original": "0xfffffe000b3b7b84",
+      "original_size": 248,
+      "original_sha256": "5f8e3b5a0a5b624fa97f02cd35747c078aac7ebf273e8a88ff1b6a9c5d27c079",
+      "native_symbol": "__ZN19IOPerfControlClient15copyWorkContextEv",
+      "evidence": "Read: makes an object of IOPerfControlWorkContext and returns it only if its init succeeded. Body: 43 of 60 instructions are those of the reference build of the same source. Calls: _kalloc_ext, _kalloc_type_impl. Signatures: the same discriminators in its calls and pointers, 0x4a6a, 0xedc5. Place: between __ZN19IOPerfControlClient10copyClientEP9IOServicey and __ZN19IOPerfControlClient29workSubmitAndBeginWithContextEP9IOServiceP8OSObjectPNS_14WorkSubmitArgsEPNS_13WorkBeginArgsE. Imports, sorted by name: in 3 of 3 components after __ZN19IOPerfControlClient10copyClientEP9IOServicey and before __ZN19IOPerfControlClient18workEndWithContextEP9IOServiceP8OSObjectPNS_11WorkEndArgsEb."
+    },
+    {
       "original": "0xfffffe000b3cf508",
       "original_size": 200,
       "original_sha256": "5ae813cf307f1a412cbccd360e882848fe5d91f5cf30b94ae46f46136cc3d9f2",
@@ -843,6 +1181,13 @@
       "native_symbol": "__ZNK12IORootParent12copyPropertyEPKc",
       "automatic": "__ZNK15IORegistryEntry12copyPropertyEPKc",
       "evidence": "Read: one jump to IORegistryEntry::copyProperty, b2e03a8. Vtable: slot 41 of the vtable of IORootParent, 7ef7978, as in the native kernel. The automatic pair was that of IOService, whose vtable has the same discriminators."
+    },
+    {
+      "original": "0xfffffe000b3deb58",
+      "original_size": 24,
+      "original_sha256": "34f7049887705be8a6f5f65e5edbf5872b04aeea157be954cc6b24a8111a6093",
+      "native_symbol": "_IOPMRootDomainGetWillShutdown",
+      "evidence": "Read: tells if one word of the kernel is set. In the reference that is gWillShutdown. Body: 3 of 4 instructions are those of the reference build of the same source. Imports, sorted by name: in 3 of 3 components after _IOMappedWrite32 and before _IOSimpleLockAlloc."
     },
     {
       "original": "0xfffffe000b3ecff0",
@@ -905,6 +1250,11 @@
       "evidence": "Read: constant that holds the address of the metaclass registered as \"IOCommand\", followed by that of its superclass OSObject. Imports, sorted by name: in 2 of 2 components after __ZN9IOCommand10gMetaClassE and before __ZN9IOService10gMetaClassE."
     },
     {
+      "original": "0xfffffe0007ec5218",
+      "native_symbol": "__ZN15IORegistryEntry9metaClassE",
+      "evidence": "Read: constant that holds the address of the metaclass that the constructor of IORegistryEntry uses. Imports, sorted by name: in 27 of 27 components after __ZN15IODMAController10gMetaClassE and before __ZN16IOSimpleReporter10gMetaClassE."
+    },
+    {
       "original": "0xfffffe0007ec7e18",
       "native_symbol": "__ZN8OSAction9metaClassE",
       "evidence": "Read: constant that holds the address of the metaclass registered as \"OSAction\". Imports, sorted by name: in 5 of 5 components after __ZN8OSAction10gMetaClassE and before __ZN8OSNumber9metaClassE."
@@ -957,6 +1307,16 @@
       "evidence": "Read: constant that holds the address of gOSBooleanTrue. Imports, sorted by name: in 144 of 144 components after _kOSBooleanFalse and before _kdebug_enable."
     },
     {
+      "original": "0xfffffe000b7921a0",
+      "native_symbol": "_rsr_check_vnode",
+      "evidence": "Read: pointer to a function that b0dbf28 calls for a regular file of APFS, as vnode_is_rsr in kern_exec.c does. APFS writes its own function there. Imports, sorted by name: in 1 of 1 components after _rootvp and before _vnop_read_desc."
+    },
+    {
+      "original": "0xfffffe000b7af70c",
+      "native_symbol": "_rootdev",
+      "evidence": "Read: number of a device. _bsd_init and _vfs_mountroot use it where the source has rootdev, and APFS writes the device of the root volume there. Imports, sorted by name: in 2 of 2 components after _kernproc and before _rootvp."
+    },
+    {
       "original": "0xfffffe000b7b2448",
       "native_symbol": "_gIOPublishNotification",
       "evidence": "Read: IOService::initialize stores the OSSymbol \"IOServicePublish\" here. Imports, sorted by name: in 34 of 34 components after _gIOProviderClassKey and before _gIOServicePlane."
@@ -997,6 +1357,16 @@
       "site": "0xfffffe000812db78",
       "target": "0xfffffe0008142cc8",
       "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. 922c174 reads the class to cast to from there before the cast, also if there is no service. Without ApplePMGR that reads something else or faults."
+    },
+    {
+      "site": "0xfffffe00084377d0",
+      "target": "0xfffffe00086b3760",
+      "evidence": "Function of AppleARMWatchdogTimer. APFS uses it in a95d3a4 only, before and after this function changes the keys of all files of a data volume. With kern.hv_vmm_present, as on the virtual board, the function skips the calls. A phone would reach them."
+    },
+    {
+      "site": "0xfffffe0008438888",
+      "target": "0xfffffe0007f7b478",
+      "evidence": "Class of AppleARMWatchdogTimer. APFS uses it in a97f8ec only, which the function a95d3a4 calls before and after it changes the keys of all files of a data volume. With kern.hv_vmm_present, as on the virtual board, the function skips the calls. A phone would reach them."
     }
   ],
   "unconfirmed": []
