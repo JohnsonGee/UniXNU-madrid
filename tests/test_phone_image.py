@@ -62,7 +62,7 @@ class PhoneImage(unittest.TestCase):
         return phone_image.build(self.folder, **given)
 
     def test_volume(self):
-        """It may not depend on the file system, the time or what mformat leaves in the program of the first sector."""
+        """It may not depend on the file system, the time or what is in the memory of mformat."""
         files = {"EFI/b": b"1", "EFI/UniXNU/c": b"2" * 5000, "EFI/UniXNU/a": b"3", "EFI/a": b""}
         made = []
         for turn, names in enumerate((list(files), list(files)[::-1])):
@@ -72,8 +72,7 @@ class PhoneImage(unittest.TestCase):
                 (folder / name).write_bytes(files[name])
             made.append(volume(folder, self.folder / f"volume{turn}").read_bytes())
             self.assertEqual(phone_image.unpack_payload(made[-1]), files)
-            self.assertFalse(any(made[-1][62:510]))
-            self.assertEqual(made[-1][510:512], b"\x55\xaa")
+            self.assertEqual((len(made[-1]), any(made[-1][-512:])), (8 << 20, False))
             time.sleep(2.1 * (1 - turn))   # FAT counts in steps of two seconds.
         self.assertEqual(*made)
         with self.assertRaises(FileNotFoundError):

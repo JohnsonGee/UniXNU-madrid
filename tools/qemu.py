@@ -34,7 +34,6 @@ MENU = r"UNIXNU: menu: shown .*"
 # An ASSERT or an exception stops the firmware for good.
 CRASH = re.compile(r"ASSERT.*|Synchronous Exception.*|SError Exception.*")
 DATE = 315532800   # 1980-01-01, the first one that FAT knows
-BOOT_PROGRAM = range(62, 510)   # in the first sector of FAT12 and FAT16
 
 
 def main_screen():
@@ -52,11 +51,10 @@ def volume(folder, image, mebibytes=8):
     def run(*command):
         subprocess.run(list(map(str, command)), env=environment, check=True, capture_output=True, text=True)
 
-    run("mformat", "-C", "-T", mebibytes * 2048, "-v", "UNIXNU", "-N", "4d445244", "-i", image, "::")
-    with open(image, "r+b") as disk:
-        # The program for a PC. mformat before 4.0.48 leaves bytes of its own memory in it.
-        disk.seek(BOOT_PROGRAM.start)
-        disk.write(bytes(len(BOOT_PROGRAM)))
+    # Without -C, with which mformat 4.0.43 fills the last sector from memory that it never set.
+    with open(image, "wb") as disk:
+        disk.truncate(mebibytes << 20)
+    run("mformat", "-T", mebibytes * 2048, "-v", "UNIXNU", "-N", "4d445244", "-i", image, "::")
     with tempfile.TemporaryDirectory() as scratch:
         # One by one, because every file system lists a folder in an order of its own.
         for number, path in enumerate(paths):
