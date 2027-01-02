@@ -29,7 +29,7 @@
 | 存储 | 控制器启动、接管固件的链路、只读请求；用合成数据验证[分区表、只读块设备和数据分区里的磁盘文件](docs/storage.md)；在 QEMU 中[认证系统卷并启动 `launchd`](docs/system-volume.md)，[数据卷可写且经得起断电](docs/data-volume.md) | 核对真机的容量和分区表（S3） |
 | USB、PCIe | 控制器启动流程 | 接 iOS 的驱动，装载 Wi-Fi 固件 |
 | 相机 | 四颗相机的上电顺序，RAW 图像接收 | 传感器设置，图像处理 |
-| 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
+| 功放和马达 | 上电和芯片识别；[马达按时启停和取消](docs/haptic.md)，只在模拟器里验证 | 功放的初始化和音频通路，马达的原厂波形 |
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
 | 构建输入 | [核对了 2,349 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 复验其余 V57AP 组件，补齐两份信任缓存的摘要 |
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用[手机的内存读数](docs/phone-image.md#从手机读取什么)[生成并回读 Apple 设备树](docs/boot-layout.md) | 在手机上启动时核对 |

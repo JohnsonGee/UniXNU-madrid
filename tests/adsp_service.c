@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sanitizer/asan_interface.h>
 #include "board/BoardData.inc"
+#include "remote/SensorFiles.h"
 #include "remote/SensorService.h"
 
 // Places of the blocks in tests/remote.py of the kits
@@ -262,6 +263,28 @@ static bool take(void *context, enum MdrSensor sensor, const struct MdrSensorRep
     return taken;
 }
 
+// Files for the sensors, as the vendor has them and as the ADSP gets them
+enum { VENDOR_FILES = 80 };
+static struct ArtFile vendor[VENDOR_FILES];
+static uint32_t vendor_files;
+static struct MdrSensorFiles chosen;
+
+static void *text(uint32_t bytes)
+{
+    uint8_t *const data = calloc(1, bytes + 1u);
+    for (uint32_t i = 0; i < bytes; ++i) data[i] = (uint8_t)number();
+    return data;
+}
+
+static void forget_vendor(void)
+{
+    for (uint32_t i = 0; i < vendor_files; ++i) {
+        free((void *)(uintptr_t)vendor[i].name);
+        free((void *)(uintptr_t)vendor[i].data);
+    }
+    vendor_files = 0;
+}
+
 static void result(uint32_t value)
 {
     printf("= %x\n", value);
@@ -425,10 +448,13 @@ int main(void)
             puts("");
             fflush(stdout);
         } else if (op == 'M' || op == 'N') {
-            // The ADSP reads or writes samples.
-            const uint32_t route = number(), at = number(), bytes = number();
-            uint8_t *const data = (uint8_t *)audio_owner.memory[route].samples + at;
-            require(players[route].running && at + bytes <= audio_owner.memory[route].bytes);
+            // The ADSP reads or writes samples, or behind the routes the memory of a call for files.
+            const uint32_t route = number(), at = number(), bytes = number(), call = route - MDR_AUDIO_ROUTES;
+            const bool sound = route < MDR_AUDIO_ROUTES;
+            require(sound ? players[route].running : call < ART_RPC_CALLS && !closed);
+            require(at + bytes <= (sound ? audio_owner.memory[route].bytes : owner.file_memory[call].bytes));
+            uint8_t *const data = (uint8_t *)(sound ? audio_owner.memory[route].samples :
+                                              owner.file_memory[call].data) + at;
             if (op == 'N') require(scanf(" %c", &op) == 1 && op == '1');
             else printf("= 1");
             for (uint32_t i = 0; i < bytes; ++i) {
@@ -438,6 +464,52 @@ int main(void)
             }
             if (op == 'M') { puts(""); fflush(stdout); }
             else result(1);
+        } else if (op == 'n') {
+            // One more file of the vendor: name and content. Without a name there are none any more.
+            const uint32_t bytes = number();
+            require(closed && vendor_files < VENDOR_FILES);
+            if (bytes) {
+                vendor[vendor_files].name = text(bytes);
+                vendor[vendor_files].bytes = number();
+                vendor[vendor_files].data = text(vendor[vendor_files].bytes);
+                ++vendor_files;
+            } else forget_vendor();
+            result(vendor_files);
+        } else if (op == 'm') {
+            // What the ADSP gets of them
+            struct ArtFile bad = {0, 0, 0};
+            require(closed && !mdr_sensor_files(0, vendor, vendor_files) && !mdr_sensor_files(&chosen, 0, 1));
+            require(!mdr_sensor_files(&chosen, &bad, 1));
+            bad.name = MDR_SENSOR_LIST, bad.bytes = 1;
+            require(!mdr_sensor_files(&chosen, &bad, 1));
+            const bool done = mdr_sensor_files(&chosen, vendor, vendor_files);
+            owner.files = done ? chosen.files : 0;
+            owner.file_count = done ? chosen.count : 0;
+            result(owner.file_count);
+        } else if (op == 'i') {
+            const struct ArtFile *const file = &chosen.files[number()];
+            putchar('=');
+            for (const char *c = file->name; *c; ++c) printf(" %x", (uint8_t)*c);
+            printf(" 0");
+            for (uint32_t i = 0; i < file->bytes; ++i) printf(" %x", ((const uint8_t *)file->data)[i]);
+            puts("");
+            fflush(stdout);
+        } else if (op == 'w') {
+            // Memory for one of the calls
+            const uint32_t call = number();
+            require(closed && call < ART_RPC_CALLS);
+            struct ArtRpcMemory *const m = &owner.file_memory[call];
+            free(m->data);
+            m->address = wide();
+            m->bytes = number();
+            m->data = malloc(m->bytes);
+            result(1);
+        } else if (op == 'j') {
+            const struct ArtFiles *const f = &service.files;
+            printf("= %x %x %x %x %x %x", f->step, (uint32_t)f->error, f->opened, f->missing, f->refused, f->rpc.strays);
+            for (const char *c = f->last; *c; ++c) printf(" %x", (uint8_t)*c);
+            puts("");
+            fflush(stdout);
         } else if (op == 'h') {
             // The sensors are one of the users.
             const uint32_t user = number(), port = number();
@@ -522,6 +594,8 @@ int main(void)
             fflush(stdout);
         } else abort();
     }
+    forget_vendor();
+    for (unsigned i = 0; i < ART_RPC_CALLS; ++i) free(owner.file_memory[i].data);
     for (unsigned i = 0; i < MDR_AUDIO_ROUTES; ++i) free(audio_owner.memory[i].samples);
     for (unsigned i = 0; i < ART_ADSP_PARTS; ++i) {
         for (unsigned k = 0; k <= FILES; ++k) free(files[i][k]);

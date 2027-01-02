@@ -187,10 +187,10 @@
 | A1.1 | 已验 | [GLINK 上的 QRTR 消息和服务发现](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md#messages-and-services) | — | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53272085041/job/164974864012)：`qrtr` 覆盖服务上线、下线、畸形报文、队列满和重连；重试不会重复交付。没有和原厂模块对照，也没有连过真的处理器 |
 | A1 | 已验 | [板级 ADSP 启停和服务重连](adsp.md) | A1.1、B2 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53274616723/job/164983025164)：`adsp_service` 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放。还没有接进内核，没有装载过真的固件 |
 | A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53282680136/job/165008781907)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。听筒和麦克风的[硬件接口](audio-hardware.md)已按官方包填好，扬声器有保护之前保持关闭。没有和原厂固件对照过 |
-| A2.2 | 可接 | 马达脉冲、取消与停止 | A0 | 设备 / 模拟 | 模拟时钟下按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启 |
+| A2.2 | 已验 | [马达脉冲、取消与停止](haptic.md) | A0 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53287885745/job/165025427790)：`haptic` 让模拟的马达芯片按自己的时钟走，脉冲按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启，每次寄存器访问各出错一次也一样。寄存器和设置已经按原厂驱动改成本机的 AW86938S，没有在手机上运行，没有接进内核 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
 | A2 | 等待 | 触觉与音频联测 | A2.2、A2.3 | 设备 / 真机 | 按键振动、媒体播放和录音可共存；来电或取消后不会持续振动 |
-| A3.1 | 已验 | [SSC 传感器发现与 HID 报告](sensors.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53282270477/job/165007466997)：`sensor_service` 验证重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本；HID 描述符由另写的解析器读回并还原数值。消息编号和字段与[官方包里的定义](sensor-hardware.md#消息)一致。还缺给 ADSP 读[配置文件](sensor-hardware.md#adsp-要读哪些文件)的服务（SoC 仓库的 S13），没有接进内核，也没有和原厂固件一起运行过 |
+| A3.1 | 已验 | [SSC 传感器发现与 HID 报告](sensors.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53287885745/job/165025427790)：`sensor_service` 验证重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本；HID 描述符由另写的解析器读回并还原数值。消息编号和字段与[官方包里的定义](sensor-hardware.md#消息)一致。`sensor_files` 让模拟的 ADSP 先读[设置文件](sensors.md#设置文件)（SoC 仓库的 S13），再按内容提供传感器。没有接进内核，也没有和原厂固件一起运行过 |
 | A3 | 等待 | 加速度、陀螺仪、光线和距离 | A3.1、S6 | 设备 / 真机 | 每类可独立认领；记录单位、方向、采样间隔，验证旋转、自动亮度和遮挡响应 |
 
 ### 联合回归
