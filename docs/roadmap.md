@@ -14,7 +14,7 @@
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
 | 存储、安装 | I1.6 在 Android 一侧建立固定文件，写范围表和切换凭据 | [安装设计](install.md) · [切换凭据](storage.md#切换凭据s53) · `python3 tools/check.py install_check file_map` |
 | 图形、显示 | D1.1 双屏帧缓冲与模式校验，G1.1 GPU 接入模型 | [显示供电](power.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
-| 通信协议 | A1.1 在 GLINK 上实现 QRTR | [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py glink` |
+| 处理器通信 | A1 板级 ADSP 启停和服务重连 | [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
 
 先[搜任务编号](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen)，已有 Issue 就在下面协调；否则[认领一项任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。可以只接一个测试用例、一种传感器或一颗相机。在 Issue 写清范围和验收方法，PR 关联 Issue。详见[贡献指南](../CONTRIBUTING.md)。
 
@@ -26,7 +26,7 @@
 | [M2](#m2-测试机临时启动) | 不改分区，临时启动测试机 | B5：看见日志并能回到原系统；随后核实供电及温控 | 镜像检查、日志解析 |
 | [M3](#m3-存储与系统启动) | 从只读系统卷进入用户态 | S4 在 QEMU 验证，S6 在测试机复验 | GPT、块设备和虚拟系统盘可与 M2 并行 |
 | [M4](#m4-显示触控与图形) | 主屏显示桌面，能用触控操作 | D5：打开和退出应用，熄屏后能恢复 | 虚拟双屏、触控回放、GPU 模型 |
-| [M5](#m5-日常功能与稳定性) | 供电、通信、音频和基本外设可用 | L1：完成一次日常使用回归 | QRTR、音频回环、传感器、USB 模型 |
+| [M5](#m5-日常功能与稳定性) | 供电、通信、音频和基本外设可用 | L1：完成一次日常使用回归 | ADSP 启停、音频回环、传感器、USB 模型 |
 | [M6](#m6-相机视频与蜂窝通信) | 补齐拍摄、视频和电话功能 | 各功能独立验收，逐项列出支持范围 | 可按依赖与 M4、M5 并行 |
 | [M7](#m7-安装更新与恢复) | 可安装、可更新、可撤销 | I1：按公开说明独立完成部署和恢复 | 布局校验、断电模拟、兼容性检查尽早做 |
 
@@ -182,8 +182,8 @@
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
 | A0 | 已验 | 功放与马达上电和识别 | H1 | 设备 / 模拟 | `chip_bus` 验证三颗功放和马达身份、共享电源与失败回滚 |
-| A1.1 | 可接 | GLINK 上的 QRTR 消息和服务发现 | — | SoC / 模拟 | 服务上线、下线、畸形报文、队列满和重连有测试；重试不会重复交付 |
-| A1 | 等待 | 板级 ADSP 启停和服务重连 | A1.1、B2 | 设备 / 模拟 | 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放 |
+| A1.1 | 已验 | [GLINK 上的 QRTR 消息和服务发现](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md#messages-and-services) | — | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53272085041/job/164974864012)：`qrtr` 覆盖服务上线、下线、畸形报文、队列满和重连；重试不会重复交付。没有和原厂模块对照，也没有连过真的处理器 |
+| A1 | 可接 | 板级 ADSP 启停和服务重连 | A1.1、B2 | 设备 / 模拟 | 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放 |
 | A2.1 | 等待 | AudioReach 播放和录音路由 | A1 | SoC → 设备 / 模拟 | 已知波形回环核对声道和采样率，欠载静音，停止后不再调用旧回调 |
 | A2.2 | 可接 | 马达脉冲、取消与停止 | A0 | 设备 / 模拟 | 模拟时钟下按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
@@ -216,7 +216,7 @@
 
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
-| R1.1 | 等待 | 基带启动、内存授权与服务发现 | A1.1、B2 | SoC → 设备 / 模拟 | 仅允许指定的保留区；授权失败、超时或崩溃时停止，测试不写 EFS |
+| R1.1 | 可接 | 基带启动、内存授权与服务发现 | A1.1、B2 | SoC → 设备 / 模拟 | 仅允许指定的保留区；授权失败、超时或崩溃时停止，测试不写 EFS |
 | R1.2 | 等待 | SIM 识别与网络注册 | R1.1、H3、S6 | 设备 / 真机 | 在获准测试网络上记录无卡、有卡、失去信号和重新注册，移除用户及网络标识 |
 | R1.3 | 等待 | 短信 | R1.2 | 设备 / 真机 | 测试号码间分别验证收发与失败状态，不上传号码或正文 |
 | R1.4 | 等待 | 语音通话 | R1.2、A2.3 | 设备 / 真机 | 测试号码间验证呼入、呼出、双向语音、切换听筒和挂断；不拨打紧急号码 |
