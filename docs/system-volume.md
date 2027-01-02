@@ -142,14 +142,16 @@ python3 tools/check.py hash_tree block_device virtual_storage
 
 ## 开机任务之后
 
-最后一项开机任务之后，`launchd` 写出 `Early boot complete. Continuing system boot.`，开始启动系统服务。2027-01-02 在 Linux 上又运行了 5 分钟，`launchd` 没有退出，内核没有崩溃。它自己的日志在数据卷的 `log/com.apple.xpc.launchd/launchd.log`，停机后读出，有 53 种服务启动成功，包括 `SpringBoard`、`backboardd`、`logd`、`configd` 和 `runningboardd`。
+最后一项开机任务之后，`launchd` 写出 `Early boot complete. Continuing system boot.`，开始启动系统服务。2027-01-02 在 Linux 上用 1 GiB 的数据卷又运行了 7 分钟，`launchd` 没有退出，内核没有崩溃。它自己的日志在数据卷的 `log/com.apple.xpc.launchd/launchd.log`，停机后读出，有 52 种服务启动成功，包括 `SpringBoard`、`backboardd`、`logd`、`configd` 和 `usermanagerd`。
 
-**这只说明它们被启动，不说明它们能工作。** 已经看到的问题：
+这段时间里只有四种服务退出：
 
-- `usermanagerd` 反复以 `SIGABRT` 退出，理由是 `Daemon failed to load persona manifest.`。它在数据卷上找不到用户清单。
-- `timed`、`nfcd`、`powerd` 等服务运行几秒到几分钟后以 `SIGKILL` 退出，记录的发送者是它们自己，原因没有查。
-- 128 MiB 的数据卷几分钟后只剩约 6 MiB。观察更久时要用更大的卷。
-- 虚拟板没有 GPU 和触控，所以没有桌面画面。
+- `SpringBoard` 退出三次，每次都是断言失败后自己中止。在另一次运行里用调试接口停住，看到了原因：FrontBoardServices 的 `FBSDisplayMonitor.m` 要求 `[displays count] > 0`，而虚拟板没有显示屏。
+- `watchdogd` 和 `mtmergeprops` 以 0 退出，`iomfb_fdr_loader` 以 1 退出，没有再查。
+
+**其余服务只是没有退出，不说明它们能工作。** 虚拟板没有屏幕、GPU 和触控，所以也没有桌面画面。128 MiB 的数据卷几分钟后只剩约 6 MiB，观察更久时要用更大的卷。
+
+走到这里之前修了三处，下面两节各讲一处，第三处是[数据卷里缺少的目录](data-volume.md#数据卷从哪里来)。
 
 ### 内核缺少的系统参数
 
@@ -164,6 +166,14 @@ python3 tools/sysctls.py kernelcache.decompressed kernel.macho
 ```
 
 iOS 27.0.1 的内核有 2,232 项，补上这一项之后还有 310 项我们没有。在 SystemOS 的共享库里能找到其中 71 项的名字，多数属于网络拥塞控制、性能计数和耗电统计。每个程序都要装入的 `/usr/lib/system` 里只剩一项，是调试选项 `vm.debug_range_enabled`。`CoreTime` 还会读取 `kern.monotonicclock_usecs`。程序读不到其余各项时怎样处理，没有逐个检查；共享库以外的程序和运行时拼出的名字也没有查。缺少会让程序中止的参数时，工具的退出码是 1。
+
+### 启动参数的结构
+
+`launchd` 用 `posix_spawn` 启动每个服务，同时交给内核一块参数 `_posix_spawnattr`，里面有进程类型、内存上限和重启间隔等。内核按固定的偏移读取它，而 iOS 27.0.1 的系统库用的结构比公开的 XNU 源码多 8 字节：`psa_sec_flags` 从 16 位变成 32 位，后面又多了 1 字节，用途未知。
+
+因此内核把后面的每一项都读错了位置。`launchd` 写入的重启间隔，`SpringBoard` 是 5 秒，多数服务是默认的 10 秒，被当成进程最多可以有几个工作循环（workloop，`libdispatch` 用来排队的内核对象）。DEVELOPMENT 配置的内核会执行这个上限，超过就以 `SIGKILL` 结束进程，日志里的发送者是进程自己。
+
+[补丁](../patches/xnu/spawn-attributes-of-ios-27.patch)把结构改成 iOS 27.0.1 的样子。依据是 `libsystem_kernel` 里逐项写入的代码，以及 iOS 内核自己的 `posix_spawn`：它复制 200 字节，我们的源码原来复制 192 字节。端口、身份等单独传递的结构，大小逐项相同，没有改。**手机用同一份内核，也需要这个改动。**
 
 ## 坏镜像
 
@@ -203,7 +213,7 @@ iOS 27.0.1 的内核有 2,232 项，补上这一项之后还有 310 项我们没
 
 ## 还没有解决的
 
-- **系统服务能不能工作。** 见[开机任务之后](#开机任务之后)。下一步是查清 `usermanagerd` 在数据卷上需要什么。在测试机上启动属于 [S6](roadmap.md#m3-存储与系统启动)。
+- **系统服务能不能工作。** 见[开机任务之后](#开机任务之后)。没有退出的服务还没有逐个检查，`SpringBoard` 要等[显示](roadmap.md#m4-显示触控与图形)接上。在测试机上启动属于 [S6](roadmap.md#m3-存储与系统启动)。
 - **树根放进手机的启动镜像。** 现在只有虚拟板的设备树带树根，由 `kernel_boot.py` 写入。
 - **正式的 macOS 内核启动 `launchd`。** 工作流没有 Apple 的镜像，只用 `newfs_apfs` 自造的卷。S4.1 的挂载和拒绝坏盘[已经在那里通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53234324064/job/164854577132)；S4 在那里只检查认证和拒绝，[同样通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53239154791/job/164870106094)，但走不到 `launchd`。
 - **真机的看门狗。** APFS 引用的 `AppleARMWatchdogTimer` [没有放进镜像](prelink-check.md#apfs-指向看门狗的指针)。虚拟机不会走到那里，手机会。

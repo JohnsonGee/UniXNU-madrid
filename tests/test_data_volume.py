@@ -432,7 +432,11 @@ class Losses(Sequence):
                 for path in folders:
                     self.assertEqual(volume.copy(volume.find(path)).mode, apfs.DIRECTORY | 0o755)
         self.assertEqual(found.root, names["os_volume_uuid"])
-        self.assertEqual(data_volume.contents(found.disk).mode, apfs.DIRECTORY | 0o755)
+        root = data_volume.contents(found.disk)
+        self.assertEqual((root.mode, [*root.children]), (apfs.DIRECTORY | 0o755, ["note", "keybags"]))
+        folder = root.children["keybags"]           # only for root, and as old as everything else
+        self.assertEqual((folder.mode, folder.owner, folder.group), (apfs.DIRECTORY | 0o700, 0, 0))
+        self.assertEqual(folder.times, root.times)
 
     def test_units(self):
         """The disk of the system is always read-only, and only the second unit can be written."""

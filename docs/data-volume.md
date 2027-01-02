@@ -33,6 +33,8 @@ python3 tools/data_volume.py data.img 128 system.img     # 大小以 MiB 计，s
 
 iOS 的恢复程序在 iPhone 上建立数据卷，IPSW 里没有现成的。[apfs.py](../tools/apfs.py) 按 Apple 公开的《Apple File System Reference》写出一个新的 APFS 容器，再放进系统卷 `/private/var` 里的全部内容，也就是新数据卷应有的目录、权限和扩展属性。同样的输入得到逐字节相同的输出。
 
+系统卷的 `/private/var` 里没有 `keybags`，启动时也没有程序建立它，所以 `data_volume.py` 再加上这个空目录，权限是 root 的 `0700`。用户管理服务 `usermanagerd` 把用户清单写在里面，缺少它时每次启动都会中止。
+
 写法有三点不在公开资料里，是 XNU 拒绝挂载后才知道的：
 
 - **空闲队列的节点上限**必须正好是 APFS 按容器大小算出的数，否则报告空间管理器损坏。
@@ -94,7 +96,7 @@ python3 tools/data_test.py kernel.macho --report k4/report.json --firmware build
 
 最后两行的盘依次相连：断电、重新启动、`launchd`、写满、`launchd`、释放，内容始终都在。
 
-补上[内核缺少的系统参数](system-volume.md#内核缺少的系统参数)之后，当天又用新内核 `51d9e954…e14e` 重测：100 次断电和重新启动后的 100 次都没有丢失，`launchd` 从断电后的盘和写满的盘都能启动第一个服务。
+补上[内核缺少的系统参数](system-volume.md#内核缺少的系统参数)之后，当天又用新内核 `51d9e954…e14e` 重测：100 次断电和重新启动后的 100 次都没有丢失，`launchd` 从断电后的盘和写满的盘都能启动第一个服务。加入 `keybags` 目录和[启动参数的补丁](system-volume.md#启动参数的结构)后，内核 `0ca3f44a…682b` 同样通过。
 
 Apple 的 `fsck_apfs` 在 macOS 26 上检查了 `apfs.py` 写出的卷，没有发现问题；macOS 挂载后，3,000 多个文件的内容、权限、时间和扩展属性都与写入的相同。
 

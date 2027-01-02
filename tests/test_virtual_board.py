@@ -379,7 +379,8 @@ class VirtualBoard(unittest.TestCase):
         mine = [path for path in rows if not path.is_relative_to(UNIXNU)]
         self.assertEqual([path.name for path in mine], [
             "madrid-peripherals-personality.patch", "virtual-storage-personality.patch", "pl011-serial-console.patch",
-            "kernel-stack-shift.patch", "image4-without-monitor.patch", "lockdown-mode-public-state.patch"])
+            "kernel-stack-shift.patch", "image4-without-monitor.patch", "lockdown-mode-public-state.patch",
+            "spawn-attributes-of-ios-27.patch"])
         self.assertEqual(rows[-len(mine):], mine)
         before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
         after = [line[1:] for line in (UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch").read_text(
@@ -524,6 +525,24 @@ class Xnu(unittest.TestCase):
                       source("osfmk/arm64/machine_routines.c"))
         wait = re.findall(r"#define ROOTDEVICETIMEOUT +(\d+)", source("iokit/bsddev/IOKitBSDInit.cpp"))
         self.assertLess(kernel_boot.SETTLE + 10, min(map(int, wait)))
+
+    def test_spawn_attributes(self):
+        """libsystem_kernel of iOS 27.0.1 stores the attributes of a new process at these places, seen in its code."""
+        text = (self.tree / "bsd/sys/spawn_internal.h").read_text("utf8")
+        struct = re.search(r"^typedef struct _posix_spawnattr \{.+?^\} \*_posix_spawnattr_t;", text, re.M | re.S)[0]
+        places = {"apptype": 0x24, "jetsam_flags": 0x40, "thread_limit": 0x5c, "platform": 0x6c, "options": 0x80,
+                  "port_soft_limit": 0x84, "filedesc_soft_limit": 0x8c, "crash_behavior": 0x94,
+                  "crash_behavior_deadline": 0xa0, "launch_type": 0xa8, "sec_flags": 0xac, "crash_count": 0xb4,
+                  "throttle_timeout": 0xb8, "kqworkloop_soft_limit": 0xbc, "kqworkloop_hard_limit": 0xc0,
+                  "conclave_mem_limit": 0xc4, "ports": 0xc8, "conclave_id": 0xf8}
+        code = ["#include <stdbool.h>", "#include <stddef.h>", "#include <stdint.h>", "#define NBINPREFS 4",
+                "typedef int pid_t, cpu_type_t, cpu_subtype_t, task_role_t; typedef uint32_t sigset_t;",
+                "typedef void *_posix_spawn_port_actions_t, *_posix_spawn_mac_policy_extensions_t;", struct]
+        code += [f'_Static_assert(offsetof(struct _posix_spawnattr, psa_{name}) == {at}, "{name}");'
+                 for name, at in places.items()]
+        code.append('_Static_assert(sizeof(struct _posix_spawnattr) == 0x100, "size");')
+        subprocess.run(["clang", "--target=aarch64-none-elf", "-ffreestanding", "-fsyntax-only", "-x", "c", "-"],
+                       input="\n".join(code), text=True, check=True)
 
     def port(self, tree, header=None):
         """What comes out of the serial port if the driver of XNU gets this Apple device tree."""

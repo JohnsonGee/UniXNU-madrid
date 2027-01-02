@@ -25,7 +25,7 @@ python3 tools/check.py virtual_board kernel_boot
 需要 clang、`dtc`、固定版本的 UniXNU 和 SoC 仓库。缺少下面的工具或源码时，相应的项目会跳过：
 
 - 没有 `qemu-system-aarch64`：跳过与运行中的 QEMU 比较的两项，其余各项使用测试里记录的 QEMU 10.0.13 资源。
-- 没有 XNU 源码：跳过 `Xnu` 的两项。它们把全部补丁按顺序应用到 `unixnu.lock` 固定的提交，再运行 XNU 的串口驱动。源码默认在 `build/refer/xnu`，也可以用 `MDR_XNU` 指定一个 git 检出目录，测试只读取它。串口一项还需要 `ld.lld` 和 QEMU。
+- 没有 XNU 源码：跳过 `Xnu` 的四项。它们把全部补丁按顺序应用到 `unixnu.lock` 固定的提交，再运行 XNU 的串口驱动。源码默认在 `build/refer/xnu`，也可以用 `MDR_XNU` 指定一个 git 检出目录，测试只读取它。串口一项还需要 `ld.lld` 和 QEMU。
 - 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 10 项，只运行判定和输入检查。
 
 ## 虚拟机的资源

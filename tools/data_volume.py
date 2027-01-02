@@ -32,6 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FIRST, GUARD = "ios_system", 1 * MIB
 # iOS copies this folder to the data volume by itself when it starts for the first time.
 STAGED = "staged_system_apps"
+# The system volume lacks this folder, and nothing makes it during a start. usermanagerd keeps its list of users there.
+# Without the folder it cannot write a first one, and aborts each time that it starts.
+KEYBAGS = "keybags"
 
 
 def identity():
@@ -49,7 +52,9 @@ def contents(system):
     """What a new data volume has, and when the system volume was made"""
     with open(system, "rb") as disk:
         volume = apfs.Volume(disk, first(disk, FIRST))
-        return volume.copy(volume.find("private/var"), (STAGED,))
+        root = volume.copy(volume.find("private/var"), (STAGED,))
+    root.children.setdefault(KEYBAGS, apfs.File(apfs.DIRECTORY | 0o700, times=root.times))
+    return root
 
 
 def first(disk, name):

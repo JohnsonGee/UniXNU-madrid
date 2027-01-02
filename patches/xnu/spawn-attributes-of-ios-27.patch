@@ -1,0 +1,29 @@
+Give struct _posix_spawnattr the layout that iOS 27.0.1 uses. In its libsystem_kernel and in its kernel, psa_sec_flags
+has 32 bits and one more byte follows it, so all later members are 8 bytes further on. Without this, the kernel takes
+the time that launchd waits before it starts a service again, 10 by default, for the number of workloops that the
+process may have. Kernels of the configuration DEVELOPMENT enforce that number and kill the process with SIGKILL.
+
+diff --git a/bsd/sys/spawn_internal.h b/bsd/sys/spawn_internal.h
+--- a/bsd/sys/spawn_internal.h
++++ b/bsd/sys/spawn_internal.h
+@@ -250,7 +250,8 @@
+ 	int             psa_dataless_iopolicy;   /* materialize dataless iopolicy parameter */
+ 	uint64_t        psa_crash_behavior_deadline; /* crash behavior deadline */
+ 	uint8_t         psa_launch_type;         /* type of launch for launch constraint enforcement */
+-	uint16_t        psa_sec_flags;           /* flags for task_sec */
++	uint32_t        psa_sec_flags;           /* flags for task_sec */
++	uint8_t         psa_unknown;             /* new in iOS 27, not used here */
+ 
+ 	/* For exponential backoff */
+ 	uint32_t        psa_crash_count;
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -4382,6 +4382,7 @@
+ 
+ 	struct exec_port_actions port_actions = { };
+ 	vm_size_t px_sa_offset = offsetof(struct _posix_spawnattr, psa_ports);
++	static_assert(offsetof(struct _posix_spawnattr, psa_ports) == 200, "libsystem_kernel of iOS 27.0.1");
+ 	task_t old_task = current_task();
+ 	task_t new_task = NULL;
+ 	boolean_t should_release_proc_ref = FALSE;
