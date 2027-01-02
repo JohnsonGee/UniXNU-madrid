@@ -8,13 +8,13 @@
 #include <string.h>
 #include <sanitizer/asan_interface.h>
 #include "board/BoardData.inc"
-#include "remote/AdspService.h"
+#include "remote/SensorService.h"
 
 // Places of the blocks in tests/remote.py of the kits
 enum { LOCKS = 0x1000000, CONTROLLER = 0x2000000, CHANNEL = 0x3000000, SECURE = 0x4000000, OWNER = 0x5000000 };
 // What the owner says. Each has a register of its own there.
 enum { SUPPLY = 0, STATE = 4, LENT = 8, LOAD = 0xc, CLOCK = 0x10, CONNECTED = 0x14, RECEIVED = 0x18, METADATA = 0x1c,
-       ENDED = 0x20 };
+       ENDED = 0x20, PRESENT = 0x24, TAKEN = 0x28 };
 enum { INIT = 0x42000201, SHUTDOWN = 0x42000206, FILES = 16 };
 
 #define BLOCK(name, base) \
@@ -223,6 +223,45 @@ static bool play(enum MdrAudioRoute route)
     return true;
 }
 
+// Sensors. The owner tells what it gets and takes it or not.
+static struct MdrSensorService sensors;
+static uint32_t refuse;           // bits of the sensors whose reports are not taken
+static uint32_t off_at[2] = {UINT32_MAX, UINT32_MAX};  // the sensor turned off when it appears, or with a report
+
+static void turn_off(uint32_t sensor, unsigned when)
+{
+    if (off_at[when] != sensor) return;
+    off_at[when] = UINT32_MAX;
+    require(mdr_sensors_set(&sensors, (enum MdrSensor)sensor, 0));
+}
+
+static void present(void *context, enum MdrSensor sensor, bool there)
+{
+    require(context == &cookie && !closed && !lent);
+    tell(PRESENT, sensor);
+    tell(PRESENT, there);
+    turn_off(sensor, 0);
+}
+
+static bool take(void *context, enum MdrSensor sensor, const struct MdrSensorReport *reports, uint32_t count)
+{
+    const bool taken = !(refuse >> sensor & 1);
+    uint32_t words = 3;
+    require(context == &cookie && !closed && !lent && count && count <= MDR_SENSOR_QUEUE);
+    for (uint32_t i = 0; i < count; ++i) words += 3 + reports[i].bytes;
+    tell(TAKEN, words);
+    tell(TAKEN, sensor);
+    tell(TAKEN, taken);
+    tell(TAKEN, count);
+    for (uint32_t i = 0; i < count; ++i) {
+        tell(TAKEN, (uint32_t)(reports[i].ticks >> 32));
+        tell(TAKEN, (uint32_t)reports[i].ticks);
+        tell_bytes(TAKEN, reports[i].data, reports[i].bytes);
+    }
+    turn_off(sensor, 1);
+    return taken;
+}
+
 static void result(uint32_t value)
 {
     printf("= %x\n", value);
@@ -312,7 +351,9 @@ int main(void)
             closed = closed && !done;
             result(done);
         } else if (op == 'R') {
-            result(mdr_adsp_run(&service));
+            const uint32_t ms = mdr_adsp_run(&service);
+            mdr_sensors_run(&sensors);
+            result(ms);
         } else if (op == 'C') {
             const bool done = mdr_adsp_close(&service);
             if (done && !closed) {
@@ -392,6 +433,62 @@ int main(void)
             }
             if (op == 'M') { puts(""); fflush(stdout); }
             else result(1);
+        } else if (op == 'h') {
+            // The sensors are one of the users.
+            const uint32_t user = number(), port = number();
+            const struct MdrSensorOwner mine = {&service, user, now_ms, present, take, &cookie};
+            struct MdrSensorOwner bad = mine;
+            require(closed && user < owner.count && !mdr_sensors_open(0, &mine) && !mdr_sensors_open(&sensors, 0));
+            bad.adsp = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            bad = mine, bad.now_ms = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            bad = mine, bad.present = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            bad = mine, bad.take = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            require(!mdr_sensors_set(0, MDR_SENSOR_LIGHT, 1) && !mdr_sensors_set(&sensors, MDR_SENSORS, 1));
+            mdr_sensors_run(0);
+            users[user] = mdr_sensors_user(&sensors, port);
+            result(mdr_sensors_open(&sensors, &mine) && mdr_sensors_open(&sensors, &mine));
+        } else if (op == 't') {
+            const uint32_t sensor = number();
+            result(mdr_sensors_set(&sensors, (enum MdrSensor)sensor, number()));
+        } else if (op == 'y') {
+            refuse = number();
+            result(1);
+        } else if (op == 'z') {
+            const uint32_t when = number();
+            off_at[when] = number();
+            result(1);
+        } else if (op == 'l') {
+            const bool again = sensors.session && !mdr_sensors_open(&sensors, &sensors.owner);
+            printf("= %x %x\n", sensors.lost, again);
+            fflush(stdout);
+        } else if (op == 'D') {
+            // A descriptor in exactly so much memory. Without any, only its length.
+            const uint32_t mask = number(), bytes = number();
+            uint8_t *const data = bytes ? malloc(bytes) : 0;
+            const size_t length = mdr_sensor_descriptor(mask, data, bytes);
+            printf("= %zx", length);
+            for (size_t i = 0; data && i < length; ++i) printf(" %x", data[i]);
+            puts("");
+            fflush(stdout);
+            free(data);
+        } else if (op == 'v') {
+            // One sample
+            const uint32_t sensor = number();
+            struct ArtSample sample = {.ticks = wide(), .count = number(), .quality = number()};
+            for (uint32_t i = 0; i < ART_SENSOR_VALUES; ++i) sample.values[i] = (int64_t)wide();
+            struct MdrSensorReport report = {0};
+            require(!mdr_sensor_report((enum MdrSensor)sensor, 0, &report) &&
+                    !mdr_sensor_report((enum MdrSensor)sensor, &sample, 0));
+            printf("= %x", mdr_sensor_report((enum MdrSensor)sensor, &sample, &report));
+            printf(" %x %x", (uint32_t)(report.ticks >> 32), (uint32_t)report.ticks);
+            require(report.bytes <= sizeof(report.data));
+            for (uint32_t i = 0; i < report.bytes; ++i) printf(" %x", report.data[i]);
+            puts("");
+            fflush(stdout);
         } else if (op == 'B') {
             // One missing thing at a time
             const struct MdrSound good = {{48000, 16, 2}, 480, 4, &players[0], samples, ended};

@@ -5,4 +5,4 @@
 name = "sm8975"
 kind = "soc"
 git = "https://github.com/JohnsonGee/UniXNU-sm8975-common"
-commit = "9f6a11d5ae8e6c6cf8ac72c62640cd43ef490401"
+commit = "f0465e289a3e7541ddf75a7faf25da559644f97e"
