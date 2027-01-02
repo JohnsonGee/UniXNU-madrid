@@ -16,7 +16,7 @@
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/HiiFont.h>
 
-#include "Phone.h"
+#include <Phone.h>
 
 #define WAIT     60             // seconds, if the image has no time for the restart
 #define COLUMNS  40             // the longest line here has 35

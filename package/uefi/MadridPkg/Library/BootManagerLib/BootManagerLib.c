@@ -19,7 +19,7 @@
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/SimpleTextIn.h>
 
-#include "Phone.h"
+#include <Phone.h>
 
 #define NODE(Type)  { (UINT8)sizeof (Type), (UINT8)(sizeof (Type) >> 8) }
 
