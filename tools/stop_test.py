@@ -199,6 +199,7 @@ def main():
     found.args = kernel_boot.ARGUMENTS
     for name in ("disk", "root", "roots", "trust_cache"):       # what kernel_boot.inputs() reads besides
         setattr(found, name, None)
+    found.memory, found.cpus = kernel_boot.WINDOW // kernel_boot.MIB, 1
     rows = [case for case in cases() if not found.only or any(word in case.name for word in found.only)]
     try:
         inputs = kernel_boot.inputs(found)

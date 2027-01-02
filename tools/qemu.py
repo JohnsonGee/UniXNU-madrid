@@ -71,7 +71,7 @@ def volume(folder, image, mebibytes=8):
 
 
 def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cpu="cortex-a72", gic=None, disk=None,
-            writable=None, log=None):
+            writable=None, log=None, cpus=1):
     """The virtual machine. screen is a size for a screen like the one of the phone, or None for a plain framebuffer.
     disk is the file of a UFS unit that the machine can only read, and writable one that it can write. log is a new file
     for everything that is written there (tools/data_test.py)."""
@@ -82,8 +82,8 @@ def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cp
     if screen:
         graphics = ["-device", f"virtio-gpu-device,xres={screen[0]},yres={screen[1]}"]
     board = "virt" if gic is None else f"virt,gic-version={gic}"
-    return [found, "-M", board, "-cpu", cpu, "-m", str(memory), "-nodefaults", "-no-reboot", "-nic", "none",
-            "-global", "virtio-mmio.force-legacy=false", *graphics, "-device", "virtio-keyboard-device",
+    return [found, "-M", board, "-cpu", cpu, "-m", str(memory), "-smp", str(cpus), "-nodefaults", "-no-reboot",
+            "-nic", "none", "-global", "virtio-mmio.force-legacy=false", *graphics, "-device", "virtio-keyboard-device",
             *(["-kernel", str(firmware)] if firmware is not None else []), *(["-initrd", str(initrd)] if initrd else []),
             *(["-dtb", str(tree)] if tree else []), *(storage(disk, writable, log) if disk else [])]
 

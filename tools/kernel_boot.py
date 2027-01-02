@@ -60,6 +60,9 @@ MAX_SPAN = WINDOW - BLOCK - boot_layout.PAGE - TREE
 # the code and shares the processor with other programs, so the board gets all limits of this kind a hundredfold.
 # They stay in force, and a kernel that hangs still panics.
 ARGUMENTS = "-v serial=3 debug=0x14e ml-timeout-global-scale=100"
+# ArmCpu lets one processor interrupt another with the interrupts from 1004 on. The GIC of QEMU ends at 287, so the
+# others would go on while one of them records all stacks, which ends in a panic. This selects SGI 0 instead.
+SIGNALS = "armcpu-spi-ipi=0"
 # How long to go on after the line of the driver. AMFI panics after 30 seconds if it misses something. This board has no
 # disk, for which a kernel of iOS waits 60 seconds and then panics as well.
 SETTLE = 45
@@ -126,6 +129,15 @@ def generate(source, memory, window=WINDOW):
         boot_layout.BOARD_DTS = saved
 
 
+def processors(text, count):
+    """The text of a device tree with so many processors like the first one"""
+    first = re.search(r"^ *cpu@0 \{.*?\};\n", text, re.M | re.S)
+    require(first, "the device tree has no cpu@0")
+    more = (first[0].replace("cpu@0", f"cpu@{number}").replace("reg = <0>", f"reg = <{number}>")
+            for number in range(1, count))
+    return text[:first.end()] + "".join(more) + text[first.end():]
+
+
 def encode(nodes, path="/"):
     """The opposite of boot_layout.read_adt."""
     above = path.rstrip("/")
@@ -134,7 +146,7 @@ def encode(nodes, path="/"):
                 [encode(nodes, below) for below in nodes if below != "/" and below.rpartition("/")[0] == above])
 
 
-def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False):
+def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False, cpus=1):
     """The kernel.macho.adt of the virtual board, with what UniXNU does not write.
 
     XNU finds a node only by AAPL,phandle. Without it an interrupt has no controller, which ends in a null pointer
@@ -142,7 +154,10 @@ def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False):
     ApplePMGRNub, which only hardware of Apple has. It panics after about 30 seconds unless this is a virtual machine.
     """
     memory = MEMORY[0], machine_memory(window) * MIB
-    nodes = boot_layout.read_adt(generate(source, memory, window))
+    with tempfile.TemporaryDirectory(prefix="k5.") as folder:
+        board = Path(folder) / source.name
+        board.write_text(processors(source.read_text("utf8"), cpus), "utf8")
+        nodes = boot_layout.read_adt(generate(board, memory, window))
     for properties in nodes.values():
         if "phandle" in properties:
             properties["AAPL,phandle"] = properties["phandle"]
@@ -164,11 +179,12 @@ def timebase(tree):
     return int.from_bytes(boot_layout.read_adt(tree)["/cpus/cpu0"]["timebase-frequency"], "little")
 
 
-def cpu(tree):
+def cpu(tree, cpus=1):
     """The CPU of QEMU for this tree. "max" has addresses of 52 bits, and a DEVELOPMENT kernel asserts that there are
     none (vm_sanitize.c). It also panics when preemption is off for 120000 ticks, which are 5 ms at 24 MHz. At the 1 GHz
-    that this CPU has by itself they are 0.12 ms, too short for the first line of the log."""
-    return f"cortex-a710,cntfrq={timebase(tree)}"
+    that this CPU has by itself they are 0.12 ms, too short for the first line of the log. With several processors the
+    speed counts, and most of the time would go into the algorithm that signs pointers, so they get a short one."""
+    return f"cortex-a710,cntfrq={timebase(tree)}" + (",pauth-impdef=on" if cpus > 1 else "")
 
 
 def check_clock(machine, tree):
@@ -354,13 +370,16 @@ def payload(folder, kernel, tree, args, trust=b"", window=WINDOW):
 
 
 def start(kernel, tree, firmware, base, args, seconds, settle, root=None, data=None, trust=b"", until=None,
-          picture=None, window=WINDOW, **drives):
+          picture=None, window=WINDOW, cpus=1, **drives):
     """Run the kernel and return its log and the verdict. The drives are those of qemu.command."""
+    if cpus > 1:
+        args += " " + SIGNALS
     with tempfile.TemporaryDirectory(prefix="k5.") as scratch:
         folder = Path(scratch)
         disk = payload(folder, kernel, tree, args, trust, window)
         check_window(latest(disk.stat().st_size, base), window, window)
-        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, memory=machine_memory(window), **drives) as machine:
+        with Machine(firmware, initrd=disk, cpu=cpu(tree, cpus), gic=GIC, memory=machine_memory(window),
+                     cpus=cpus, **drives) as machine:
             check_clock(machine, tree)
             release = machine.ask("query-version")["qemu"]
             print(f"K5: QEMU {release['major']}.{release['minor']}.{release['micro']}, firmware",
@@ -397,6 +416,7 @@ def options(description, words=(), test=False):
     parser.add_argument("--picture", type=Path, help="a new PNG file for the screen at the end")
     parser.add_argument("--memory", type=int, default=WINDOW // MIB, help="MiB for XNU, by default "
                                                                           "%(default)s. SpringBoard needs 4096.")
+    parser.add_argument("--cpus", type=int, default=1, help="processors, by default %(default)s and at most 8")
     parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
     for name, rest in words:
         parser.add_argument(name, **rest)
@@ -405,6 +425,8 @@ def options(description, words=(), test=False):
         parser.error("--seconds and --settle need a time")
     if not WINDOW // MIB <= found.memory <= 16384 or found.memory % 32:
         parser.error(f"--memory takes {WINDOW // MIB} to 16384, in steps of 32")
+    if not 1 <= found.cpus <= 8:
+        parser.error("--cpus takes 1 to 8")
     if (found.disk is None) != (found.root is None):
         parser.error("--disk and --root need each other")
     if found.disk is None and (found.roots or found.trust_cache):
@@ -429,10 +451,10 @@ def inputs(found):
     trust = found.trust_cache.read_bytes() if found.trust_cache else b""
     window = found.memory * MIB
     tree = adt(window=window, volume=found.root, trees={name: bytes.fromhex(value) for name, value in trees.items()},
-               trust=bool(trust))
+               trust=bool(trust), cpus=found.cpus)
     base = check_kernel(kernel, json.loads(found.report.read_text("utf8")), tree)
     return {"kernel": kernel, "tree": tree, "firmware": found.firmware, "base": base, "root": found.root,
-            "trust": trust, "disk": found.disk, "window": window}
+            "trust": trust, "disk": found.disk, "window": window, "cpus": found.cpus}
 
 
 def main():

@@ -146,10 +146,10 @@ python3 tools/check.py hash_tree block_device virtual_storage
 
 这段时间里只有四种服务退出：
 
-- `SpringBoard` 退出三次，每次都是断言失败后自己中止。在另一次运行里用调试接口停住，看到了原因：FrontBoardServices 的 `FBSDisplayMonitor.m` 要求 `[displays count] > 0`，而虚拟板没有显示屏。
+- `SpringBoard` 退出三次，每次都是断言失败后自己中止。在另一次运行里用调试接口停住，看到了原因：FrontBoardServices 的 `FBSDisplayMonitor.m` 要求 `[displays count] > 0`，而虚拟板当时没有显示屏。[现在有了](virtual-display.md)，`SpringBoard` 不再因此退出。
 - `watchdogd` 和 `mtmergeprops` 以 0 退出，`iomfb_fdr_loader` 以 1 退出，没有再查。
 
-**其余服务只是没有退出，不说明它们能工作。** 虚拟板没有屏幕、GPU 和触控，所以也没有桌面画面。128 MiB 的数据卷几分钟后只剩约 6 MiB，观察更久时要用更大的卷。
+**其余服务只是没有退出，不说明它们能工作。** 虚拟板没有 GPU 和触控，当时也没有屏幕。128 MiB 的数据卷几分钟后只剩约 6 MiB，观察更久时要用更大的卷。
 
 走到这里之前修了三处，下面两节各讲一处，第三处是[数据卷里缺少的目录](data-volume.md#数据卷从哪里来)。
 
@@ -213,7 +213,7 @@ iOS 27.0.1 的内核有 2,232 项，补上这一项之后还有 310 项我们没
 
 ## 还没有解决的
 
-- **系统服务能不能工作。** 见[开机任务之后](#开机任务之后)。没有退出的服务还没有逐个检查，`SpringBoard` 要等[显示](roadmap.md#m4-显示触控与图形)接上。在测试机上启动属于 [S6](roadmap.md#m3-存储与系统启动)。
+- **系统服务能不能工作。** 见[开机任务之后](#开机任务之后)。没有退出的服务还没有逐个检查，`SpringBoard` 走到哪里见[虚拟板的显示屏](virtual-display.md#走到了哪里)。在测试机上启动属于 [S6](roadmap.md#m3-存储与系统启动)。
 - **树根放进手机的启动镜像。** 现在只有虚拟板的设备树带树根，由 `kernel_boot.py` 写入。
 - **正式的 macOS 内核启动 `launchd`。** 工作流没有 Apple 的镜像，只用 `newfs_apfs` 自造的卷。S4.1 的挂载和拒绝坏盘[已经在那里通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53234324064/job/164854577132)；S4 在那里只检查认证和拒绝，[同样通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53239154791/job/164870106094)，但走不到 `launchd`。
 - **真机的看门狗。** APFS 引用的 `AppleARMWatchdogTimer` [没有放进镜像](prelink-check.md#apfs-指向看门狗的指针)。虚拟机不会走到那里，手机会。

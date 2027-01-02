@@ -30,6 +30,7 @@ import boot_layout
 from boot_log import clean
 import kernel_boot as tool
 import prelink_check
+import qemu
 from qemu import Machine, complete
 from tree import ROOT
 
@@ -304,6 +305,21 @@ class Inputs(unittest.TestCase):
         self.assertEqual(top, tool.WINDOW - boot_layout.BLOCK)
         self.assertLess(len(self.tree), tool.TREE // 2)
 
+    def test_processors(self):
+        """All are like the first, which is the only one unless more were asked for."""
+        several = boot_layout.read_adt(tool.adt(cpus=3))
+        names = [path for path in several if re.fullmatch(r"/cpus/cpu\d", path)]
+        self.assertEqual(names, ["/cpus/cpu0", "/cpus/cpu1", "/cpus/cpu2"])
+        self.assertEqual([several[path]["reg"] for path in names], [bytes([number, 0, 0, 0]) for number in range(3)])
+        self.assertEqual(len({several[path]["timebase-frequency"] for path in names}), 1)
+        self.assertNotIn("/cpus/cpu1", boot_layout.read_adt(self.tree))
+        self.assertNotIn("pauth", tool.cpu(self.tree))
+        self.assertTrue(tool.cpu(self.tree, 3).startswith(tool.cpu(self.tree)))
+        command = qemu.command(Path("firmware"), cpus=3)
+        self.assertEqual(command[command.index("-smp") + 1], "3")
+        with self.assertRaisesRegex(ValueError, "cpu@0"):
+            tool.processors("cpus { };", 2)
+
     def test_memory(self):
         """A larger window starts behind what it must not have, because the volume ends there."""
         behind = max(row.base + row.size for row in tool.reserved())
@@ -339,6 +355,7 @@ class Inputs(unittest.TestCase):
         for options in ([], ["--report", "r", "--seconds", "0"], ["--report", "r", "--args", "-v"],
                         ["--report", "r", "--args", 'serial=3 "'], ["--report", "r", "--settle", "-1"],
                         ["--report", "r", "--memory", "256"], ["--report", "r", "--memory", "4100"],
+                        ["--report", "r", "--cpus", "0"], ["--report", "r", "--cpus", "9"],
                         ["--report", "r", "--disk", "d"], ["--report", "r", "--root", ROOT_ID],
                         ["--report", "r", "--disk", "d", "--root", "x"], ["--report", "r", "--roots", "f"],
                         ["--report", "r", "--trust-cache", "f"], ["--report", "r", "--data", "f"],
