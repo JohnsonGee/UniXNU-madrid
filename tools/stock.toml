@@ -33,8 +33,9 @@ nodes = [
     "/soc/qcom,dsi-display-primary", "/soc/qcom,dsi-display-secondary",
     "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd",
     "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd",
-    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd/*/timing@*_120_to_1hz_index_0",
-    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd/*/timing@*_120_to_1hz_index_0",
+    # The sixth mode of the main panel has a variable frame time and is not taken.
+    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_02_0a_prim_dsc_cmd/*/timing@wqhd_[an]*",
+    "/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_06_0a_sec_dsc_cmd/*/timing@wqhd_[an]*",
     # Cameras: main, front, ultra wide and telephoto
     "/soc/geniqup@19c0000/i2c@1984000*", "/soc/geniqup@8c0000/i2c@884000*",
     "/soc/geniqup@8c0000/i2c@880000*", "/soc/geniqup@19c0000/i2c@1988000*",
@@ -69,8 +70,13 @@ device = [
     "*-gpio", "*-gpios", "gpio", "gpios", "gpio-reset", "gpio-custom1", "pinctrl-[01]",
     # Settings of single devices
     "spi-max-frequency", "goodix,max-[xy]", "cell-index", "csiphy-sd-index", "aon-camera-id",
-    "qcom,usb3-phy-eye-seq", "qcom,param-override-seq", "qcom,mdss-pan-physical-*", "qcom,mdss-dsi-panel-width",
-    "qcom,mdss-dsi-panel-height",
+    "qcom,usb3-phy-eye-seq", "qcom,param-override-seq",
+    # Size, link and modes of a panel
+    "qcom,mdss-pan-physical-*", "qcom,mdss-dsi-panel-type", "qcom,dsi-*ctrl-num", "qcom,mdss-dsi-lane-?-state",
+    "qcom,mdss-dsi-panel-width", "qcom,mdss-dsi-panel-height", "qcom,mdss-dsi-panel-framerate",
+    "qcom,mdss-dsi-panel-clockrate", "qcom,mdss-dsi-[hv]-*-porch", "qcom,mdss-dsi-[hv]-pulse-width",
+    "qcom,mdss-mdp-transfer-time-us", "qcom,compression-mode", "qcom,mdss-dsc-version", "qcom,mdss-dsc-slice-*",
+    "qcom,mdss-dsc-bit-per-*",
 ]
 # These name no supply.
 ignore = ["depends-on-supply", "proxy-supply"]

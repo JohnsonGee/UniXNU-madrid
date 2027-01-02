@@ -159,7 +159,7 @@ class StockDiff(unittest.TestCase):
         output = self.command(self.public, 0)
         self.assertIn(f"{RULES['release']} (repository stock.dtsi)", output)
         self.assertIn("candidate: synthetic (unverified)", output)
-        self.assertIn("2074 base properties, 0 differences", output)
+        self.assertIn("2268 base properties, 0 differences", output)
 
     def test_local_baseline(self):
         blob = self.public.replace(b"goodix,max-x", b"goodix,max-z").replace(b"goodix,gt9926", b"private,value")

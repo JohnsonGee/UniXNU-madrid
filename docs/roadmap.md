@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
 | 存储、安装 | I1.6 在 Android 一侧建立固定文件，写范围表和切换凭据 | [安装设计](install.md) · [切换凭据](storage.md#切换凭据s53) · `python3 tools/check.py install_check file_map` |
-| 图形、显示 | D1.1 双屏帧缓冲与模式校验，G1.1 GPU 接入模型 | [显示供电](power.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
+| 图形、显示 | T1.2 双屏触控到虚拟画面，G1.1 GPU 接入模型 | [双屏显示](display.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
 | 通信协议 | A1.1 在 GLINK 上实现 QRTR | [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py glink` |
 
 先[搜任务编号](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen)，已有 Issue 就在下面协调；否则[认领一项任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。可以只接一个测试用例、一种传感器或一颗相机。在 Issue 写清范围和验收方法，PR 关联 Issue。详见[贡献指南](../CONTRIBUTING.md)。
@@ -55,7 +55,7 @@
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
 | F1 | 已验 | 从设备树生成板级数据 | — | 设备 / 主机 | `board` 能复现生成表，拒绝不兼容的引脚、电压和意外启用的节点 |
-| F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,074 项无差异；合成改动、缺项、重复项能定位到外设 |
+| F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,268 项无差异；合成改动、缺项、重复项能定位到外设 |
 | F3 | 已验 | [核对本地构建所需的系统组件和固件](firmware-inputs.md) | F1 | 设备 / 主机 | 按[清单](../proprietary-files.txt)列出来源、用途和受影响功能；原厂 41 项摘要匹配。Apple 侧只用合成样本测试，未固定摘要的输入不能通过 |
 | B2.1 | 已验 | [清点 DRAM、固定和动态保留区](memory-map.md) | F1 | 设备 / 主机 | 逐段记录来源、用途和对齐，APPS SMMU 窗口一致。主 DRAM 和 12 项动态请求的落点未知 |
 | B2 | 已验 | [生成启动内存图和 Apple 设备树](boot-layout.md) | B2.1 | 设备 / 主机 | 合成布局回读通过，每个中断都能按 `AAPL,phandle` 找到控制器；内核、帧缓冲、启动参数、固件和日志区无冲突。重叠、溢出或范围未知时拒绝生成，当前原厂树因 DRAM 占位被拒绝 |
@@ -129,7 +129,7 @@
 
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
-| D1.1 | 可接 | 双屏模式与帧缓冲校验 | F1 | 设备 / 模拟 | 从面板资料生成模式；拒绝非法步幅、越界帧和跨屏回收，一屏失败不损坏另一屏 |
+| D1.1 | 已验 | [双屏模式与帧缓冲校验](display.md) | F1 | 设备 / 模拟 | `display board` 从面板资料生成模式；拒绝非法步幅、越界帧和跨屏回收，一屏失败不损坏另一屏 |
 | D1.2 | 可接 | DPU、DSI 与显示时钟 | H1 | SoC / 模拟 | 发送测试帧，覆盖命令超时、复位和关停；标明哪些命令需显示固件参与 |
 | D1 | 等待 | 主屏独立点亮 | H3、D1.1、D1.2 | 设备 / 真机 | 核实面板复位和共享引脚；脱离引导画面后能显示测试图，关屏再开可恢复 |
 | D2 | 等待 | 刷新率和亮度 | D1 | 设备 / 真机 | 测量 24 到 120 Hz 中各支持档位的帧间隔，亮度单调；无效模式回到上一个可用档 |
@@ -146,7 +146,7 @@
 | --- | --- | --- | --- | --- | --- |
 | T1 | 已验 | 双屏供电、协议和十指报告 | H1、H2 | 设备 / 模拟 | `touch touch_protocol touch_replay` 验证两屏、丢帧、重试和控制器重启 |
 | T1.1 | 可接 | 补 Goodix 信息列表边界测试 | T1 | 设备 / 主机 | 构造列表在边界结束和越界的有效校验和样本；去掉对应长度保护后测试能发现问题 |
-| T1.2 | 等待 | 双屏触控到虚拟画面 | T1、K3.2、D1.1 | 设备 / QEMU | 两路合成触点逐帧回读核对像素，覆盖旋转、抬手和断线；注明画面由 CPU 或 GPU 产生 |
+| T1.2 | 可接 | 双屏触控到虚拟画面 | T1、K3.2、D1.1 | 设备 / QEMU | 两路合成触点逐帧回读核对像素，覆盖旋转、抬手和断线；注明画面由 CPU 或 GPU 产生 |
 | T2.1 | 等待 | 主屏控制器和坐标校准 | H3、T1 | 设备 / 读数 | 记录主屏 SPI 固件、FIFO 权限、邮箱、传感器编号和边缘坐标，缺项时保持关闭 |
 | T2 | 等待 | 背屏校准与两屏数据核对 | T2.1 | 设备 / 读数 | 单独记录背屏控制器各项读数，用四角和中心验证方向；无法区分旋转角时背屏保持关闭 |
 | T3 | 等待 | 中断触控 | H6、T1 | 设备 / 模拟 | 空闲时无定时查询，突发触点不丢失，关停后迟到中断不再提交报告 |

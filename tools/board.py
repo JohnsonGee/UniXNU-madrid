@@ -39,6 +39,7 @@ FAMILIES = {"pmic5-bob": "ART_BOB", "pmic7-ldo": "ART_PMIC7_LDO", "pmic5-ldo": "
 MODE_NONE = 5
 HIGHEST_UV = 4000000   # of the boost converters, which give the highest voltage on the board
 TLMM_PINS, PMIC_PINS, SECOND_BUS = 226, 18, 32   # from ArtCore/Tlmm.h and ArtPower/Spmi.h
+LANES, MODES, LINE_EXTRA = 4, 5, 8   # DSI lanes, rates of a panel, bytes around a line: header, command and checksum
 
 
 def node_names(tree):
@@ -72,12 +73,20 @@ def soc_pin(tree, node, key):
     return number
 
 
+def timings(panel):
+    """The modes of a panel in the order of their numbers."""
+    found = sorted((child for group in panel.children for child in group.children),
+                   key=lambda timing: timing.scalar("cell-index"))
+    require([timing.scalar("cell-index") for timing in found] == list(range(MODES)), f"{panel.name}: number of modes")
+    return found
+
+
 def screens(tree):
     rows = []
     for bus, name, _ in TOUCH:
         node = tree[f"{bus}/{name}"]
         panel, _ = tree.reference(node, "panel")
-        timing, = (child for group in panel.children for child in group.children)
+        timing = timings(panel)[0]
         chip = re.fullmatch(r"goodix,gt(\d{4})", *node.strings("compatible"))
         require(chip, f"{name} is another controller")
         size = [timing.scalar(f"qcom,mdss-dsi-panel-{side}") for side in ("width", "height")]
@@ -86,6 +95,41 @@ def screens(tree):
         rows.append([block(tree, bus)[0], node.scalar("spi-max-frequency"), int(chip[1]), *size, *raw,
                      *(soc_pin(tree, node, f"goodix,{line}-gpio") for line in ("irq", "reset")),
                      *(panel.scalar(f"qcom,mdss-pan-physical-{side}-dimension") for side in ("width", "height"))])
+    return rows
+
+
+def panels(tree):
+    """Link, timing and refresh rates of each panel. A panel keeps the picture and takes whole compressed frames."""
+    rows = []
+    for index, (bus, name, _) in enumerate(TOUCH):
+        panel, _ = tree.reference(tree[f"{bus}/{name}"], "panel")
+        found, wrong = timings(panel), f"{panel.name}: "
+        # The modes only differ in their rate, so a change of the rate never resizes a frame.
+        shape = [{key: value for key, value in timing.properties.items()
+                  if key not in ("phandle", "cell-index", "qcom,mdss-dsi-panel-framerate")} for timing in found]
+        require(all(other == shape[0] for other in shape), wrong + "modes of another shape")
+        first = found[0]
+        width, height, clock, sent = (first.scalar(f"qcom,mdss-{key}") for key in (
+            "dsi-panel-width", "dsi-panel-height", "dsi-panel-clockrate", "mdp-transfer-time-us"))
+        across, down = ([first.scalar(f"qcom,mdss-dsi-{axis}-{part}") for part in (
+            "front-porch", "back-porch", "pulse-width")] for axis in "hv")
+        slices = [first.scalar(f"qcom,mdss-dsc-slice-{key}") for key in ("width", "height", "per-pkt")]
+        rates = [timing.scalar("qcom,mdss-dsi-panel-framerate") for timing in found]
+        link, = (panel.scalar(key) for key in panel.properties if re.fullmatch("qcom,dsi-(sec-)?ctrl-num", key))
+        lanes = [f"qcom,mdss-dsi-lane-{i}-state" in panel.properties for i in range(LANES)]
+        count = lanes.count(True)
+        require(panel.strings("qcom,mdss-dsi-panel-type") == ["dsi_cmd_mode"] and link == index and
+                count and lanes == sorted(lanes, reverse=True), wrong + "link")
+        # One byte for each pixel of 30 bits
+        require(first.strings("qcom,compression-mode") == ["dsc"] and first.scalar("qcom,mdss-dsc-bit-per-pixel") == 8
+                and first.scalar("qcom,mdss-dsc-bit-per-component") == 10, wrong + "compression")
+        require(slices[0] * slices[2] == width and height % slices[1] == 0, wrong + "slices do not fill the panel")
+        require(rates == sorted(set(rates), reverse=True) and 0 < rates[-1] and rates[0] <= 120, wrong + "rates")
+        # A frame has to cross the link in the time that is set for it, and that before the next one is due.
+        needed = (width + LINE_EXTRA) * height * 8 * 1000000 / (count * clock)
+        require(needed < sent < 1000000 / rates[0], wrong + "a frame takes too long")
+        rows.append([link, count, clock, sent, first.scalar("qcom,mdss-dsc-version"), *slices,
+                     *(f"{{{', '.join(map(str, part))}}}" for part in (across, down, rates))])
     return rows
 
 
@@ -243,8 +287,8 @@ def sequence(tree, path, key, wanted, register):
 def tables(tree):
     """Rows of every macro. Anything that the drivers cannot handle is an error."""
     node_names(tree)
-    found = {"SCREENS": screens(tree), "BUS_CHIPS": chips(tree), "RAILS": rails(tree), "ARCS": levels(tree),
-             "SWITCHES": switches(tree), "TOUCH_GPIOS": touch_pins(tree), "TOUCH_CAPTURES": touch_captures(tree),
+    found = {"SCREENS": screens(tree), "PANELS": panels(tree), "BUS_CHIPS": chips(tree),
+             "RAILS": rails(tree), "ARCS": levels(tree), "SWITCHES": switches(tree), "TOUCH_GPIOS": touch_pins(tree), "TOUCH_CAPTURES": touch_captures(tree),
              "GOODIX_IDENTITIES": touch_identities(tree), "POWER_WINDOWS": windows(tree),
              "CHARGE_PUMP": charge_pump(tree),
              "USB_TUNES": sequence(tree, REPEATER, "qcom,param-override-seq", TUNES, 1),

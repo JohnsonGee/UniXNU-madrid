@@ -18,6 +18,9 @@ RPMH = "/soc/rsc@18900000/drv@2"
 RADIO = "/soc/qcom,cnss-fig@b0000000"
 AVDD, REAR_AVDD, REAR_IOVDD = "/soc/touch_avdd_vreg", "/soc/touch_avdd_vreg_second", "/soc/touch_iovdd_vreg_second"
 REAR_AVDD_PIN = "/soc/arbiter@c400000/spmi@c426000/pmh0110@3/pinctrl@8800/touch-avdd-second-on"
+PANELS = [f"/soc/qcom,mdss_mdp@0/qcom,mdss_dsi_madrid_42_{name}_dsc_cmd" for name in ("02_0a_prim", "06_0a_sec")]
+
+
 def cells(*values):
     return struct.pack(f">{len(values)}I", *values)
 
@@ -100,6 +103,32 @@ class Board(unittest.TestCase):
             (MAIN, "compatible", b"goodix,gt9916r\0"), (MAIN, "goodix,max-x", cells(1200)), (MAIN, "panel", None),
             (MAIN, "xiaomi,product", b"9926N123\0"), (REAR, "xiaomi,product", None),
             (MAIN, "xiaomi,version", bytes(3)))
+
+    def test_changed_panels(self):
+        """The modes of a panel differ in their rate only, and its link is fast enough for the highest one."""
+        width, rate = "qcom,mdss-dsi-panel-width", "qcom,mdss-dsi-panel-framerate"
+        for connector, path in enumerate(PANELS):
+            tree = self.tree()
+            timings = [tree.path(timing) for timing in board.timings(tree[path])]
+            self.assertEqual([tree[timing].scalar(rate) for timing in timings], [120, 90, 60, 30, 24])
+            number = "qcom,dsi-ctrl-num" if path == PANELS[0] else "qcom,dsi-sec-ctrl-num"
+            self.refused(
+                (path, "qcom,mdss-dsi-panel-type", b"dsi_video_mode\0"), (path, number, cells(1 - connector)),
+                (path, "qcom,mdss-dsi-lane-0-state", None), (timings[0], rate, cells(60)),
+                (timings[0], rate, cells(121)), (timings[4], rate, cells(0)), (timings[1], width, cells(600)),
+                (timings[4], "cell-index", cells(3)), (timings[4], "cell-index", cells(5)),
+                (timings[2], "qcom,mdss-dsi-v-front-porch", None))
+            for key, value in (("dsi-panel-clockrate", 600000000), ("dsi-panel-clockrate", 300000000),
+                               ("mdp-transfer-time-us", 3000), ("mdp-transfer-time-us", 8334),
+                               ("dsc-slice-width", 302), ("dsc-slice-height", 15), ("dsc-slice-per-pkt", 3),
+                               ("dsc-bit-per-pixel", 10), ("dsc-bit-per-component", 8)):
+                if (path, value) == (PANELS[1], 600000000):
+                    continue   # enough for the small screen
+                tree = self.tree()
+                for timing in timings:
+                    tree[timing].properties["qcom,mdss-" + key] = cells(value)
+                with self.subTest(path=path, key=key, value=value), self.assertRaises(ValueError):
+                    board.tables(tree)
 
     def test_changed_links(self):
         """The settings for USB belong to registers that the kit knows."""

@@ -5,13 +5,20 @@
 #include "board/BoardData.inc"
 
 static const struct MdrScreen screens[] = MDR_SCREENS;
+static const struct MdrPanel panels[] = MDR_PANELS;
 static const struct MdrChip chips[] = MDR_BUS_CHIPS;
 _Static_assert(sizeof(screens) / sizeof(*screens) == MDR_REAR_SCREEN, "screens");
+_Static_assert(sizeof(panels) / sizeof(*panels) == MDR_REAR_SCREEN, "panels");
 _Static_assert(sizeof(chips) / sizeof(*chips) == MDR_CHIPS, "chips");
 
 const struct MdrScreen *mdr_screen(unsigned connector)
 {
     return connector - 1 < MDR_REAR_SCREEN ? &screens[connector - 1] : NULL;
+}
+
+const struct MdrPanel *mdr_panel(unsigned connector)
+{
+    return connector - 1 < MDR_REAR_SCREEN ? &panels[connector - 1] : NULL;
 }
 
 const struct MdrChip *mdr_chip(unsigned index) { return index < MDR_CHIPS ? &chips[index] : NULL; }
