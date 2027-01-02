@@ -18,7 +18,9 @@ HANDLED, BACKPRESSURE, REPROBE, STALE = range(4)
 MAIN, REAR = 1, 2
 MAILBOX, VERSION, INFO = 0x10308, 0x10014, 0x10070
 GRID = {MAIN: (1208, 2624), REAR: (976, 596)}
-FIRMWARE = {MAIN: b"9926N\0\0\0\x05\x80\xff\x41", REAR: b"9615V\0\0\0\x05\x80\x03\x23"}
+FIRMWARE = {MAIN: b"9926N\0\0\0\x05\x80\xff\x46", REAR: b"9615V\0\0\0\x05\x80\x03\x27"}
+# What the rear controller reports in Android while its screen is off
+GESTURES = b"GEST\0\0\0\0\x00\x01\x01\x04"
 
 Bytes = ctypes.POINTER(ctypes.c_uint8)
 Exchange = ctypes.CFUNCTYPE(ctypes.c_int, Bytes, Bytes, ctypes.c_size_t)
@@ -37,8 +39,8 @@ def summed(data):
     return bytes(data) + struct.pack("<H", sum(data) & 0xffff)
 
 
-def version(connector, sensor=7):
-    return summed(b"rom_idabc\0" + FIRMWARE[connector] + bytes([0, sensor, 0, 0]))
+def version(connector, sensor=7, firmware=None):
+    return summed(b"rom_idabc\0" + (firmware or FIRMWARE[connector]) + bytes([0, sensor, 0, 0]))
 
 
 def fields(mailbox=MAILBOX, header=8, point=8):
@@ -218,6 +220,7 @@ class TouchProtocol(unittest.TestCase):
                     self.assertEqual(self.commands, [b"\xf1" + address.to_bytes(4, "big") + b"\xff\xff\xff"
                                                      for address in (VERSION, INFO, INFO)])
             self.assertIsNone(self.identify(connector, lists(), version(MAIN + REAR - connector)))
+            self.assertIsNone(self.identify(connector, lists(), version(connector, firmware=GESTURES)))
         for connector in (0, 3):
             self.assertIsNone(self.identify(connector, lists(), version(MAIN)))
         self.fails = True
