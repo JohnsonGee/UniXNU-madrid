@@ -9,6 +9,23 @@
 #include <libkern/c++/OSSymbol.h>
 #include "iokit/BlockDevice.h"
 
+static const OSMetaClass *storageClass;  // IOBlockStorageDevice of the extension
+
+// The superclass is the public one of IOStorageFamily, compiled into this kernel. The kernel is linked before the
+// extension has an address. The metaclass says that it is derived from the class of the extension, so that
+// IOBlockStorageDriver matches the device and can cast it.
+#undef OSDefineMetaClassAndAbstractStructors
+#define OSDefineMetaClassAndAbstractStructors(Class, Super) \
+    OSDefineMetaClassWithInit(Class, Super, ) \
+    OSDefineAbstractStructors(Class, Super) \
+    OSDefineOperatorMethods(Class) \
+    Class::MetaClass::MetaClass() : OSMetaClass("MdrBlockStorageDevice", storageClass, sizeof(Class)) {}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"  // it calls a function of its own that is
+#include <IOKit/storage/IOBlockStorageDevice.cpp>
+#pragma clang diagnostic pop
+#undef super
+
 class MdrBlockDevice : public IOBlockStorageDevice {
     OSDeclareDefaultStructors(MdrBlockDevice)
 
@@ -56,12 +73,11 @@ extern "C" {
 extern kmod_info_t g_kernel_kmod_info;
 void mdr_block_init() __asm__("__GLOBAL__sub_I_MdrBlockDevice.cpp");
 }
-static const OSMetaClass *storageClass;
 static bool initialized, registered;
 
 MdrBlockDevice::MetaClass MdrBlockDevice::gMetaClass;
 const OSMetaClass *const MdrBlockDevice::metaClass = &gMetaClass;
-MdrBlockDevice::MetaClass::MetaClass() : OSMetaClass("MdrBlockDevice", storageClass, sizeof(MdrBlockDevice)) {}
+MdrBlockDevice::MetaClass::MetaClass() : OSMetaClass("MdrBlockDevice", &IOBlockStorageDevice::gMetaClass, sizeof(MdrBlockDevice)) {}
 const OSMetaClass *MdrBlockDevice::getMetaClass() const { return &gMetaClass; }
 MdrBlockDevice::MdrBlockDevice(const OSMetaClass *meta) : IOBlockStorageDevice(meta) {}
 OSDefineDefaultStructors(MdrBlockDevice, IOBlockStorageDevice)

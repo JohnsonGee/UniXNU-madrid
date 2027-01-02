@@ -48,7 +48,8 @@ def unixnu_options(out=None):
 BOARD = [PACKAGE / f"{name}.c" for name in (
     "board/Board", "power/Supply", "power/PowerState", "power/SmmuOwner",
     "links/ChipBus", "links/RadioPort", "links/UsbPort", "links/StorageQueue", "links/StoragePort",
-    "links/PartitionTable", "links/StorageDisk", "links/FileMap", "links/Sha256", "links/CameraCapture",
+    "links/PartitionTable", "links/StorageDisk", "links/VirtualUfs", "links/FileMap", "links/Sha256",
+    "links/CameraCapture",
     "touch/Goodix", "touch/TouchStream", "touch/TouchDma", "touch/TouchPower", "touch/TouchService",
     "charging/ChargerBus", "charging/SoccpLink")]
 # What the board code calls in the SoC kits

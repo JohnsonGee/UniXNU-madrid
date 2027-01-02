@@ -9,6 +9,6 @@ CONFIG_XNU_ARMVIRT_PLATFORM=n
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/madrid/libmdr.a -Wl,-force_load,{tree}/build/madrid/libmdr-charging.a {tree}/build/madrid/MdrPeripherals.o {tree}/build/madrid/MdrBattery.o {tree}/build/madrid/MdrDigitizer.o {tree}/build/madrid/IOHIDBindings.o -Wl,-map,{tree}/build/madrid/kernel.map"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/madrid/libmdr.a -Wl,-force_load,{tree}/build/madrid/libmdr-charging.a {tree}/build/madrid/MdrPeripherals.o {tree}/build/madrid/MdrBattery.o {tree}/build/madrid/MdrDigitizer.o {tree}/build/madrid/MdrBlockDevice.o {tree}/build/madrid/MdrVirtualStorage.o {tree}/build/madrid/IOHIDBindings.o -Wl,-map,{tree}/build/madrid/kernel.map"
 # CONFIG_XNU_NATIVE_UFS is not set
 # CONFIG_XNU_NATIVE_ADRENO is not set

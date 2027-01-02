@@ -23,6 +23,9 @@ class BlockDevice(unittest.TestCase):
             header = out / name
             header.parent.mkdir(parents=True, exist_ok=True)
             header.touch()
+        # The superclass, of which the stand-in in block_device.cpp has the rest
+        (out / "IOKit/storage/IOBlockStorageDevice.cpp").write_text(
+            "#define super IOService\nOSDefineMetaClassAndAbstractStructors(IOBlockStorageDevice,IOService)\n")
         flags = ["-O1", "-g"]
         if sys.platform != "win32":
             flags.extend(["-fsanitize=address,undefined", "-fno-sanitize-recover=all"])

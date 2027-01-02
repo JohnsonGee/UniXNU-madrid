@@ -234,7 +234,10 @@ class IOKit(unittest.TestCase):
             "MdrPeripherals": dict(defined=["__ZTV14MdrPeripherals"], undefined=calls),
             "MdrBattery": dict(defined=["__ZTV10MdrBattery"]),
             "MdrDigitizer": dict(defined=["__ZTV12MdrDigitizer", iokit.hid.CONSTRUCTOR, *calls], undefined=thunks),
-            "IOHIDBindings": dict(defined=list(thunks))
+            "IOHIDBindings": dict(defined=list(thunks)),
+            "MdrBlockDevice": dict(defined=["__ZTV14MdrBlockDevice", iokit.BLOCK_CONSTRUCTOR,
+                                            "__ZTV20IOBlockStorageDevice"], undefined=[]),
+            "MdrVirtualStorage": dict(defined=["__ZTV17MdrVirtualStorage"])
         }
         iokit.audit(entries)
         defined = {s for entry in entries.values() for s in entry["defined"]} | {"_mdr_board_matches", "_linux_installed"}
@@ -251,9 +254,12 @@ class IOKit(unittest.TestCase):
                     del bad[obj][field][i]
                     with self.assertRaises(ValueError, msg=names[i]):
                         iokit.audit(bad)
-        entries["MdrDigitizer"]["undefined"].append("__ZTV11IOHIDDevice")
-        with self.assertRaises(ValueError):
-            iokit.audit(entries)
+        for name, symbol in (("MdrDigitizer", "__ZTV11IOHIDDevice"),
+                             ("MdrBlockDevice", "__ZN20IOBlockStorageDevice4initEP12OSDictionary")):
+            bad = deepcopy(entries)
+            bad[name]["undefined"].append(symbol)
+            with self.subTest(name), self.assertRaises(ValueError):
+                iokit.audit(bad)
 
 
 if __name__ == "__main__":

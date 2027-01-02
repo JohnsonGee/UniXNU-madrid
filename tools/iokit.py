@@ -40,6 +40,14 @@ def pins():
     return sources
 
 
+CLASSES = ("MdrPeripherals", "MdrBattery", "MdrDigitizer", "MdrBlockDevice", "MdrVirtualStorage")
+BLOCK_CONSTRUCTOR = "__GLOBAL__sub_I_MdrBlockDevice.cpp"
+# These classes have a superclass in an extension, so they are registered once that is loaded. The digitizer also
+# calls the methods of its superclass there. The superclass of the block device is compiled in.
+LATE = {"MdrDigitizer.cpp": hid.late_object,
+        "MdrBlockDevice.cpp": lambda text, tree: hid.late_class(text, tree, BLOCK_CONSTRUCTOR)}
+
+
 def stopped_at_link(log, filelist):
     return (filelist.is_file() and filelist.stat().st_size > 0 and
             "Undefined symbols for architecture " in log and "fatal error:" not in log)
@@ -89,7 +97,7 @@ def command(record, source, output, headers):
 
 def audit(symbols):
     """Check the join between the objects, before there is a kernel to link against."""
-    for name in ("MdrPeripherals", "MdrBattery", "MdrDigitizer"):
+    for name in CLASSES:
         require(f"__ZTV{len(name)}{name}" in symbols[name]["defined"], f"missing {name} vtable")
     used = set(symbols["MdrPeripherals"]["undefined"])
     provided = set(symbols["MdrDigitizer"]["defined"])
@@ -103,6 +111,9 @@ def audit(symbols):
             {s for s in imports if s.startswith(hid.PREFIX)} == thunks == set(symbols["IOHIDBindings"]["defined"]),
             "late HID initializer or thunks")
     require(not any("11IOHIDDevice" in s for s in imports - thunks), "direct IOHIDDevice import")
+    block = symbols["MdrBlockDevice"]
+    require({BLOCK_CONSTRUCTOR, "__ZTV20IOBlockStorageDevice"} <= set(block["defined"]) and
+            not any("20IOBlockStorageDevice" in s for s in block["undefined"]), "superclass of the block device")
 
 
 def build(tree):
@@ -128,11 +139,12 @@ def build(tree):
         (include / "IOKit/hid").symlink_to(family / "IOHIDFamily")
         (include / "IOKit/hidsystem").symlink_to(family / "IOHIDSystem/IOKit/hidsystem")
         shutil.copyfile(sdk / "usr/include/TargetConditionals.h", include / "TargetConditionals.h")
+        (include / "IOKit/storage").symlink_to(tree / "refer/IOStorageFamily")
         host.hid_headers(tree, include)
-        for filename in ("Peripherals.cpp", "Battery.cpp", "MdrDigitizer.cpp", hid.PATH.name):
+        for filename in ("Peripherals.cpp", "Battery.cpp", "VirtualStorage.cpp", *LATE, hid.PATH.name):
             source = PACKAGE / "iokit" / filename
             name = source.stem
-            if name in ("Peripherals", "Battery"):
+            if name in ("Peripherals", "Battery", "VirtualStorage"):
                 name = "Mdr" + name
             obj = out / (name + ".o")
             obj.unlink(missing_ok=True)
@@ -141,12 +153,12 @@ def build(tree):
                 asm = hid.PATH
             else:
                 flags = ["-I", str(tree / ".cache/xnu-work/osfmk")]
-                if name == "MdrDigitizer":
+                if filename in LATE:
                     flags += ["-I", str(include), "-idirafter", str(sdk_headers)]
-                    asm = out / "MdrDigitizer.s"
+                    asm = out / (name + ".s")
                 subprocess.run(command(record, source, asm or obj, flags), cwd=record["directory"], check=True)
                 if asm:
-                    asm.write_text(hid.late_object(asm.read_text(), UNIXNU))
+                    asm.write_text(LATE[filename](asm.read_text(), UNIXNU))
             if asm:
                 subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-target", TRIPLE, "-c", asm, "-o", obj],
                                check=True)

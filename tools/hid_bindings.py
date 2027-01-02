@@ -145,8 +145,13 @@ def check(image, symbols, bindings):
     return check_methods(image, symbols, {name: value for name, value in bindings.items() if name != METACLASS})
 
 
-def late_object(text, tree):
-    """Assembly of the digitizer whose class is registered once the family is loaded."""
+def late_class(text, tree, constructor):
+    """Assembly of a class that is registered once its extension is loaded."""
     sys.path.insert(0, str(Path(tree) / "drivers/NativeIOA2Audio/scripts"))
     from patch_ioa2_asm import patch_assembly
-    return redirect(patch_assembly(text, CONSTRUCTOR, {})[0], read())
+    return patch_assembly(text, constructor, {})[0]
+
+
+def late_object(text, tree):
+    """The same for the digitizer, which also calls the methods of its superclass there."""
+    return redirect(late_class(text, tree, CONSTRUCTOR), read())

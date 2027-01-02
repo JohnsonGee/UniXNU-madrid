@@ -52,8 +52,10 @@ struct OSSymbol : Object {
     }
 };
 struct OSMetaClass {
+    const char *name;
+    const OSMetaClass *above;
     size_t bytes;
-    OSMetaClass(const char *, const OSMetaClass *, size_t n) : bytes(n) {}
+    OSMetaClass(const char *name, const OSMetaClass *above, size_t n) : name(name), above(above), bytes(n) {}
     size_t getClassSize() const { return bytes; }
     static const OSMetaClass *getMetaClassWithName(const OSSymbol *);
     static void *preModLoad(const char *name) {
@@ -70,6 +72,9 @@ struct OSMetaClass {
     static const OSMetaClass *const metaClass; const OSMetaClass *getMetaClass() const; \
     T(); explicit T(const OSMetaClass *); ~T() override; private:
 #define OSDefineDefaultStructors(T, Base) T::T() : Base(&gMetaClass) {}
+#define OSDefineMetaClassWithInit(T, Base, init) T::MetaClass T::gMetaClass;
+#define OSDefineAbstractStructors(T, Base)
+#define OSDefineOperatorMethods(T)
 
 static void *IOMallocData(size_t bytes) {
     if (fault == Page) return nullptr;
@@ -158,6 +163,8 @@ struct IOStorageCompletion {
 };
 // The pure functions of the class for iOS
 struct IOBlockStorageDevice : IOService {
+    struct MetaClass : OSMetaClass { MetaClass(); };
+    static MetaClass gMetaClass;
     explicit IOBlockStorageDevice(const OSMetaClass *) {}
     virtual IOReturn doEjectMedia() = 0;
     virtual IOReturn doFormatMedia(UInt64) = 0;
@@ -187,6 +194,11 @@ const OSMetaClass *OSMetaClass::getMetaClassWithName(const OSSymbol *name) {
 
 extern "C" void mdr_block_init() {
     assert(storageClass && storageClass->getClassSize() == sizeof(IOBlockStorageDevice));
+    // The kernel runs the constructors only here, in this order.
+    auto *below = new (&IOBlockStorageDevice::gMetaClass) IOBlockStorageDevice::MetaClass;
+    auto *own = new (&MdrBlockDevice::gMetaClass) MdrBlockDevice::MetaClass;
+    assert(below->above == storageClass && below->bytes == sizeof(IOBlockStorageDevice));
+    assert(!strcmp(below->name, "MdrBlockStorageDevice") && own->above == below && !strcmp(own->name, "MdrBlockDevice"));
     ++initializers;
 }
 

@@ -70,6 +70,14 @@
         unixnu,adt-name = "uart0";
     };
 
+    // The UFS controller of QEMU, which is a PCI function: its configuration and a free place for its registers. The
+    // driver sets that address, because this firmware has no PCI. A phone has no such node.
+    storage@4010008000 {
+        compatible = "unixnu,madrid-virtual-storage";
+        reg = <0x40 0x10008000 0 0x1000>, <0 0x10000000 0 0x4000>;
+        unixnu,adt-name = "virtual-storage";
+    };
+
     // The same node as in dts/madrid.dts, but enabled. It has no registers of its own.
     peripherals {
         compatible = "xiaomi,madrid-peripherals";

@@ -15,7 +15,8 @@ import iokit
 from tree import require
 
 LIBRARIES = ("libmdr.a", "libmdr-charging.a")
-OBJECTS = ("MdrPeripherals.o", "MdrBattery.o", "MdrDigitizer.o", "IOHIDBindings.o")
+OBJECTS = ("MdrPeripherals.o", "MdrBattery.o", "MdrDigitizer.o", "MdrBlockDevice.o", "MdrVirtualStorage.o",
+           "IOHIDBindings.o")
 
 
 def check_map(lines):
@@ -44,8 +45,9 @@ def kernel_names(kernel, mode):
 
 def check_symbols(objects, defined, undefined):
     iokit.audit(objects)
-    needed = {"_mdr_board_matches", "_linux_installed", hid.CONSTRUCTOR}
-    for name in ("MdrPeripherals", "MdrBattery", "MdrDigitizer"):
+    needed = {"_mdr_board_matches", "_linux_installed", hid.CONSTRUCTOR, iokit.BLOCK_CONSTRUCTOR,
+              "__ZTV20IOBlockStorageDevice"}
+    for name in iokit.CLASSES:
         needed.add(f"__ZTV{len(name)}{name}")
     needed.update(objects["IOHIDBindings"]["defined"])
     needed.update(s for s in objects["MdrPeripherals"]["undefined"] if "mdr_digitizer_" in s)

@@ -1,5 +1,6 @@
 # After all patches of UniXNU. tests/test_virtual_board.py applies them in this order.
 madrid-peripherals-personality.patch
+virtual-storage-personality.patch
 pl011-serial-console.patch
 kernel-stack-shift.patch
 image4-without-monitor.patch
