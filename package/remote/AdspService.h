@@ -67,6 +67,9 @@ struct MdrAdspOwner {
     const struct ArtFile *files;
     uint32_t file_count;
     struct ArtRpcMemory file_memory[ART_RPC_CALLS];
+    // What it may change, in memory only (ArtRemote/Folder.h), or null. This stays as it is when the
+    // ADSP starts again. Nobody else uses it while the service is open.
+    struct ArtFolder *folder;
     // Call the function while nobody else uses the power state. False if there is none.
     bool (*run)(void (*function)(void *context, struct MdrPower *power), void *context);
     // Copy bytes to reserved memory and clear the rest up to total. The mapping for that
