@@ -29,13 +29,13 @@
 | 存储 | 控制器启动、接管固件的链路、只读请求；用合成数据验证[分区表、只读块设备和数据分区里的磁盘文件](docs/storage.md)；在 QEMU 中[认证系统卷并启动 `launchd`](docs/system-volume.md)，[数据卷可写且经得起断电](docs/data-volume.md) | 核对真机的容量和分区表（S3） |
 | USB、PCIe | 控制器启动流程 | 接 iOS 的驱动，装载 Wi-Fi 固件 |
 | 相机 | 四颗相机的上电顺序，RAW 图像接收 | 传感器设置，图像处理 |
-| 功放和马达 | 上电和芯片识别；[马达按时启停和取消](docs/haptic.md)，只在模拟器里验证 | 功放的初始化和音频通路，马达的原厂波形 |
+| 功放和马达 | 上电和芯片识别；[马达按时振动，播放原厂的点按](docs/haptic.md)，只在模拟器里验证 | 功放的初始化和音频通路 |
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
 | 构建输入 | [核对了 2,349 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 复验其余 V57AP 组件，补齐两份信任缓存的摘要 |
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用[手机的内存读数](docs/phone-image.md#从手机读取什么)[生成并回读 Apple 设备树](docs/boot-layout.md) | 在手机上启动时核对 |
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断；[手机用的固件](docs/phone-image.md)在按手机地址搭的虚拟机里通过 | 在真机上临时启动 |
 | 临时启动的准备 | 离线检查启动镜像；内核从第一条指令起[把阶段和崩溃写到屏幕上，也写进热复位后应当保留的内存](docs/boot-log.md)，在 QEMU 中逐处中断都能定位；看门狗让卡死的手机自己重启；导出日志时去掉标识；[测试前逐项核对](docs/first-boot.md) | 用[不带内核的探测镜像](docs/phone-image.md#不带内核的探测镜像)确认引导程序支持临时启动，以及哪种迹象看得见（B4） |
-| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置，[安装前检查](docs/install.md#安装前检查i11)、[建立和核对文件的工具](docs/install.md#android-一侧的工具i16)和启动一侧的[核对代码](docs/storage.md#切换凭据s53)已写好 | 写入系统，模拟安装中断 |
+| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；[安装工具](docs/install.md#android-一侧的工具i16)能检查手机、写入系统、切换和撤销，在虚拟机里[每一步断电后都能恢复](docs/install.md#断电和重复执行i12) | 重做启动入口：手机没有单独的 `recovery` 分区，原来的做法不能用（I1.2） |
 | 显示 | 两屏的供电、[模式表和帧缓冲检查](docs/display.md)，一屏出错不影响另一屏；[通过显示协处理器开关屏和送帧的驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md)，只在模拟器里验证 | 接上面板数据和供电，在真机上点亮（D1） |
 | 音频、传感器 | [音频处理器 ADSP 的启停、崩溃重启和服务重连](docs/adsp.md)，[播放和录音](docs/audio.md)，[四种传感器的发现和 HID 报告](docs/sensors.md)，只在模拟器里验证；[听筒和麦克风的接口](docs/audio-hardware.md)来自官方包，扬声器有保护之前保持关闭 | 加上喇叭保护和麦克风供电（A2.3），给 ADSP 提供传感器的配置文件（A3） |
 | 基带、Wi-Fi、蓝牙 | 只有供电；固件都在[官方包](docs/vendor-parts.md)里找到了 | 见[任务清单](docs/roadmap.md) |

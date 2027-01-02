@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/dm-ioctl.h>
+#include <linux/fs.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,9 +25,9 @@ enum { SECTOR = 512 };                // of sysfs and the device mapper, whateve
 // links/StorageQueue.h over block devices of Linux. The code in links/ does not notice the difference.
 bool mdr_queue_unit(struct MdrStorageQueue *q, unsigned number, struct MdrStorageUnit *unit)
 {
-    const struct MdrAndroidUnit *u = q->context;
+    const struct MdrAndroid *a = q->context;
     if (number >= MDR_ANDROID_UNITS) return false;
-    u += number;
+    const struct MdrAndroidUnit *u = &a->units[number];
     // The answer of a device that has no such unit
     q->sense = u->file ? (struct MdrStorageSense){0} : (struct MdrStorageSense){.status = 2, .key = 5, .code = 0x25};
     if (u->file) *unit = (struct MdrStorageUnit){q->generation, u->blocks, u->block_bytes, (uint8_t)number};
@@ -36,21 +37,29 @@ bool mdr_queue_unit(struct MdrStorageQueue *q, unsigned number, struct MdrStorag
 bool mdr_queue_read(struct MdrStorageQueue *q, const struct MdrStorageUnit *unit, uint64_t first, uint32_t blocks,
                     void *out)
 {
-    const struct MdrAndroidUnit *u = (const struct MdrAndroidUnit *)q->context + unit->number;
+    const struct MdrAndroid *a = q->context;
+    const struct MdrAndroidUnit *u = &a->units[unit->number];
     const size_t bytes = (size_t)blocks * u->block_bytes;
     return blocks && first < u->blocks && blocks <= u->blocks - first && bytes <= MDR_STORAGE_PAGE &&
            pread(u->file, out, bytes, (off_t)(first * u->block_bytes)) == (ssize_t)bytes;
 }
 
-// Android writes through its own drivers.
 bool mdr_queue_write(struct MdrStorageQueue *q, const struct MdrStorageUnit *unit, uint64_t first, uint32_t blocks,
                      const void *data, bool durable)
 {
-    return (void)q, (void)unit, (void)first, (void)blocks, (void)data, (void)durable, false;
+    const struct MdrAndroid *a = q->context;
+    const struct MdrAndroidWindow *w = &a->window;
+    const size_t bytes = (size_t)blocks * unit->block_bytes;
+    return w->file && unit->number == w->unit && blocks && first >= w->first && first - w->first < w->blocks &&
+           blocks <= w->blocks - (first - w->first) && bytes <= MDR_STORAGE_PAGE &&
+           pwrite(w->file, data, bytes, (off_t)((first - w->first) * unit->block_bytes)) == (ssize_t)bytes &&
+           (!durable || !fsync(w->file));
 }
+
 bool mdr_queue_flush(struct MdrStorageQueue *q, const struct MdrStorageUnit *unit)
 {
-    return (void)q, (void)unit, false;
+    const struct MdrAndroid *a = q->context;
+    return a->window.file && unit->number == a->window.unit && !fsync(a->window.file);
 }
 
 __attribute__((format(printf, 3, 4)))
@@ -349,6 +358,7 @@ static bool open_units(struct MdrAndroid *a, const char *disk, unsigned *unit)
             u->file = 0;
             break;
         }
+        snprintf(u->name, sizeof(u->name), "%s", name);
         u->block_bytes = (uint32_t)block;
         u->blocks = sectors * SECTOR / block;
     }
@@ -413,13 +423,88 @@ void mdr_android_read(struct MdrAndroid *a, const char *root)
 {
     memset(a, 0, sizeof(*a));
     a->root = root;
-    a->queue.context = a->units;
+    a->queue.context = a;
     read_state(a);
     read_storage(a);
 }
 
+struct Named {
+    const char *name;
+    struct MdrStorageQueue *queue;
+    struct MdrDisk *disk;
+    struct MdrExtent *extent;
+    unsigned found;
+};
+
+static bool visit_named(void *context, const struct MdrPartitionTable *table, enum MdrTableFault fault)
+{
+    struct Named *s = context;
+    for (uint32_t i = 0; i < table->count; ++i)
+        if (mdr_partition_named(&table->list[i], s->name) &&
+            mdr_disk_partition(s->disk, s->extent, s->queue, table, &table->list[i])) ++s->found;
+    return !fault;
+}
+
+bool mdr_android_partition(struct MdrAndroid *a, const char *name, struct MdrDisk *disk, struct MdrExtent *extent)
+{
+    struct Named s = {name, &a->queue, disk, extent, 0};
+    return a->queue.generation && mdr_disk_scan(&a->queue, a->page, &a->table, visit_named, &s) && s.found == 1;
+}
+
+// The device of the kernel for these blocks of a unit, such as sda5
+static bool find_partition(const struct MdrAndroid *a, const struct MdrAndroidUnit *u, uint64_t first, uint64_t blocks,
+                           char name[NAME_MAX + 1])
+{
+    char path[PATH_MAX];
+    const uint32_t sectors = u->block_bytes / SECTOR;
+    bool found = false;
+    DIR *list = opendir(path_of(path, a->root, "/sys/class/block/%s", u->name));
+    for (const struct dirent *e; list && !found && (e = readdir(list));) {
+        uint64_t start, size;
+        found = !strncmp(e->d_name, u->name, strlen(u->name)) &&
+                read_number(path_of(path, a->root, "/sys/class/block/%s/%s/start", u->name, e->d_name), &start) &&
+                read_number(path_of(path, a->root, "/sys/class/block/%s/%s/size", u->name, e->d_name), &size) &&
+                start == first * sectors && size == blocks * sectors;
+        if (found) snprintf(name, NAME_MAX + 1, "%s", e->d_name);
+    }
+    if (list) closedir(list);
+    return found;
+}
+
+bool mdr_android_unlock(struct MdrAndroid *a, const struct MdrStorageUnit *unit, uint64_t first, uint64_t blocks)
+{
+    struct MdrAndroidWindow *w = &a->window;
+    char name[NAME_MAX + 1];
+    int locked = 0, open = 0;
+    mdr_android_lock(a);
+    if (unit->number >= MDR_ANDROID_UNITS || !find_partition(a, &a->units[unit->number], first, blocks, name))
+        return false;
+    const int file = open_device(a, name, O_RDONLY);
+    if (file < 0) return false;
+    // Android can have the partitions of its system read-only. That is only a mark in the kernel.
+    const bool ready = !ioctl(file, BLKROGET, &locked) && (!locked || !ioctl(file, BLKROSET, &open));
+    const int writer = ready ? open_device(a, name, O_RDWR | O_DIRECT) : -1;
+    if (writer < 0 && ready && locked) ioctl(file, BLKROSET, &locked);
+    close(file);
+    if (writer < 0) return false;
+    *w = (struct MdrAndroidWindow){writer, locked, unit->number, first, blocks};
+    return a->queue.writable = true;
+}
+
+void mdr_android_lock(struct MdrAndroid *a)
+{
+    const int locked = 1;
+    if (a->window.file) {
+        if (a->window.was_locked) ioctl(a->window.file, BLKROSET, &locked);
+        close(a->window.file);
+    }
+    a->window = (struct MdrAndroidWindow){0};
+    a->queue.writable = false;
+}
+
 void mdr_android_close(struct MdrAndroid *a)
 {
+    mdr_android_lock(a);
     for (unsigned i = 0; i < MDR_ANDROID_UNITS; ++i) if (a->units[i].file) close(a->units[i].file);
     a->queue.generation = 0;
 }

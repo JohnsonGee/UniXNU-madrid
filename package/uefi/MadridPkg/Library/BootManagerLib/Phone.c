@@ -81,9 +81,11 @@ VOID PhoneWait (VOID)
     Write (2, (Boot->Image.PayloadBytes == 0) ? L"This image has no kernel." : L"The kernel was not started.");
     Write (3, (Boot->LogBytes == 0) ? L"There is no log." : L"The log is at 0x%lx.", Boot->Log);
     Write (4, L"The timer has %ld Hz.", Hertz);
-    Write (8, L"If it does not restart:");
-    Write (9, L"hold power and volume down for 5 s,");
-    Write (10, L"let go when the screen changes.");
+    Write (8, L"Then the screen can be black for");
+    Write (9, L"minutes. Do not press anything.");
+    Write (11, L"Only if it does not restart at all:");
+    Write (12, L"hold power and volume down for 5 s,");
+    Write (13, L"let go when the screen changes.");
   }
   // The seconds change, so a picture that stands still shows that the screen does not refresh.
   for ( ; Now < End + MultU64x32 (Hertz, GRACE); Now = GetPerformanceCounter ()) {

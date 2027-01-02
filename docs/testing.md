@@ -24,7 +24,10 @@ python3 tools/check.py supply links   # 只跑这两项
 - **数据卷**（`data_volume`）：检查自己写出的 [APFS 数据卷](data-volume.md)，并用 Python 的假文件系统在每一步断电，运行内核里的同一份测试。在 macOS 上还由 Apple 的 `fsck_apfs` 和挂载来核对。
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
 - **安装前检查**（`install_check`）：用合成的分区表和数值判断[能不能安装、能装多大](install.md#安装前检查i11)。每个条件单独不满足、读不到或相互矛盾时都要拒绝，空间结果与另写的算法比较。
-- **安装工具**（`install_file`）：检查 Android 一侧写出的范围表和凭据，并从合成的手机目录读取状态，每次只改坏一项。读取部分只在 Linux 上运行。完整流程由 [`tools/install_test.py`](install.md#测试) 在 QEMU 里运行，需要另外编译 Android 公共内核。
+- **启动记录**（`boot_record`）：在两个槽位的 `recovery` 里[寻找切换凭据和范围表](install.md#启动入口)。旧的、损坏的、放不下的和读不出的都不接受，也不会挡住另一处好的。
+- **iOS 的磁盘**（`install_disk`）：从系统盘生成[安装时写入的内容](../tools/install_disk.py)，再用 Android 一侧的代码写进分成两段的文件，在每一次写入时断电，磁盘要么完整，要么算没有写完。
+- **借用 recovery**（`install_recovery`）：[写入启动入口再恢复](install.md#断电和重复执行i12)，在每一次写入时断电，恢复后逐字节相同；别的程序改过的分区不动。只在 Linux 上运行。
+- **安装工具**（`install_file`）：检查 Android 一侧写出的范围表和凭据，并从合成的手机目录读取状态，每次只改坏一项。读取部分只在 Linux 上运行。还检查写入不能超出放开的那个分区。完整流程和断电由 [`tools/install_test.py` 和 `tools/install_power.py`](install.md#测试) 在 QEMU 里运行，需要另外编译 Android 公共内核。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **双屏显示**（`display`）：对照设备树核对[两屏的模式](display.md)；两块模拟面板从同一块内存读帧，检查行距、范围、回收时机，以及一屏出错时另一屏的画面不变。
 - **音频处理器**（`adsp_service`）：让板级代码和公共驱动一起[启动模拟的 ADSP](adsp.md)，检查固件范围、就绪超时、崩溃重启和旧会话失效；让供电、邮箱、装载和安全调用依次失败，确认供电和保留区都能安全收回。

@@ -12,7 +12,7 @@
 | 你熟悉的方向 | 可以先接的任务 | 入口和第一次检查 |
 | --- | --- | --- |
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
-| 存储、安装 | I1.2 安装预演，模拟每一步中断后的恢复 | [安装设计](install.md) · [Android 一侧的工具](install.md#android-一侧的工具i16) · `python3 tools/check.py install_check install_file` |
+| USB、固件装载 | U1.1 USB 端点和事件队列，N1.1 无线固件识别和装载 | [现有的链路](links.md) · [SoC 链路接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/links.md) · `python3 tools/check.py links` |
 | 图形、显示 | T1.2 双屏触控到虚拟画面，G1.1 GPU 接入模型 | [双屏显示](display.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
 | 处理器通信 | R1.1 基带启动与服务发现 | 可以参照 [ADSP 服务](adsp.md) · [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
 
@@ -188,7 +188,7 @@
 | A1.1 | 已验 | [GLINK 上的 QRTR 消息和服务发现](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md#messages-and-services) | — | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53272085041/job/164974864012)：`qrtr` 覆盖服务上线、下线、畸形报文、队列满和重连；重试不会重复交付。没有和原厂模块对照，也没有连过真的处理器 |
 | A1 | 已验 | [板级 ADSP 启停和服务重连](adsp.md) | A1.1、B2 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53274616723/job/164983025164)：`adsp_service` 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放。还没有接进内核，没有装载过真的固件 |
 | A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53282680136/job/165008781907)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。听筒和麦克风的[硬件接口](audio-hardware.md)已按官方包填好，扬声器有保护之前保持关闭。没有和原厂固件对照过 |
-| A2.2 | 已验 | [马达脉冲、取消与停止](haptic.md) | A0 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53287885745/job/165025427790)：`haptic` 让模拟的马达芯片按自己的时钟走，脉冲按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启，每次寄存器访问各出错一次也一样。寄存器和设置已经按原厂驱动改成本机的 AW86938S，没有在手机上运行，没有接进内核 |
+| A2.2 | 已验 | [马达脉冲、取消与停止](haptic.md) | A0 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53287885745/job/165025427790)：`haptic` 让模拟的马达芯片按自己的时钟走，脉冲按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启，每次寄存器访问各出错一次也一样。寄存器和设置已经按原厂驱动改成本机的 AW86938S，轻、中、重点按播放原厂的波形。没有在手机上运行，没有接进内核 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
 | A2 | 等待 | 触觉与音频联测 | A2.2、A2.3 | 设备 / 真机 | 按键振动、媒体播放和录音可共存；来电或取消后不会持续振动 |
 | A3.1 | 已验 | [SSC 传感器发现与 HID 报告](sensors.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53287885745/job/165025427790)：`sensor_service` 验证重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本；HID 描述符由另写的解析器读回并还原数值。消息编号和字段与[官方包里的定义](sensor-hardware.md#消息)一致。`sensor_files` 让模拟的 ADSP 先读[设置文件](sensors.md#设置文件)（SoC 仓库的 S13），再按内容提供传感器。没有接进内核，也没有和原厂固件一起运行过 |
@@ -228,13 +228,13 @@
 
 ## M7 安装更新与恢复
 
-基础部署只承诺通过验收的机型、容量和系统版本。[安装设计](install.md)已定：iOS 装在数据分区的一个大文件里，保留原系统和原分区表，Android 始终是默认系统。恢复出厂会一起清除 iOS，第一版装好后不能改大小。安装工具写好了[安装前检查](install.md#安装前检查i11)和[建立、核对文件的部分](install.md#android-一侧的工具i16)，在虚拟机里测过；写入系统和启动入口还没有。暂不承诺任意版本 OTA、无线充电、指纹、NFC 或卫星定位可用；新增支持先提交硬件依据和可重复的验证方案。
+基础部署只承诺通过验收的机型、容量和系统版本。[安装设计](install.md)已定：iOS 装在数据分区的一个大文件里，保留原系统和原分区表，Android 始终是默认系统。恢复出厂会一起清除 iOS，第一版装好后不能改大小。安装工具能[检查手机、建立文件、写入系统、切换和撤销](install.md#android-一侧的工具i16)，在虚拟机里测过，[每一步断电后都能恢复](install.md#断电和重复执行i12)。它没有在手机上运行过。madrid 没有单独的 `recovery` 分区，原来设计的启动入口不能用，正在重做；图形界面还没有。暂不承诺任意版本 OTA、无线充电、指纹、NFC 或卫星定位可用；新增支持先提交硬件依据和可重复的验证方案。
 
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
 | I1.1 | 已验 | [兼容性和空间预检](install.md#安装前检查i11) | F2、B3.1、S2.1 | 设备 / 主机 | 合成不同容量、槽位、系统版本和空间不足的案例；未知组合、未完成更新、分区式闪存、给 Android 的[预留](install.md#文件)不足和错误布局全部拒绝 |
 | I1.6 | 已验 | [Android 一侧的文件工具](install.md#android-一侧的工具i16) | I1.1、S5.3 | 设备 / QEMU | 在 Android 公共内核和加密的 F2FS 上建立固定文件、写范围表和切换凭据，设备代码能读回；文件被搬动、删除或替换，或者[系统更新没有全部完成](install.md#双槽位和系统更新)时停止，不重新生成范围表 |
-| I1.2 | 可接 | 安装预演与失败回滚 | I1.6、S5、B3 | 设备 / 测试盘 | 输出变更与撤销清单，逐步模拟中断；重复执行不会扩大变更，分区表和原系统数据不变 |
+| I1.2 | 可接 | [安装预演与失败回滚](install.md#断电和重复执行i12)。文件部分已通过；手机没有 `recovery` 分区，启动入口正在重做 | I1.6、S5、B3 | 设备 / 测试盘（QEMU） | 输出[变更与撤销清单](install.md#变更和撤销)，逐步模拟中断；重复执行不会扩大变更，分区表和原系统数据不变 |
 | I1.3 | 等待 | 双系统选择与救援入口 | I1.2、B5、L1 | 设备 / 真机 | 专用测试机上两套系统都能启动；默认进入 Android；[启动入口](install.md#启动入口)只进入一次，回到 Android 后恢复原厂 recovery；凭据无效、启动失败、菜单不可用时都能回到原系统 |
 | I1.4 | 等待 | 双系统切换与数据持久性 | I1.3 | 设备 / 真机 | 两边分别保存合成测试文件，切换后逐一核对内容；强制关机后能从 Android 继续切换；数据文件移动或归属改变时拒绝继续使用旧映射 |
 | I1.5 | 等待 | 更新兼容性与卸载 | I1.4 | 设备 / 真机 | 在已 root 的测试机上验证已支持的增量和完整更新、槽位变化、更新中断、回滚与完整卸载；保留原数据，未知版本停止安装。恢复出厂会清除 iOS，安装前要有明确提示 |
