@@ -23,6 +23,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **虚拟系统盘**（`virtual_storage`）：用模拟的寄存器检查 [QEMU 存储控制器](system-volume.md)的启动，让每一次访问依次出错；再用自造的镜像做一张盘，按分区逐字节读回。
 - **数据卷**（`data_volume`）：检查自己写出的 [APFS 数据卷](data-volume.md)，并用 Python 的假文件系统在每一步断电，运行内核里的同一份测试。在 macOS 上还由 Apple 的 `fsck_apfs` 和挂载来核对。
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
+- **安装前检查**（`install_check`）：用合成的分区表和数值判断[能不能安装、能装多大](install.md#安装前检查i11)。每个条件单独不满足、读不到或相互矛盾时都要拒绝，空间结果与另写的算法比较。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。

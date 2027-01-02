@@ -153,6 +153,27 @@ class Cached(Device):
         self.pending = []
 
 
+class Sparse:
+    """Zeros of any length with the few pieces that were written"""
+
+    def __init__(self, size):
+        self.size, self.pieces = size, {}
+
+    def __len__(self):
+        return self.size
+
+    def __setitem__(self, place, data):
+        self.pieces[place.start] = bytes(data)
+
+    def __getitem__(self, place):
+        out = bytearray(place.stop - place.start)
+        for at, data in self.pieces.items():
+            begin, end = max(at, place.start), min(at + len(data), place.stop)
+            if begin < end:
+                out[begin - place.start:end - place.start] = data[begin - at:end - at]
+        return out
+
+
 def entry(name, first, last, *, kind=LINUX_DATA, identity=None, attributes=0):
     """One partition. Its identity comes from the name unless it is given."""
     identity = uuid.uuid5(uuid.NAMESPACE_URL, name) if identity is None else identity
@@ -175,13 +196,16 @@ def protection(block, records=None):
     return (bytes(446) + b"".join(records).ljust(64, b"\0") + b"\x55\xaa").ljust(block, b"\0")
 
 
-def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, primary=None, backup=None, fill=0):
-    """The contents of a unit with both copies of a table. primary and backup change fields of their headers."""
+def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, primary=None, backup=None, fill=0,
+          data=None):
+    """The contents of a unit with both copies of a table. primary and backup change fields of their headers.
+
+    data is an empty medium of this size if a bytearray would be too large."""
     listing = b"".join(e.ljust(entry_bytes, b"\0") for e in entries).ljust(entry_bytes * count, b"\0")
     span = -(-len(listing) // block)
     fields = {"first": 2 + span, "last": blocks - span - 2, "disk": uuid.UUID(int=0x1234 << 64 | 5).bytes_le,
               "count": count, "entry_bytes": entry_bytes, "sum": zlib.crc32(listing)}
-    data = bytearray(bytes([fill]) * (blocks * block))
+    data = bytearray(bytes([fill]) * (blocks * block)) if data is None else data
 
     def put(at, part):
         data[at * block:at * block + len(part)] = part

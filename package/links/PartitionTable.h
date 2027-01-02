@@ -55,6 +55,9 @@ struct MdrPartitionTable {
 enum MdrTableFault mdr_table_read(struct MdrStorageQueue *queue, const struct MdrStorageUnit *unit, uint8_t *page,
                                   struct MdrPartitionTable *table);
 
+// Whether the partition has this ASCII name.
+bool mdr_partition_named(const struct MdrPartition *partition, const char *name);
+
 // The one partition with this ASCII name. NULL if there is none or more than one.
 const struct MdrPartition *mdr_table_find(const struct MdrPartitionTable *table, const char *name);
 
