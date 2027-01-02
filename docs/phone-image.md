@@ -4,7 +4,7 @@
 # 离线生成手机的临时启动镜像（B3）
 
 > [!WARNING]
-> **还没有可以在手机上启动的镜像。** 工具已用合成布局和真实的 K4 内核验证过，只在 QEMU 里启动。给手机用的镜像还缺两组只能从手机读到的数值，见[还缺什么](#还缺什么)。这里的命令都不连接手机。
+> **镜像没有在手机上启动过。** 已用一台手机的内存读数和真实的 K4 内核生成，只在 QEMU 里启动，见[验证到哪一步](#验证到哪一步)。仓库不提供镜像。启动测试要先通过[测试流程](first-boot.md)并得到机主同意。除[读取内存段](#从手机读取什么)外，这里的命令都不连接手机。
 
 `tools/phone_image.py` 把三样东西装进一个 Android 启动镜像：手机用的 UEFI（`MADRID_PHONE.fd`）、[K4 内核](prelink-check.md)和 [B2 的 Apple 设备树](boot-layout.md)。写完后从成品里逐段拆开，与输入比较，全部一致才留下文件。
 
@@ -76,31 +76,36 @@ QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `Arm
 - 镜像超过分区；解压后会碰到 ramdisk；镜像或固件的 64 MiB 内存不在布局的同一个 `[[firmware]]` 范围里。
 - 布局带有 RAM 盘、信任缓存等随附文件。现在只支持内核和设备树。
 
-## 还缺什么
+## 从手机读取什么
 
-原厂文件里没有下面两组数值，缺任何一项 `boot_layout.py` 都不输出文件。它们只能在手机的 Android 里读，以下命令只读，需要 root。**由机主自己决定是否运行。**
+原厂设备树里的主内存是空的，由引导程序在每次启动时填写。没有它，`boot_layout.py` 不输出文件。它只能在手机的 Android 里读，命令只读，需要 root。**由机主自己决定是否运行。**
 
-| 缺少的数值 | 命令 | 说明 |
-| --- | --- | --- |
-| 主内存各段的起点和长度 | `su -c 'xxd -p /proc/device-tree/memory/reg'` | 引导程序每次启动时填写，原厂设备树里是零。每 16 字节为一段：8 字节起点，8 字节长度 |
-| 12 项动态保留区的位置 | `su -c 'dmesg \| grep -i "reserved mem"'` | 由 Linux 在开机时分配。日志会被后来的内容挤掉，开机后尽快读取 |
+```sh
+su -c 'xxd -p /proc/device-tree/memory/reg'
+```
 
-12 项是 `cnss_wlan`、`qseecom`、`qseecom_ta`、`vm_comm_mem`、`cdsp_eva`、`non_secure_display`、`adsp_heap`、`qmc_dma`、`linux,cma`、`debug_kinfo`、`va_md_mem` 和 `dump_mem`。
+每 16 字节为一段：8 字节起点，8 字节长度，都是大端。读数属于这一台手机，不要放进仓库。内存容量不同的手机，内存段也不同。
 
-另有一项可以顺便核对：`su -c 'xxd -p /proc/device-tree/reserved-memory/splash_region/reg'` 应当是 `00000000f8c600000000000002b00000`。
+2027-01-02 在 `OS4.0.37.0.XEOCNXM` 上读到 22 项，共约 15.2 GiB。与原厂设备树对照：
 
-读到后写进布局文件，每一项的 `source` 注明读取日期和命令：
+- 带 `no-map` 的 58 段保留区全部不在内存段里，其余 6 段完整地落在某一段里，没有一段跨在边界上。
+- 一项长度为零，一项从页的中间开始。工具和固件跳过前者，后者只用完整的页。
+- 4 GiB 以上的最大一段是 8 GiB，对齐良好，XNU 的窗口放在这里。
+
+工具按同样的规则核对每一份读数，对不上就拒绝。固件启动时再把 XNU 所在的段与手机当时的设备树比较一次。
+
+**12 项动态保留区不用读。** 它们在设备树里只有 `size` 没有 `reg`，按[设备树规范](https://devicetree-specification.readthedocs.io/en/latest/chapter3-devicenodes.html)是请求系统动态分配。Android 里看到的位置是 Linux 在那次开机时自己选的，而临时启动时 Linux 没有运行。所以位置由布局文件自己选，工具仍然检查长度、对齐、允许的窗口和重叠。
 
 ```toml
-[[bank]]                      # 每段内存一项，填补原厂设备树里的空占位
+[[bank]]                      # 每一项都照抄，包括长度为零的
 source = "2027-01-02, /proc/device-tree/memory/reg"
 base = 0x0                    # 换成读到的值
 size = 0x0
 
 [[dynamic]]                   # 12 项各写一次
-source = "2027-01-02, dmesg"
+source = "own choice, no reading"
 request = "/reserved-memory/cnss_wlan_region:size"
-base = 0x0
+base = 0x0                    # 选在 4 GiB 以下的空闲内存里，避开 [[firmware]]
 size = 0x2000000
 alignment = 0x400000
 ```
@@ -113,6 +118,11 @@ alignment = 0x400000
 
 - **真实内核**：K4 内核（93,192,192 字节）按合成布局打包，`boot.img` 为 27,504,640 字节，占分区的 27%，解压后 104,857,600 字节。把 Apple 设备树换成[虚拟板](virtual-board.md)的以后，同一条路径启动到 `MdrPeripherals: no touch controller is confirmed`。
 - **原厂设备树**：把 `OS4.0.37.0.XEOCNXM` 的合并设备树交给固件，只改内存段和中断控制器的地址，64 段保留区都被避开，同样启动到 `MdrPeripherals`。
+
+同一天用[手机的读数](#从手机读取什么)又做了一次，同样没有公开日志：
+
+- **真机镜像**：布局以 `handoff` 通过，`boot.img` 大小不变，`boot_image.py` 回读一致。XNU 的窗口为 4 GiB。
+- **按读数搭的虚拟机**：22 段内存全部照搬，配上原厂设备树，只改中断控制器的地址。从 EL1 和 EL2 都走到 DarwinBoot 交接。换上虚拟板的 Apple 设备树后，XNU 约 4.5 秒到达 `MdrPeripherals: no touch controller is confirmed`。
 
 **没有在手机上运行过。** 以下几点只有手机能回答：
 

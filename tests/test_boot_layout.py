@@ -354,6 +354,33 @@ class Layout(unittest.TestCase):
         other = replace(found, unknown={**found.unknown, "/memory@1": "memory without reg"})
         self.reject("memory without reg", found=other, **{**plan, "bank": [high]})
 
+    def test_banks_as_the_boot_loader_writes_them(self):
+        """An entry can be empty or begin inside a page, and what has no-map is in no bank."""
+        def found(*fixed):
+            return inventory(blob(*fixed, nodes=[memory(wide(0, 0))]))
+
+        firmware = ("firmware", {"reg": wide(8 * PAGE, 0x800), "no-map": b""}, [])
+        high = {"source": "reading", "base": BANK, "size": CAPACITY}
+        rows = [{**high, "base": 8 * PAGE + 0x800, "size": 3 * PAGE}, {**high, "base": 20 * PAGE, "size": 0},
+                {**high, "base": 30 * PAGE + 1, "size": PAGE}, high]
+        plan = {**self.plan, "dynamic": [], "bank": rows, "log": {**self.plan["log"], "base": 9 * PAGE}}
+        report, _ = build(found(firmware), plan)
+        self.assertEqual([(bank["source"], bank["base"], bank["size"]) for bank in report["banks"]],
+                         [("bank[3] (reading)", BANK, CAPACITY), ("bank[0] (reading)", 9 * PAGE, 2 * PAGE)])
+        for base in (8 * PAGE, 11 * PAGE, 20 * PAGE, 30 * PAGE):
+            self.reject("log: outside DRAM", found=found(firmware), **{**plan, "log": {**plan["log"], "base": base}})
+        for base, size, flags, reason in ((20 * PAGE, PAGE, {}, "fixed range outside known memory"),
+                                          (8 * PAGE, PAGE, {"no-map": b""}, "fixed range partly outside memory"),
+                                          (BANK - PAGE, 2 * PAGE, {"no-map": b""}, "fixed range partly outside"),
+                                          (BANK + CAPACITY - PAGE, 2 * PAGE, {}, "fixed range partly outside")):
+            with self.subTest(base=base, size=size):
+                self.reject(reason, found=found(("other", {"reg": wide(base, size), **flags}, [])), **plan)
+        # XNU hears about its own bank as it is, and the firmware looks for exactly this one.
+        for row in ({**high, "base": BANK - 0x800, "size": CAPACITY + 0x800}, {**high, "size": CAPACITY + 0x1000}):
+            self.reject("no whole 16 KiB pages", found=found(), **{**plan, "bank": [*rows[:3], row]})
+        for size in (-1, None, False, "0"):
+            self.reject("size: invalid", found=found(), **{**plan, "bank": [{**high, "size": size}]})
+
     def test_no_output_for_invalid_or_unlabelled_input(self):
         with tempfile.TemporaryDirectory() as out:
             folder = Path(out)
