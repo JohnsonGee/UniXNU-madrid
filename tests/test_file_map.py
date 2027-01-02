@@ -13,9 +13,11 @@ import subprocess
 import tempfile
 import unittest
 
-from storage_fixture import PAGE, Device, Disk, Extent, Table, contents, entry, file_map, load, table, witness
+from sequence import PACKAGE
+from storage_fixture import (PAGE, Device, Disk, Extent, Table, contents, entry, file_map, file_pass, load, table,
+                             witness)
 
-OK, FORMAT, DIGEST, READ, PARTITION, FLAGS, HOLE, OVERLAP, OUTSIDE, CHANGED = range(10)
+OK, FORMAT, DIGEST, READ, PARTITION, FLAGS, HOLE, OVERLAP, OUTSIDE, CHANGED, HEAD, PASS, OTHER = range(13)
 DONE, GONE = 0, 2
 LAST, MERGED, UNWRITTEN = 1, 0x1000, 0x800  # flags of FIEMAP
 BLOCK = 4096
@@ -35,12 +37,12 @@ class Base(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temp.cleanup)
         cls.code = code = load(temp.name, ["StorageDisk", "Sha256", "FileMap"],
-                               ["mdr_disk_read", "mdr_disk_present", "mdr_sha256_start", "mdr_sha256_add", "mdr_sha256_end",
-                                "mdr_file_open"])
+                               ["mdr_disk_read", "mdr_disk_present", "mdr_sha256_start", "mdr_sha256_add",
+                                "mdr_sha256_end", "mdr_file_open"])
         code.mdr_disk_read.argtypes = [POINTER(Disk), c_uint64, c_uint64, c_char_p, Sink, c_void_p, POINTER(c_uint64)]
         code.mdr_disk_present.argtypes, code.mdr_disk_present.restype = [POINTER(Disk)], c_bool
         code.mdr_file_open.argtypes = [POINTER(Disk), POINTER(Extent), c_uint32, c_void_p, c_char_p, POINTER(Table),
-                                       c_char_p, c_size_t]
+                                       c_char_p, c_size_t, c_char_p, c_size_t]
 
     def use(self, unit, name, block=BLOCK):
         """Start a device with this unit and one for the system, and look the partition up."""
@@ -53,19 +55,23 @@ class Base(unittest.TestCase):
         names = [bytes(memoryview(p.name)).decode("utf-16-le").rstrip("\0") for p in self.found.list[:self.found.count]]
         self.partition = self.found.list[names.index(name)]
 
-    def make(self, pieces, blocks, **fields):
-        """The map that the other system would write now"""
+    def renew(self, data):
+        """The pass that the other system would write now for this map"""
         (unit, size), (system, _) = self.units[0], self.units[4]
         part = unit[self.partition.first * size:(self.partition.first + self.partition.blocks) * size]
         vbmeta = [system[first * BLOCK:(last + 1) * BLOCK] for first, last in VBMETA.values()]
-        fields = {"witness": witness(part, *vbmeta), **fields}
-        return file_map(self.found, self.partition, pieces, blocks, **fields)
+        return file_pass(data, witness(part, *vbmeta))
 
-    def open(self, data, room=None, size=None):
-        disk = Disk()
+    def make(self, pieces, blocks, **fields):
+        """The map that the other system would write for this file, with a pass"""
+        data = file_map(self.found, self.partition, pieces, blocks, **fields)
+        return data, self.renew(data)
+
+    def open(self, both, room=None):
+        disk, (data, permit) = Disk(), both
         disk.keep = (Extent * (len(data) // 24 if room is None else room))()
         return self.code.mdr_file_open(disk, disk.keep, len(disk.keep), self.device.queue, self.page, Table(), data,
-                                       len(data) if size is None else size), disk
+                                       len(data), permit, len(permit)), disk
 
     def read(self, disk, first, blocks):
         taken, done = bytearray(), c_uint64()
@@ -101,8 +107,11 @@ class FileMap(Base):
         return self.make(self.pieces if pieces is None else pieces, blocks, **fields)
 
     def assert_fault(self, fault, *args, **fields):
-        got, disk = self.open(self.map(*args, **fields))
-        self.assertEqual(got, fault, (args, fields))
+        self.assert_refused(fault, self.map(*args, **fields))
+
+    def assert_refused(self, fault, both):
+        got, disk = self.open(both)
+        self.assertEqual(got, fault)
         # Nothing can be read through what was refused.
         self.assertEqual((disk.blocks, disk.count, self.code.mdr_disk_present(disk)), (0, 0, False))
 
@@ -176,8 +185,8 @@ class FileMap(Base):
         self.assertEqual(self.open(self.map(flags=LAST | MERGED))[0], OK)
 
     def test_header_refused(self):
-        for fields in ({"magic": b"MDRFILE2"}, {"reserved": 1}, {"count": 5}, {"count": 7}, {"count": 0},
-                       {"count": 2**32 - 1}, {"tail": b"\0"}, {"tail": bytes(24)}):
+        for fields in ({"magic": b"MDRFILE1"}, {"count": 5}, {"count": 7}, {"count": 0}, {"count": 2**32 - 1},
+                       {"tail": b"\0"}, {"tail": bytes(24)}):
             self.assert_fault(FORMAT, **fields)
         self.assert_fault(FORMAT, [])
         for name in ("disk", "partition"):
@@ -189,22 +198,62 @@ class FileMap(Base):
         self.assert_fault(PARTITION, partition=bytes(self.found.list[0].id))
         for fields in ({"first": 42}, {"first": 40}, {"last": 119}, {"last": 121}, {"block_bytes": 512}):
             self.assert_fault(PARTITION, **fields)
-        data = self.map()
-        self.assertEqual(self.open(data, room=6)[0], OK)
-        self.assertEqual(self.open(data, room=5)[0], FORMAT)
+        data, permit = both = self.map()
+        self.assertEqual(self.open(both, room=6)[0], OK)
+        self.assertEqual(self.open(both, room=5)[0], FORMAT)
         for size in range(len(data)):
-            self.assertEqual(self.open(data, size=size)[0], FORMAT)
-        for missing in range(6):
-            words = [Disk(), (Extent * 6)(), self.device.queue, self.page, Table(), data]
+            self.assertEqual(self.open((data[:size], permit))[0], FORMAT)
+        for missing in range(7):
+            words = [Disk(), (Extent * 6)(), self.device.queue, self.page, Table(), data, permit]
             words[missing] = None
-            self.assertEqual(self.code.mdr_file_open(*words[:2], 6, *words[2:], len(data)), FORMAT)
+            self.assertEqual(self.code.mdr_file_open(*words[:2], 6, *words[2:6], len(data), words[6], len(permit)),
+                             PASS if missing == 6 else FORMAT)
 
     def test_damage(self):
-        data = self.map()
+        data, permit = self.map()
         for at in range(len(data)):
             damaged = bytearray(data)
             damaged[at] ^= 1 << at % 8
-            self.assertIn(self.open(bytes(damaged))[0], (FORMAT, DIGEST))
+            self.assertIn(self.open((bytes(damaged), permit))[0], (FORMAT, DIGEST))
+
+    def test_head(self):
+        """The witness has to cover every checkpoint. On zoned flash they can be further behind."""
+        self.assert_fault(HEAD, head=0)
+        self.assert_fault(HEAD, head=8193)                # one block more than 32 MiB
+        self.assert_fault(HEAD, head=2**32 - 1)
+        self.assert_fault(PARTITION, head=81)             # of 80
+        self.assertEqual(self.open(self.map(head=80))[0], OK)
+
+    def test_pass(self):
+        """The map stays and the pass is made for each switch. It has to be whole, of now and for this map."""
+        data, first = self.map()
+        self.assertEqual(self.open((data, first))[0], OK)
+        # The other system ran, and wrote something outside of the file.
+        self.units[0][0][(41 + 60) * BLOCK] ^= 1
+        self.assert_refused(CHANGED, (data, first))
+        second = self.renew(data)
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.open((data, second))[0], OK)
+        # Cut off while it was written: the old one is there in part, or nothing behind the new part
+        for size in range(len(second)):
+            self.assert_refused(PASS, (data, second[:size]))
+            self.assert_refused(PASS, (data, second[:size].ljust(len(second), b"\0")))
+            if second[size:] != first[size:] and second[:size] != first[:size]:
+                self.assert_refused(PASS, (data, second[:size] + first[size:]))
+        for at in range(len(second)):
+            damaged = bytearray(second)
+            damaged[at] ^= 1 << at % 8
+            self.assert_refused(PASS, (data, bytes(damaged)))
+        for other in (second + b"\0", file_pass(data, second[72:], b"MDRPASS2"), data[:104], b""):
+            self.assert_refused(PASS, (data, other))
+
+    def test_other_map(self):
+        """A pass is for one map. Another with the same file system and the same places needs its own."""
+        data, permit = self.map()
+        for other in (self.map(self.pieces[:-1], 13), self.map(flags=LAST), self.map(head=2)):
+            self.assert_refused(OTHER, (data, other[1]))
+            self.assert_refused(OTHER, (other[0], permit))
+            self.assertEqual(self.open(other)[0], OK)
 
     def test_lost_link(self):
         data = self.map()
@@ -230,7 +279,7 @@ class FileMap(Base):
         self.assertEqual(self.open(data)[0], READ)
 
     def test_witness(self):
-        """A map ends with any change of the places that a mounted file system or an update would change."""
+        """A pass ends with any change of the places that a mounted file system or an update would change."""
         data = self.map()
         userdata, system = self.units[0][0], self.units[4][0]
         for unit, at in ((userdata, 41 * BLOCK), (userdata, 121 * BLOCK - 1), (system, 7 * BLOCK),
@@ -248,7 +297,7 @@ class FileMap(Base):
         a, b = (slice(first * BLOCK, (last + 1) * BLOCK) for first, last in VBMETA.values())
         system[a], system[b] = system[b], system[a]
         self.assertEqual(self.open(data)[0], CHANGED)
-        self.assert_fault(CHANGED, witness=bytes(32))
+        self.assert_refused(CHANGED, (data[0], file_pass(data[0], bytes(32))))
 
     def test_places_of_the_witness(self):
         """A partition that is missing or there twice proves nothing."""
@@ -284,18 +333,24 @@ class FileMap(Base):
         self.assertEqual(self.open(data)[0], OK)
 
     def test_many_extents(self):
-        """As many pieces as a map can have, none next to the one before it in the file"""
-        count = 65536
+        """As many pieces as a map can have, none next to the one before it in the file. Each is read back."""
+        count = 524288
+        self.assertIn(f"MDR_FILE_EXTENTS = {count},", (PACKAGE / "links/FileMap.h").read_text("utf8"))
         unit = contents(table([entry("userdata", 64, 64 + 2 * count)], 2 * count + 128, 512), 512, 6)
         self.use(unit, "userdata", 512)
-        places = random.Random(7).sample(range(2 * count), count)
+        places = list(range(0, 2 * count, 2))
+        random.Random(7).shuffle(places)
         pieces = [(i, place, 1) for i, place in enumerate(places)]
         fault, disk = self.open(self.map(pieces, count))
         self.assertEqual((fault, disk.count), (OK, count))
-        for first in (0, 1, 12345, 40000, count - 30):
-            expected = b"".join(bytes(unit[(64 + p) * 512:(65 + p) * 512]) for p in places[first:first + 30])
-            self.assertEqual(self.read(disk, first, 30), (DONE, expected))
-        pieces[40000] = (40000, places[50000], 1)
+        result, data = self.read(disk, 0, count)
+        self.assertEqual((result, len(data)), (DONE, count * 512))
+        view = memoryview(unit)
+        self.assertTrue(all(data[i * 512:(i + 1) * 512] == view[(64 + p) * 512:(65 + p) * 512]
+                            for i, p in enumerate(places)))
+        for first in (0, 1, 12345, 400000, count - 1):
+            self.assertEqual(self.read(disk, first, 1), (DONE, data[first * 512:(first + 1) * 512]))
+        pieces[40000] = (40000, places[500000], 1)
         self.assertEqual(self.open(self.map(pieces, count))[0], OVERLAP)
 
 
@@ -382,8 +437,9 @@ class Ext4(Base):
             self.debugfs(command)
             self.attach()
             self.assertEqual(self.open(sealed)[0], CHANGED)
-        # Without the witness the old map would read the bytes of the other file.
-        taken, disk = self.open(self.make(pieces, blocks, flags=flags))
+        # A new pass without a look at the file would read the bytes of the other one. So the pass must not be made
+        # before the file was compared with the map.
+        taken, disk = self.open((sealed[0], self.renew(sealed[0])))
         self.assertEqual(taken, OK)
         self.assertNotEqual(self.read(disk, 0, 1)[1], (self.out / "disk").read_bytes()[:BLOCK])
         pieces, blocks, flags = self.extents("other")

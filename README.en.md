@@ -16,7 +16,7 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 
 - **K4 has passed.** The kernel and the system components of V57AP [prelink on macOS](docs/prelink-check.md) without a gap.
 - **K5 has passed.** The same kernel [starts in QEMU](docs/virtual-board.md), enters IOKit and matches the board services. Both passed in [one run](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511).
-- **The current stage is [M3, storage and system start](docs/roadmap.md#m3-存储与系统启动).** S4 has passed: in QEMU, the kernel authenticates the system volume of iOS 27.0.1 on a virtual disk, mounts it read-only and [starts its original `launchd`](docs/system-volume.md). That runs more than twenty boot tasks and then stops, because there is no data volume. Next are S5.3 and S5, a data volume that can be written safely.
+- **The current stage is [M3, storage and system start](docs/roadmap.md#m3-存储与系统启动).** S4 has passed: in QEMU, the kernel authenticates the system volume of iOS 27.0.1 on a virtual disk, mounts it read-only and [starts its original `launchd`](docs/system-volume.md). That runs more than twenty boot tasks and then stops, because there is no data volume. Next is S5, a data volume that can be written safely.
 - **The start on a phone in M2 has not been done.** It needs a test device.
 
 `main` often takes in work in progress. It has to build and pass the tests first, which does not mean that a feature is finished. The status above and the [checklist](docs/roadmap.md) say what is.
@@ -35,13 +35,13 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 | Boot memory | [64 fixed reservations and 12 dynamic requests](docs/memory-map.md) identified; [Apple device tree generated and read back](docs/boot-layout.md) with a synthetic layout | Confirm DRAM banks, dynamic placements and framebuffer |
 | UEFI and DarwinBoot | Reproducible build; [menu and ARM64 guest handoff in QEMU](docs/testing.md) with memory, framebuffer, 16 KiB page and timer interrupt checks | Temporary boot on a phone |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
-| Dual boot installation | [Design settled](docs/install.md): iOS lives in one large file of the data partition and the partition table stays as it is. The place of the file was checked in a virtual machine | Separate the map from the witness of a switch (S5.3), write the installer |
+| Dual boot installation | [Design settled](docs/install.md): iOS lives in one large file of the data partition and the partition table stays as it is. The place of the file was checked in a virtual machine, and the [checks at the start](docs/storage.md#切换凭据s53) are written | Write the installer |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
 | Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present. [Prelinked, it starts in QEMU](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511) and matches the board services, then [starts `launchd`](docs/system-volume.md) | Assemble an image for a temporary boot (B3) |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The current work is [S5.3: keep the map of a file apart from the witness of a switch](docs/roadmap.md#数据卷与断电保护). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
+The current work is [S5: a data volume on disposable media](docs/roadmap.md#数据卷与断电保护). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

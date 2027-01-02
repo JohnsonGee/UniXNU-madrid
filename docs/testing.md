@@ -21,7 +21,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **只读磁盘**（`storage_disk`、`block_device`）：把合成的分区变成[磁盘](storage.md#只读磁盘s2)，用模拟的 IOKit 发布，逐块读回。检查写入、越界、并发、断开和每一步失败。
 - **摘要树**（`hash_tree`）：用 Python 做[摘要树](system-volume.md#认证系统卷s4)，再用内核的代码读取。任意一位改动、换位置、换树根、读取失败或链路断开时，改过的块都不能交出去。
 - **虚拟系统盘**（`virtual_storage`）：用模拟的寄存器检查 [QEMU 存储控制器](system-volume.md)的启动，让每一次访问依次出错；再用自造的镜像做一张盘，按分区逐字节读回。
-- **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的范围表失效](storage.md#文件归属s52)。
+- **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
