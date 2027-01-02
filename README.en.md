@@ -29,7 +29,7 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 | Storage | Controller start, takeover of the firmware's link, read requests, [partition tables, a read-only block device and a disk in a file of the data partition](docs/storage.md) checked on made-up data, [system volume authenticated and `launchd` started](docs/system-volume.md) in QEMU, with a [writable data volume that survives losses of power](docs/data-volume.md) | Compare capacity and partition table with a phone (S3) |
 | USB, PCIe | Controller start | Drivers of iOS, Wi-Fi firmware |
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
-| Amplifiers, haptics | Power and identification | Setup and audio path |
+| Amplifiers, haptics | Power and identification. [Timed pulses of the motor](docs/haptic.md) (Chinese), simulated only | Setup of the amplifiers and audio path, waves of the vendor for the motor |
 | GPU | Start and command submission in the [common repository](https://github.com/JohnsonGee/UniXNU-sm8975-common) | Integration here |
 | Build inputs | [2,349 board properties](docs/stock-diff.md) matched; [hashes of the stock tree and 40 charging modules](docs/firmware-inputs.md) verified | Check the other V57AP components and pin both trust cache digests |
 | Boot memory | [64 fixed reservations and 12 dynamic requests](docs/memory-map.md) identified; [Apple device tree generated and read back](docs/boot-layout.md) with the [memory banks read on a phone](docs/phone-image.md) | Compare them at a start on the phone |
