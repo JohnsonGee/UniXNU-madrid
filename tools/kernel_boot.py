@@ -15,7 +15,8 @@ temporary folder. Needs qemu-system-aarch64, mtools and dtc.
 With --disk and --root the kernel has to mount that volume, too. docs/system-volume.md says how to make the disk. XNU
 then refuses a volume that is not authenticated, so this panic is the expected end. With --roots and --data both volumes
 of iOS have to be authenticated, and launchd has to go through its boot tasks with a volume for data from
-tools/data_volume.py, which the machine writes to (S5). Then launchd ends itself, which is the expected end.
+tools/data_volume.py, which the machine writes to (S5). Then it has to start the first services and go on. No panic is
+expected there.
 
 Exit status: 0 passed, 1 the boot failed, 2 wrong arguments, 3 nothing was started, 4 the time was over.
 """
@@ -89,10 +90,12 @@ STARTED = (
     ("XNU did not load launchd", r"load_init_program: attempting to load /sbin/launchd$"),
     ("launchd wrote nothing", r"com\.apple\.xpc\.launchd\|.*: Darwin Bootstrapper Version \d"),
     ("launchd did not get to its last boot task",
-     r"com\.apple\.xpc\.launchd\|.* \(init-exclavekit\) .*: Doing boot task$"))
-# The panics that have to follow. launchd ends itself with SIGABRT after the last boot task. Why is not known yet (S6).
+     r"com\.apple\.xpc\.launchd\|.* \(init-exclavekit\) .*: Doing boot task$"),
+    ("launchd did not finish the early boot", r"com\.apple\.xpc\.launchd\|.*: Early boot complete\."),
+    # Every service begins as xpcproxy. XNU tells once per process that it has its own part of the shared libraries.
+    ("launchd started no service", r"xpcproxy\[\d+\] triggered unnest of range "))
+# The panic that has to follow if nothing is authenticated
 UNSEALED = re.compile(r"rootvp not authenticated after mounting")
-ABORTED = re.compile(r"initproc exited -- exit reason namespace 2 subcode 0x6 ")
 # How UniXNU names the volume that becomes the root, as IOFindBSDRoot of XNU reads it
 MATCHING = ("<dict><key>IOProviderClass</key><string>IOMedia</string><key>IOPropertyMatch</key><dict><key>UUID</key>"
             "<string>{}</string></dict></dict>\0")
@@ -225,11 +228,6 @@ def latest(size, base):
     return (end + BLOCK - 1) // BLOCK * BLOCK + base % BLOCK
 
 
-def end(data):
-    """The panic that is expected once everything else was there."""
-    return ABORTED if data else UNSEALED
-
-
 def absent(lines, steps, **known):
     """The reason of the first step that is missing, or None."""
     rest = iter(lines)
@@ -245,7 +243,7 @@ def judge(lines, base, root=None, data=None):
     """The exit status and its reason. Before the time is over, LATE means that nothing is decided yet.
 
     root is the UUID of the volume that has to become the root. data is the one of the volume for data. With both,
-    launchd has to start."""
+    launchd has to start its services, and no panic is expected."""
     found = boots(lines)
     if not found:
         return LATE, "the firmware wrote nothing"
@@ -255,7 +253,7 @@ def judge(lines, base, root=None, data=None):
     if root and (damage := next(filter(None, map(DAMAGE.search, lines)), None)):
         # APFS can go on with an older state of the volume.
         return FAILED, damage[0]
-    if boot.failure and not (root and driver and not missing and end(data).search(boot.failure)):
+    if boot.failure and not (root and not data and driver and not missing and UNSEALED.search(boot.failure)):
         return FAILED, f"{boot.failure} (after the stage {boot.stage}{missing and ', ' + missing or ''})"
     if len(found) > 1:
         return FAILED, f"it started again after the stage {boot.stage}"
@@ -271,8 +269,7 @@ def judge(lines, base, root=None, data=None):
     if driver and missing:
         return LATE, missing
     if driver and data:
-        return PASSED, "launchd went through its boot tasks with a volume for data" + (
-            ", and then ended itself" if boot.failure else "")
+        return PASSED, "launchd went through its boot tasks with a volume for data and started services"
     if driver and root:
         return PASSED, "XNU mounted the volume" + (", and refused it because it is not authenticated"
                                                    if boot.failure else "")
@@ -315,7 +312,7 @@ def watch(machine, base, seconds, settle, root=None, data=None, until=None):
         if ended and status != FAILED:
             machine.reader.join()
             return lines, (FAILED, f"the machine ended, {machine.reason or 'without a reason'}. Before: {reason}")
-        if status == FAILED or root and any(map(end(data).search, lines)):
+        if status == FAILED or root and any(map(UNSEALED.search, lines)):
             return rest(machine), (status, reason)
         if status == PASSED:
             passed = passed or now

@@ -16,7 +16,7 @@
 
 - **K4 已通过。** 内核和 V57AP 的系统组件[在 macOS 上预链接成功](docs/prelink-check.md)，没有缺口。
 - **K5 已通过。** 同一个内核[在 QEMU 中启动](docs/virtual-board.md)，进入 IOKit 并匹配到板级服务。两项在[同一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)里完成。
-- **现在进行 [M3：存储与系统启动](docs/roadmap.md#m3-存储与系统启动)。** S4 已通过：在 QEMU 里，内核从虚拟磁盘认证并只读挂载 iOS 27.0.1 的系统卷，[原厂的 `launchd` 已经启动](docs/system-volume.md)。S5 也已通过：`launchd` 在[可写的数据卷](docs/data-volume.md)上走完全部开机任务；写入时随机断电、把卷写满后，已确认的数据都在。剩下的 S3 和 S6 需要测试机。
+- **现在进行 [M3：存储与系统启动](docs/roadmap.md#m3-存储与系统启动)。** S4 已通过：在 QEMU 里，内核从虚拟磁盘认证并只读挂载 iOS 27.0.1 的系统卷，[原厂的 `launchd` 已经启动](docs/system-volume.md)。S5 也已通过：`launchd` 在[可写的数据卷](docs/data-volume.md)上走完全部开机任务，并开始[启动系统服务](docs/system-volume.md#开机任务之后)；写入时随机断电、把卷写满后，已确认的数据都在。剩下的 S3 和 S6 需要测试机。
 - **M2 的真机启动还没有做。** 它需要测试机。
 
 `main` 会经常并入进行中的工作。并入前要能构建并通过测试，但这不表示功能已经完成，以上面的状态和[任务清单](docs/roadmap.md)为准。

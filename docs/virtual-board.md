@@ -197,7 +197,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
 2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
-3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过，再给 `--roots` 和[数据盘](data-volume.md) `--data` 时，还要让 `launchd` 走完开机任务。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过，再给 `--roots` 和[数据盘](data-volume.md) `--data` 时，还要让 `launchd` 走完开机任务并启动服务。
 4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
 | 退出码 | 含义 |
@@ -309,7 +309,7 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 
 ## 未知项
 
-- **`launchd` 开机任务之后的部分。** 原厂的 `launchd` 已[从虚拟磁盘启动](system-volume.md)，有[数据卷](data-volume.md)时走完开机任务，然后自己退出。之后的用户态和触控以外的驱动都没有验证。
+- **系统服务。** 原厂的 `launchd` 已[从虚拟磁盘启动](system-volume.md)，有[数据卷](data-volume.md)时走完开机任务，再[启动系统服务](system-volume.md#开机任务之后)。这些服务能不能正常工作、触控以外的驱动，都没有验证。
 - **运行机的负载**会不会超过放大后的[计时上限](#计时上限)。本机在 10 个编译任务同时运行时通过，Intel 运行机上通过一次。
 
 ## 改动内核时要知道的

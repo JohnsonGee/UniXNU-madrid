@@ -65,7 +65,7 @@ UFS 芯片有自己的缓存，写入完成不等于断电后还在。[StorageQu
 2. 每个请求都必须落在 `ios_data` 或 `mdr_marks` 的第一块里。把记录重放到新盘上，要与最后的盘逐字节相同，所以记录没有遗漏，`before` 和 `after` 也没有变。
 3. 按记录生成断电后的盘。断电点一半随机选，一半选在两次清空缓存之间。缓存里没落盘的块各自随机保留任一版本，或者全部丢失，也会打乱次序。用我们自己的 APFS 读取代码打开每一张盘，核对到最后确认的那一轮。
 4. 从其中一些盘重新启动 XNU。它必须找到同样的内容，再写 5 轮，期间再断电。
-5. 最后一张盘交给 `launchd`，走完开机任务。再把卷写满，`launchd` 仍要走完，之后空间能全部释放。
+5. 最后一张盘交给 `launchd`，走完开机任务并启动第一个服务。再把卷写满，`launchd` 仍要做到，之后空间能全部释放。
 
 **对照组防止测试自己失灵：** 假设芯片对“清空缓存”只回答、不执行，同样的断电点必须有一部分查出丢失，少于四分之一就算测试失败。
 
@@ -94,6 +94,8 @@ python3 tools/data_test.py kernel.macho --report k4/report.json --firmware build
 
 最后两行的盘依次相连：断电、重新启动、`launchd`、写满、`launchd`、释放，内容始终都在。
 
+补上[内核缺少的系统参数](system-volume.md#内核缺少的系统参数)之后，当天又用新内核 `51d9e954…e14e` 重测：100 次断电和重新启动后的 100 次都没有丢失，`launchd` 从断电后的盘和写满的盘都能启动第一个服务。
+
 Apple 的 `fsck_apfs` 在 macOS 26 上检查了 `apfs.py` 写出的卷，没有发现问题；macOS 挂载后，3,000 多个文件的内容、权限、时间和扩展属性都与写入的相同。
 
 **GitHub 的 Intel Mac 已复验自造系统卷的全部步骤**，内核也在那里编译和预链接，见[日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53247145022/job/164895861580)：8,523 个写请求没有越界，300 次断电没有丢失，对照组查出 246 次，3 次重新启动都找回全部内容。那里没有 Apple 的系统镜像，所以 `launchd` 这一行只有 Linux 上的结果。同一次运行里 Apple 芯片的任务没有分到主机，一步也没有执行。
@@ -110,7 +112,6 @@ python3 tools/check.py data_volume storage_queue storage_disk block_device links
 
 ## 还没有解决的
 
-- **`launchd` 走完开机任务后自己退出。** 日志是 `initproc exited -- exit reason namespace 2 subcode 0x6`，即 `SIGABRT`，没有说明原因。有没有数据卷、怎样挂载都一样。之后的启动属于 [S6](roadmap.md#m3-存储与系统启动)。
 - **数据没有加密。** 手机上的数据卷需要自己的加密方案。
 - **真实的 UFS 芯片没有测过。** 这里的断电规则来自 UFS 和 SCSI 的规范。芯片如果不遵守，只有在测试机上才能发现。
 - **数据卷还没有放进 Android 的文件里。** [范围表](storage.md#文件里的磁盘s51)目前只用来读，写入要等安装工具和 [I1.2](roadmap.md#m7-安装更新与恢复)。

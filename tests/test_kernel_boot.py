@@ -59,7 +59,9 @@ LAUNCHD = ["MdrBlockDevice: the volume on device 14,4 is authenticated",
            "apfs_log_op_with_proc:3279: disk4s1 mount-complete volume Data, requested by: init (pid 1)",
            "load_init_program: attempting to load /sbin/launchd",
            "com.apple.xpc.launchd|2027-01-01 00:00:00.000000 <Notice>: Darwin Bootstrapper Version 7.0.0: made up",
-           "com.apple.xpc.launchd|2027-01-01 00:00:01.000000 (init-exclavekit) <Notice>: Doing boot task"]
+           "com.apple.xpc.launchd|2027-01-01 00:00:01.000000 (init-exclavekit) <Notice>: Doing boot task",
+           "com.apple.xpc.launchd|2027-01-01 00:00:02.000000 (boot) <Notice>: Early boot complete. Continuing",
+           "xpcproxy[30] triggered unnest of range 0x1ee000000->0x1f2000000 of DYLD shared region in VM map 0x1"]
 ABORTED = ("panic(cpu 0 caller 0xfffffe0007040000):  initproc exited -- exit reason namespace 2 subcode 0x6 "
            "description: none")
 UNSEALED = "panic(cpu 0 caller 0xfffffe0007040000): rootvp not authenticated after mounting @bsd_init.c:1094"
@@ -153,16 +155,16 @@ class Root(unittest.TestCase):
         self.assertEqual((status, reason), (tool.FAILED, "Container corruption detected by obj:1!"))
 
     def test_launchd(self):
-        """Authenticated volumes are not enough, launchd has to write its line. Only one panic is expected then."""
+        """Authenticated volumes are not enough, launchd has to start services. No panic is expected then."""
         def judge(*lines):
             return tool.judge([*LOADER, XNU, DRIVER, *lines], CACHE, ROOT_ID, DATA_ID)
-        good = "launchd went through its boot tasks with a volume for data"
-        self.assertEqual(judge(*MOUNT, *LAUNCHD), (tool.PASSED, good))
-        self.assertEqual(judge(*MOUNT, *LAUNCHD, ABORTED), (tool.PASSED, good + ", and then ended itself"))
+        self.assertEqual(judge(*MOUNT, *LAUNCHD), (
+            tool.PASSED, "launchd went through its boot tasks with a volume for data and started services"))
         reasons = ["the volume was not authenticated", "SystemOS was not mounted",
                    "the mount of SystemOS did not finish", "SystemOS was not authenticated",
                    "the volume for data was not mounted", "the mount of the volume for data did not finish",
-                   "XNU did not load launchd", "launchd wrote nothing", "launchd did not get to its last boot task"]
+                   "XNU did not load launchd", "launchd wrote nothing", "launchd did not get to its last boot task",
+                   "launchd did not finish the early boot", "launchd started no service"]
         for at, reason in enumerate(reasons):
             for lines in (LAUNCHD[:at], LAUNCHD[:at] + LAUNCHD[at + 1:]):
                 with self.subTest(reason, lines=len(lines)):
@@ -171,8 +173,7 @@ class Root(unittest.TestCase):
                         status, text = judge(*MOUNT, *lines, panic)
                         self.assertEqual(status, tool.FAILED)
                         self.assertIn(reason, text)
-        for panic in (UNSEALED, PANIC, ABORTED.replace("0x6", "0xb"), ABORTED.replace("namespace 2", "namespace 18"),
-                      ABORTED.replace("initproc", "tzinit")):
+        for panic in (UNSEALED, PANIC, ABORTED):
             with self.subTest(panic):
                 self.assertEqual(judge(*MOUNT, *LAUNCHD, panic)[0], tool.FAILED)
         self.assertEqual(self.judge(*MOUNT, *LAUNCHD, ABORTED)[0], tool.FAILED)
@@ -420,13 +421,17 @@ class Boot(unittest.TestCase):
         # One trust cache of version 2 with one entry
         trust.write_bytes(struct.pack("<3I16xI20s4B", 1, 8, 2, 1, b"made up", 2, 0, 0, 0))
         options = "--disk", disk, "--root", ROOT_ID, "--roots", roots, "--trust-cache", trust, "--data", data
-        text = "\r\n".join([XNU, DRIVER, *MOUNT, *LAUNCHD, ABORTED, "\1\1the end"]) + "\r\n"
+        text = "\r\n".join([XNU, DRIVER, *MOUNT, *LAUNCHD]) + "\r\n"
         text = text.replace(DATA_ID, str(tool.identity()).upper())
-        status, out = self.boot(text, *options, settle=300)
+        status, out = self.boot(text, *options)
         self.assertEqual(status, tool.PASSED, out)
+        self.assertRegex(out.splitlines()[-1], "^K5: passed: launchd went through .* and started services$")
+        ended = f"{text}{ABORTED}\r\n\1\1the end\r\n"
+        status, out = self.boot(ended, *options, settle=300)
+        self.assertEqual(status, tool.FAILED, out)
         self.assertIn("| the end\n", out)
-        self.assertRegex(out.splitlines()[-1], "^K5: passed: launchd went through .*, and then")
-        status, out = self.boot(text.replace(LAUNCHD[3], ""), *options)
+        self.assertRegex(out.splitlines()[-1], "initproc exited")
+        status, out = self.boot(ended.replace(LAUNCHD[3], ""), *options)
         self.assertEqual(status, tool.FAILED, out)
         self.assertRegex(out.splitlines()[-1], "SystemOS was not authenticated")
         trust.write_bytes(trust.read_bytes()[:-1])

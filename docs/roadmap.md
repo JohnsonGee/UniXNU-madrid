@@ -7,7 +7,7 @@
 
 ## 从哪里开始
 
-**M1 已完成，[M3](#m3-存储与系统启动) 里不需要真机的任务也都做完了。** 在 QEMU 里，内核认证 iOS 27.0.1 的系统卷，[启动原厂的 `launchd`](system-volume.md)，并让它在[可写的数据卷](data-volume.md)上走完开机任务，断电后已确认的数据都在。剩下的 S3 和 S6 要用测试机。M1 的内核已在 macOS 上[预链接](prelink-check.md)，并在 [QEMU 虚拟板](virtual-board.md)上进入 IOKit、匹配到板级服务，见[同一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)。M2 里的 B3 已经能[离线生成启动镜像](phone-image.md)，给真机用的还缺从手机读取的内存段（B3.3）。L0 不需要真机，也可以开始，其余等测试机。
+**M1 已完成，[M3](#m3-存储与系统启动) 里不需要真机的任务也都做完了。** 在 QEMU 里，内核认证 iOS 27.0.1 的系统卷，[启动原厂的 `launchd`](system-volume.md)，并让它在[可写的数据卷](data-volume.md)上走完开机任务、开始[启动系统服务](system-volume.md#开机任务之后)，断电后已确认的数据都在。剩下的 S3 和 S6 要用测试机。M1 的内核已在 macOS 上[预链接](prelink-check.md)，并在 [QEMU 虚拟板](virtual-board.md)上进入 IOKit、匹配到板级服务，见[同一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)。M2 里的 B3 已经能[离线生成启动镜像](phone-image.md)，给真机用的还缺从手机读取的内存段（B3.3）。L0 不需要真机，也可以开始，其余等测试机。
 
 | 你熟悉的方向 | 可以先接的任务 | 入口和第一次检查 |
 | --- | --- | --- |

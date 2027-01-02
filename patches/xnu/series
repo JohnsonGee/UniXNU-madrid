@@ -4,3 +4,4 @@ virtual-storage-personality.patch
 pl011-serial-console.patch
 kernel-stack-shift.patch
 image4-without-monitor.patch
+lockdown-mode-public-state.patch

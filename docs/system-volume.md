@@ -8,7 +8,7 @@
 1. 系统卷以只读方式挂载为根卷（S4.1）。
 2. 每个读出的块都与[摘要树](#认证系统卷s4)比较，XNU 因此接受这个卷，再把 SystemOS 叠加在上面（S4）。
 3. 原厂的 `/sbin/launchd` 启动，依次执行开机任务，包括文件系统检查、挂载、数据保护和 FIPS 自检。
-4. 有了[数据卷](data-volume.md)，它走完全部开机任务，最后一项是 `init-exclavekit`，然后自己退出，原因还不清楚。没有数据卷时停在要写时区数据的 `tzinit`。
+4. 有了[数据卷](data-volume.md)，它走完全部开机任务，最后一项是 `init-exclavekit`，然后开始[启动系统服务](#开机任务之后)。没有数据卷时停在要写时区数据的 `tzinit`。
 
 ```text
 QEMU 的 UFS ── VirtualUfs ── 请求队列 ── 分区表 ── 摘要树 ── MdrBlockDevice ── IOStorageFamily ── APFS ── 根卷
@@ -135,8 +135,35 @@ python3 tools/check.py hash_tree block_device virtual_storage
 | 装入 `launchd` | `load_init_program: attempting to load /sbin/launchd` | `XNU did not load launchd` |
 | `launchd` 运行 | `com.apple.xpc.launchd\|… Darwin Bootstrapper Version 7.0.0` | `launchd wrote nothing` |
 | 开机任务走完 | `(init-exclavekit) … Doing boot task`，最后一项 | `launchd did not get to its last boot task` |
+| 早期启动完成 | `com.apple.xpc.launchd\|… Early boot complete.` | `launchd did not finish the early boot` |
+| 启动第一个服务 | `xpcproxy[28] triggered unnest of range …`，每个服务都从 `xpcproxy` 开始 | `launchd started no service` |
 
-**只有一种崩溃是预期的**：上面全部出现之后，`launchd` 自己以 `SIGABRT` 退出，日志是 `initproc exited -- exit reason namespace 2 subcode 0x6`。任何 `does not match its tree` 都算失败，不论出现在什么时候。
+之后还要观察 45 秒（`--settle`）。**这里没有预期的崩溃**，`launchd` 退出或内核崩溃都算失败。任何 `does not match its tree` 也算失败，不论出现在什么时候。
+
+## 开机任务之后
+
+最后一项开机任务之后，`launchd` 写出 `Early boot complete. Continuing system boot.`，开始启动系统服务。2027-01-02 在 Linux 上又运行了 5 分钟，`launchd` 没有退出，内核没有崩溃。它自己的日志在数据卷的 `log/com.apple.xpc.launchd/launchd.log`，停机后读出，有 53 种服务启动成功，包括 `SpringBoard`、`backboardd`、`logd`、`configd` 和 `runningboardd`。
+
+**这只说明它们被启动，不说明它们能工作。** 已经看到的问题：
+
+- `usermanagerd` 反复以 `SIGABRT` 退出，理由是 `Daemon failed to load persona manifest.`。它在数据卷上找不到用户清单。
+- `timed`、`nfcd`、`powerd` 等服务运行几秒到几分钟后以 `SIGKILL` 退出，记录的发送者是它们自己，原因没有查。
+- 128 MiB 的数据卷几分钟后只剩约 6 MiB。观察更久时要用更大的卷。
+- 虚拟板没有 GPU 和触控，所以没有桌面画面。
+
+### 内核缺少的系统参数
+
+`launchd` 曾经在最后一项开机任务之后自己以 `SIGABRT` 退出，日志没有原因。在它退出的那一刻用 QEMU 的调试接口停住，沿用户态的调用链找到了起点：`libsystem_darwin` 的 `os_lockdown_mode_enabled()` 读取系统参数 `security.mac.lockdown_mode_state_public`，读不到就中止程序。iOS 27.0.1 的内核有这一项，我们编译的公开 XNU 源码没有。
+
+[补丁](../patches/xnu/lockdown-mode-public-state.patch)补上它，值与已有的 `lockdown_mode_state` 相同，即 NVRAM 有没有打开“锁定模式”。iOS 还会拒绝一部分程序读取，这里不拒绝。**手机用同一份内核，会停在同一个地方**，所以这不是虚拟板专用的改动。
+
+[sysctls.py](../tools/sysctls.py) 比较两个内核的全部系统参数，不需要符号：
+
+```sh
+python3 tools/sysctls.py kernelcache.decompressed kernel.macho
+```
+
+iOS 27.0.1 的内核有 2,232 项，补上这一项之后还有 310 项我们没有。在 SystemOS 的共享库里能找到其中 71 项的名字，多数属于网络拥塞控制、性能计数和耗电统计。每个程序都要装入的 `/usr/lib/system` 里只剩一项，是调试选项 `vm.debug_range_enabled`。`CoreTime` 还会读取 `kern.monotonicclock_usecs`。程序读不到其余各项时怎样处理，没有逐个检查；共享库以外的程序和运行时拼出的名字也没有查。缺少会让程序中止的参数时，工具的退出码是 1。
 
 ## 坏镜像
 
@@ -176,7 +203,7 @@ python3 tools/check.py hash_tree block_device virtual_storage
 
 ## 还没有解决的
 
-- **`launchd` 走完开机任务后自己退出。** 见[数据卷](data-volume.md#还没有解决的)，之后的启动属于 [S6](roadmap.md#m3-存储与系统启动)。
+- **系统服务能不能工作。** 见[开机任务之后](#开机任务之后)。下一步是查清 `usermanagerd` 在数据卷上需要什么。在测试机上启动属于 [S6](roadmap.md#m3-存储与系统启动)。
 - **树根放进手机的启动镜像。** 现在只有虚拟板的设备树带树根，由 `kernel_boot.py` 写入。
 - **正式的 macOS 内核启动 `launchd`。** 工作流没有 Apple 的镜像，只用 `newfs_apfs` 自造的卷。S4.1 的挂载和拒绝坏盘[已经在那里通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53234324064/job/164854577132)；S4 在那里只检查认证和拒绝，[同样通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53239154791/job/164870106094)，但走不到 `launchd`。
 - **真机的看门狗。** APFS 引用的 `AppleARMWatchdogTimer` [没有放进镜像](prelink-check.md#apfs-指向看门狗的指针)。虚拟机不会走到那里，手机会。
