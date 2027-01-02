@@ -9,8 +9,7 @@ enum {
     GOOD,
     REFUSED,                          // Android is as it was. What was begun in the file can be done once more.
     WRONG_CALL,
-    STOPPED,                          // the data partition was stopped, so Android has to start again
-    STUCK                             // recovery may still have the entry of iOS. Android itself is not affected.
+    STOPPED                           // the data partition was stopped, so Android has to start again
 };
 
 int say(int code, const char *what);

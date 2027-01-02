@@ -207,3 +207,21 @@ enum MdrFileFault mdr_file_witness(struct MdrDisk *d, uint8_t witness[MDR_SHA256
     *d = (struct MdrDisk){.queue = q, .extents = extents};
     return examine(d, extents, room, q, page, table, map, bytes, NULL, witness);
 }
+
+_Static_assert(MDR_RECORD_MAP + MDR_MAP_BYTES <= MDR_RECORD_BYTES, "the longest map fits");
+
+enum MdrFileFault mdr_record_open(struct MdrDisk *d, struct MdrExtent *extents, uint32_t room,
+                                  struct MdrStorageQueue *q, uint8_t *page, struct MdrPartitionTable *table,
+                                  const void *record, size_t bytes)
+{
+    struct MdrFileHeader head;
+    const uint8_t *map = (const uint8_t *)record + MDR_RECORD_MAP;
+    if (!d || !record) return MDR_FILE_FORMAT;
+    *d = (struct MdrDisk){.queue = q, .extents = extents};
+    if (bytes < MDR_RECORD_MAP + sizeof(head)) return MDR_FILE_FORMAT;
+    if (__builtin_memcmp(record, "MDRPASS1", 8)) return MDR_FILE_PASS;
+    __builtin_memcpy(&head, map, sizeof(head));
+    const uint64_t length = sizeof(head) + (uint64_t)head.count * sizeof(struct MdrExtent);
+    if (length > bytes - MDR_RECORD_MAP) return MDR_FILE_FORMAT;
+    return mdr_file_open(d, extents, room, q, page, table, map, (size_t)length, record, sizeof(struct MdrFilePass));
+}

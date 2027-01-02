@@ -35,7 +35,7 @@
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用[手机的内存读数](docs/phone-image.md#从手机读取什么)[生成并回读 Apple 设备树](docs/boot-layout.md) | 在手机上启动时核对 |
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断；[手机用的固件](docs/phone-image.md)在按手机地址搭的虚拟机里通过 | 在真机上临时启动 |
 | 临时启动的准备 | 离线检查启动镜像；内核从第一条指令起[把阶段和崩溃写进重启后应当保留的内存](docs/boot-log.md)，在 QEMU 中逐处中断都能定位；导出日志时去掉标识；[测试前逐项核对](docs/first-boot.md) | 确认引导程序支持临时启动（B4） |
-| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；[安装工具](docs/install.md#android-一侧的工具i16)能检查手机、写入系统、切换和撤销，在虚拟机里[每一步断电后都能恢复](docs/install.md#断电和重复执行i12) | 重做启动入口：手机没有单独的 `recovery` 分区，原来的做法不能用（I1.2） |
+| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；[安装工具](docs/install.md#android-一侧的工具i16)能检查手机、写入系统、切换和撤销，在虚拟机里[每一步断电后都能恢复](docs/install.md#断电和重复执行i12)；[从 Android 直接跳到 UniXNU](docs/install.md#启动入口i17)，不写任何启动分区 | 让固件和内核接收切换凭据（I1.8） |
 | 显示 | 两屏的供电、[模式表和帧缓冲检查](docs/display.md)，一屏出错不影响另一屏；[通过显示协处理器开关屏和送帧的驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md)，只在模拟器里验证 | 接上面板数据和供电，在真机上点亮（D1） |
 | 音频、传感器 | [音频处理器 ADSP 的启停、崩溃重启和服务重连](docs/adsp.md)，[播放和录音](docs/audio.md)，[四种传感器的发现和 HID 报告](docs/sensors.md)，只在模拟器里验证；[听筒和麦克风的接口](docs/audio-hardware.md)来自官方包，扬声器有保护之前保持关闭 | 加上喇叭保护和麦克风供电（A2.3），给 ADSP 提供传感器的配置文件（A3） |
 | 基带、Wi-Fi、蓝牙 | 只有供电；固件都在[官方包](docs/vendor-parts.md)里找到了 | 见[任务清单](docs/roadmap.md) |

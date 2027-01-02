@@ -34,7 +34,6 @@ struct MdrInstallFacts {
     uint64_t head_bytes;              // up to the end of the last checkpoint
     uint32_t free_segments;           // of MDR_F2FS_SEGMENT. Both are in /sys/fs/f2fs/<device>.
     uint32_t ovp_segments;            // that F2FS keeps for itself
-    uint64_t entry_bytes;             // of the image that goes into the recovery partition
 };
 
 enum { MDR_F2FS_SEGMENT = 2 << 20 };
