@@ -497,6 +497,7 @@ int main(void)
             result(owner.file_count);
         } else if (op == 'i') {
             const struct ArtFile *const file = &chosen.files[number()];
+            require(file->date == MDR_SENSOR_DATE);
             putchar('=');
             for (const char *c = file->name; *c; ++c) printf(" %x", (uint8_t)*c);
             printf(" 0");
@@ -508,6 +509,7 @@ int main(void)
             const uint32_t places = number(), blocks = number();
             require(closed);
             forget_folder();
+            _Static_assert(MDR_SENSOR_PLACES == 512 && MDR_SENSOR_BLOCKS == 1024, "see test_real_size");
             if (places) {
                 struct ArtFolderFile *const list = calloc(places, sizeof(*list));
                 owner.folder = &folder;
@@ -516,14 +518,23 @@ int main(void)
             }
             result(folder.places);
         } else if (op == 'c') {
-            // Copy a file of the phone into it: path and content.
-            char *const path = text(number());
-            const uint32_t bytes = number();
-            void *const data = text(bytes);
-            require(closed);
-            result(mdr_sensor_copy(&folder, path, data, bytes));
-            free(path);
-            free(data);
+            // Fill it with the files of the phone. Each one: path and content.
+            const uint32_t count = number();
+            struct ArtFile *const phone = calloc(count + 1u, sizeof(*phone));
+            for (uint32_t i = 0; i < count; ++i) {
+                phone[i].name = text(number());
+                phone[i].bytes = number();
+                phone[i].data = text(phone[i].bytes);
+            }
+            const struct ArtFile bad[] = {{0, "a", 1, 0}, {MDR_SENSOR_REGISTRY "a", 0, 1, 0}};
+            require(closed && !mdr_sensor_registry(0, phone, count) && !mdr_sensor_registry(&folder, 0, count));
+            require(!mdr_sensor_registry(&folder, &bad[0], 1) && !mdr_sensor_registry(&folder, &bad[1], 1));
+            result(mdr_sensor_registry(&folder, phone, count));
+            for (uint32_t i = 0; i < count; ++i) {
+                free((void *)(uintptr_t)phone[i].name);
+                free((void *)(uintptr_t)phone[i].data);
+            }
+            free(phone);
         } else if (op == 'd') {
             // One file of it: name and content
             const uint32_t i = number();
