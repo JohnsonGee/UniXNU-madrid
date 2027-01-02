@@ -40,7 +40,7 @@ class Records(unittest.TestCase):
                                ["mdr_file_open", "mdr_file_witness", "mdr_map_make", "mdr_pass_make"])
         opened = [POINTER(Extent), c_uint32, c_void_p, c_char_p, POINTER(Table), c_char_p, c_size_t]
         code.mdr_file_open.argtypes = [POINTER(Disk), *opened, c_char_p, c_size_t]
-        code.mdr_file_witness.argtypes = [c_char_p, *opened]
+        code.mdr_file_witness.argtypes = [POINTER(Disk), c_char_p, *opened]
         code.mdr_map_make.argtypes = [c_char_p, POINTER(c_size_t), POINTER(Part), c_size_t, c_uint64, POINTER(Table),
                                       c_void_p, c_uint64]
         code.mdr_pass_make.argtypes = [c_char_p, c_char_p, c_char_p]
@@ -86,12 +86,13 @@ class Records(unittest.TestCase):
             # The code of the kernel names the witness and takes the pass for it.
             seen, listing = ctypes.create_string_buffer(32), (Extent * count)()
             common = listing, count, self.device.queue, self.page, Table(), expected, len(expected)
-            self.assertEqual(self.code.mdr_file_witness(seen, *common), OK)
+            disk = Disk()
+            self.assertEqual(self.code.mdr_file_witness(disk, seen, *common), OK)
+            self.assertEqual((disk.blocks, disk.count, disk.writable), (at, count, False))
             self.assertEqual(seen.raw, self.now())
             allowed = ctypes.create_string_buffer(104)
             self.code.mdr_pass_make(allowed, expected, seen)
             self.assertEqual(allowed.raw, file_pass(expected, seen.raw))
-            disk = Disk()
             self.assertEqual(self.code.mdr_file_open(disk, *common, allowed.raw, 104), OK)
             self.assertEqual((disk.blocks, disk.count), (at, count))
             self.data[64 * BLOCK] ^= 1
@@ -115,8 +116,10 @@ class Records(unittest.TestCase):
             with self.subTest(parts=parts, size=size):
                 made, listing = self.make(parts, size * BLOCK, head * BLOCK), (Extent * 4)()
                 seen = ctypes.create_string_buffer(32)
-                self.assertEqual(self.code.mdr_file_witness(seen, listing, 4, self.device.queue, self.page, Table(), made,
-                                                            len(made)), fault)
+                disk = Disk()
+                self.assertEqual(self.code.mdr_file_witness(disk, seen, listing, 4, self.device.queue, self.page,
+                                                            Table(), made, len(made)), fault)
+                self.assertFalse(disk.blocks or disk.count)
 
 
 class Queue(ctypes.Structure):
@@ -126,13 +129,17 @@ class Queue(ctypes.Structure):
 
 
 class Unit(ctypes.Structure):
-    _fields_ = [("file", c_int), ("block_bytes", c_uint32), ("blocks", c_uint64)]
+    _fields_ = [("file", c_int), ("block_bytes", c_uint32), ("blocks", c_uint64), ("name", c_char * 32)]
+
+
+class Window(ctypes.Structure):
+    _fields_ = [("file", c_int), ("was_locked", c_bool), ("unit", c_uint8), ("first", c_uint64), ("blocks", c_uint64)]
 
 
 class Android(ctypes.Structure):
-    _fields_ = [("root", c_char_p), ("facts", Facts), ("queue", Queue), ("units", Unit * 32), ("table", Table),
-                ("data_table", Table), ("data", c_void_p), ("model", c_char * 96), ("release", c_char * 96),
-                ("page", c_uint8 * (PAGE + 8192))]          # and room for the alignment
+    _fields_ = [("root", c_char_p), ("facts", Facts), ("queue", Queue), ("units", Unit * 32), ("window", Window),
+                ("table", Table), ("data_table", Table), ("data", c_void_p), ("model", c_char * 96),
+                ("release", c_char * 96), ("page", c_uint8 * (PAGE + 8192))]          # and room for the alignment
 
 
 SERVICE = """#!/bin/sh
@@ -158,6 +165,13 @@ class Reading(unittest.TestCase):
         code.mdr_android_close.argtypes, code.mdr_android_close.restype = [c_void_p], None
         code.mdr_install_check.argtypes = [POINTER(Result), POINTER(Facts), c_void_p, c_void_p, c_void_p]
         code.mdr_install_check.restype = None
+        code.mdr_android_partition.argtypes = [c_void_p, c_char_p, POINTER(Disk), POINTER(Extent)]
+        code.mdr_android_unlock.argtypes = [c_void_p, c_void_p, c_uint64, c_uint64]
+        code.mdr_android_partition.restype = code.mdr_android_unlock.restype = c_bool
+        code.mdr_android_lock.argtypes, code.mdr_android_lock.restype = [c_void_p], None
+        code.mdr_queue_write.argtypes = [c_void_p, c_void_p, c_uint64, c_uint32, c_void_p, c_bool]
+        code.mdr_queue_flush.argtypes = [c_void_p, c_void_p]
+        code.mdr_queue_write.restype = code.mdr_queue_flush.restype = c_bool
         cls.Answer = ctypes.CFUNCTYPE(c_int, c_ulong, c_void_p)
 
     def setUp(self):
@@ -205,7 +219,7 @@ class Reading(unittest.TestCase):
         self.write("property/ro.build.version.incremental", STOCK)
         self.target = ["default-key", 0, self.sectors, "aes-xts-plain64 - 0 259:13 0 3 allow_discards sector_size:4096 "
                        "iv_large_sectors"]
-        self.targets, self.flags, self.result = 1, 0, 0
+        self.targets, self.flags, self.result, self.locked = 1, 0, 0, 0
 
     def write(self, name, text, mode=0o644):
         path = self.root / name
@@ -236,7 +250,14 @@ class Reading(unittest.TestCase):
         (self.root / "dev/block/dm-5").write_bytes(s)
 
     def answer(self, request, data):
-        """DM_TABLE_STATUS as the kernel answers it"""
+        """DM_TABLE_STATUS as the kernel answers it, and the mark that a partition is read-only"""
+        if request in (0x125d, 0x125e):
+            value = ctypes.c_int.from_address(data)
+            if request == 0x125e:
+                value.value = self.locked
+            else:
+                self.locked = value.value
+            return 0
         head = ctypes.string_at(data, 312)
         version, size, start = struct.unpack_from("<I", head)[0], *struct.unpack_from("<II", head, 12)
         flags, device = struct.unpack_from("<I", head, 28)[0], struct.unpack_from("<Q", head, 40)[0]
@@ -250,14 +271,18 @@ class Reading(unittest.TestCase):
         ctypes.memmove(data + 28, struct.pack("<I", flags | self.flags), 4)
         return self.result
 
+    def open(self):
+        self.call = self.Answer(self.answer)
+        self.code.test_answer(self.call)
+        self.memory = ctypes.create_string_buffer(ctypes.sizeof(Android) + 4096)
+        at = -(-ctypes.addressof(self.memory) // 4096) * 4096
+        self.name = str(self.root).encode()
+        self.code.mdr_android_read(at, self.name)
+        return Android.from_address(at), at
+
     def read(self, free=200 * GIB):
         """The facts, and the problems that the check finds with them if the phone has this much free space"""
-        call = self.Answer(self.answer)
-        self.code.test_answer(call)
-        memory = ctypes.create_string_buffer(ctypes.sizeof(Android) + 4096)
-        at = -(-ctypes.addressof(memory) // 4096) * 4096
-        android, name = Android.from_address(at), str(self.root).encode()
-        self.code.mdr_android_read(at, name)
+        android, at = self.open()
         facts, result = android.facts, Result()
         values = {field: getattr(facts, field) for field, *_ in Facts._fields_}
         values["known"] = bool(android.data)
@@ -279,6 +304,42 @@ class Reading(unittest.TestCase):
             "head_bytes": 6 * MIB, "free_segments": 100000, "ovp_segments": 600, "entry_bytes": 0, "known": True,
             "units": [0, 4]})
         self.assertEqual(problems, 0)
+
+    def test_writes(self):
+        """Only blocks of the partition that was unlocked, and only until the next one"""
+        device = "sys/devices/0:0:0:4/block/sdb"
+        android, at = self.open()
+        disk, extent, queue = Disk(), Extent(), at + Android.queue.offset
+        self.assertFalse(self.code.mdr_android_partition(at, b"recovery", disk, extent))
+        self.assertTrue(self.code.mdr_android_partition(at, b"recovery_b", disk, extent))
+        first, blocks, unit_at = extent.first, extent.blocks, ctypes.addressof(disk) + Disk.unit.offset
+        self.assertEqual((disk.unit.number, blocks * BLOCK, disk.writable), (4, SLOTS["recovery"], False))
+        # No device of the kernel has these blocks.
+        self.assertFalse(self.code.mdr_android_unlock(at, unit_at, first, blocks))
+        for name, start, size in (("sdb5", first, blocks), ("sdb6", first + blocks, 16), ("sdb7", first, 16)):
+            self.write(f"{device}/{name}/start", start * 8)
+            self.write(f"{device}/{name}/size", size * 8)
+            (self.root / f"dev/block/{name}").write_bytes(bytes(64 * BLOCK))
+        data = ctypes.create_string_buffer(3 * BLOCK)
+        page = -(-ctypes.addressof(data) // BLOCK) * BLOCK
+        ctypes.memmove(page, b"\x5a" * BLOCK, BLOCK)
+
+        def put(where, count=1, durable=False):
+            return self.code.mdr_queue_write(queue, unit_at, where, count, page, durable)
+        self.assertFalse(put(first) or self.code.mdr_queue_flush(queue, unit_at) or android.queue.writable)
+        self.locked = 1
+        self.assertTrue(self.code.mdr_android_unlock(at, unit_at, first, blocks))
+        self.assertEqual((self.locked, android.queue.writable), (0, True))
+        self.assertTrue(put(first + 2) and put(first + 3, durable=True) and self.code.mdr_queue_flush(queue, unit_at))
+        for where, count in ((first - 1, 1), (first + blocks, 1), (first + blocks - 1, 2), (0, 1), (first, 0),
+                             (first, 5), (2**64 - 1, 2)):
+            self.assertFalse(put(where, count), (where - first, count))
+        self.assertEqual((self.root / "dev/block/sdb5").read_bytes(),
+                         bytes(2 * BLOCK) + b"\x5a" * 2 * BLOCK + bytes(60 * BLOCK))
+        self.code.mdr_android_lock(at)
+        self.assertEqual((self.locked, android.queue.writable, put(first)), (1, False, False))
+        self.assertFalse(self.code.mdr_android_unlock(at, unit_at, first, blocks + 1))
+        self.code.mdr_android_close(at)
 
     def check(self, change, **expected):
         """Change one thing. Only these facts may differ, and the phone may not pass."""
