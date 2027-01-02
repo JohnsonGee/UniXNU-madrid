@@ -2,7 +2,7 @@
 /* Copyright (c) 2027, JohnsonGee */
 
 /* What ram_log.c needs of the header of XNU, for pages of 16 KiB. The values are those of the architecture, or of our
- * own MAIR for the index of device memory. */
+ * own MAIR for the two kinds of memory. */
 #pragma once
 #include <stdint.h>
 
@@ -17,6 +17,7 @@
 #define ARM_TTE_TABLE_MASK      0x0000fffffffff000ULL
 #define ARM_PTE_TYPE_VALID      3ULL
 #define CACHE_ATTRINDX_DISABLE  3
+#define CACHE_ATTRINDX_WRITECOMB 1
 #define ARM_PTE_ATTRINDX(x)     ((uint64_t)(x) << 2)
 #define AP_RWNA                 0
 #define ARM_PTE_AP(x)           ((uint64_t)(x) << 6)

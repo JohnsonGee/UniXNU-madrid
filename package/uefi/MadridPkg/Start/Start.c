@@ -16,15 +16,22 @@
 #include <Library/DebugLib.h>
 #include <Library/FdtLib.h>
 #include <Library/HobLib.h>
+#include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/PeCoffLib.h>
 #include <Library/PrePiHobListPointerLib.h>
 #include <Library/PrePiLib.h>
+#include <Library/ResetSystemLib.h>
+#include <Library/TimerLib.h>
 
 #define IMAGE_HEADER  64              // of an ARM64 image
 #define STACK         SIZE_64KB
 #define LARGEST_TREE  SIZE_8MB
+#define LONGEST_STOP  60              // in seconds
+#define GRACE         5               // seconds that the watchdog may be late
+#define BLUE          0xff2060ff      // The firmware runs.
+#define RED           0xffff2020      // It has stopped.
 #define NORMAL        (EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_INITIALIZED | EFI_RESOURCE_ATTRIBUTE_TESTED)
 
 STATIC MEMORY       mBanks;
@@ -38,10 +45,40 @@ STATIC CONST CHAR8  *mScreen;         // why there is none
 VOID BuildMemoryTypeInformationHob (VOID);
 VOID EFIAPI ProcessLibraryConstructorList (VOID);
 
-// Nothing on the phone could go on from here. The log has the reason, if there is one.
+// The registers of the watchdog for the processor, and its clock. This is what the public driver of Qualcomm uses.
+#define WATCHDOG_CLEAR   0x04
+#define WATCHDOG_ENABLE  0x08
+#define WATCHDOG_BARK    0x10
+#define WATCHDOG_BITE    0x14
+#define WATCHDOG_HZ      32765
+
+// A line in the middle of the screen. Before there are letters it is the first sign of life.
+STATIC VOID Show (UINT32 Colour)
+{
+  UINT32  *Line = (UINT32 *)(UINTN)(mBoot.Screen + MultU64x32 (mBoot.Image.ScreenStride, mBoot.Image.ScreenHeight / 2));
+  UINT32  X, Y;
+
+  for (Y = 0; mBoot.ScreenBytes != 0 && Y < mBoot.Image.ScreenHeight / 32; Y++) {
+    for (X = 0; X < mBoot.Image.ScreenWidth; X++) {
+      Line[X] = Colour;
+    }
+    Line += mBoot.Image.ScreenStride / 4;
+  }
+}
+
+// Nothing could go on from here. The log has the reason, if there is one. The watchdog restarts the phone and keeps the
+// log. If it does not come, the phone restarts all the same, and nobody has to find the right keys.
 STATIC VOID Stop (CONST CHAR8 *Reason)
 {
+  CONST UINT64  Hertz = GetPerformanceCounterProperties (NULL, NULL);
+  CONST UINT64  End   = MAX (mBoot.Restart + GRACE * Hertz, GetPerformanceCounter () + LONGEST_STOP * Hertz);
+
   DEBUG ((DEBUG_ERROR, "MADRID: stopped: %a\n", Reason));
+  Show (RED);
+  while (GetPerformanceCounter () < End) {
+    CpuPause ();
+  }
+  ResetCold ();
   CpuDeadLoop ();
 }
 
@@ -122,6 +159,31 @@ STATIC VOID FindScreen (VOID)
   }
 }
 
+// From now on the phone restarts after a while, whatever happens to the firmware or the kernel. This restart keeps the
+// memory, while a command for a restart or the power key alone would lose the log.
+STATIC VOID StartWatchdog (VOID)
+{
+  CONST UINT32  Ticks = mBoot.Image.Seconds * WATCHDOG_HZ;
+  UINT64        Base, Bytes;
+
+  if (mBoot.Image.Seconds == 0) {
+    return;
+  }
+  if (!NodeRange (mTree, FdtNodeOffsetByCompatible (mTree, -1, "qcom,msm-watchdog"), &Base, &Bytes) ||
+      Bytes < WATCHDOG_BITE + 4) {
+    DEBUG ((DEBUG_ERROR, "MADRID: no watchdog\n"));
+    return;
+  }
+  MmioWrite32 (Base + WATCHDOG_ENABLE, 0);
+  MmioWrite32 (Base + WATCHDOG_BARK, Ticks);
+  MmioWrite32 (Base + WATCHDOG_BITE, Ticks);
+  MmioWrite32 (Base + WATCHDOG_CLEAR, 1);
+  MmioWrite32 (Base + WATCHDOG_ENABLE, 1);
+  mBoot.Restart = GetPerformanceCounter () + MultU64x32 (GetPerformanceCounterProperties (NULL, NULL), mBoot.Image.Seconds);
+  DEBUG ((DEBUG_ERROR, "MADRID: watchdog at 0x%lx, restart in %u s\n", Base,
+    MmioRead32 (Base + WATCHDOG_BITE) / WATCHDOG_HZ));
+}
+
 // DarwinBoot takes any free place for XNU, and the device tree of XNU names one bank. So the DXE core only hears about
 // this bank, and about the memory that the firmware itself is in.
 STATIC VOID ChooseMemory (VOID)
@@ -167,6 +229,8 @@ UINT64 EFIAPI StartPrepare (CONST VOID *Tree, UINT64 Image)
       mBoot.Image.FirmwareBytes != FixedPcdGet32 (PcdFdSize)) {
     Stop ("the image has no valid record");
   }
+  Show (BLUE);
+  StartWatchdog ();
   if (mBoot.Image.PayloadBytes != 0) {
     if (mBoot.Image.PayloadOffset != FixedPcdGet32 (PcdFdSize) || mBoot.Image.PayloadBytes > SIZE_1GB) {
       Stop ("the payload is not behind the firmware");

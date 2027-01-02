@@ -41,3 +41,6 @@ package_release = ""
 [exit]
 forced_restart = ""           # true after a forced restart with the keys was tried on this phone
 minutes = ""                  # After this time without a new line of output the test ends, 1 to 30
+signs = ""                    # What the image without a kernel (tools/phone_image.py --probe) showed on this phone:
+                              # "screen", "log", "restart" or several of them, such as "screen, restart". For this
+                              # image itself "not tried"

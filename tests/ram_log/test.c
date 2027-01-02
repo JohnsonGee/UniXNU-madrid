@@ -2,8 +2,9 @@
 /* Copyright (c) 2027, JohnsonGee */
 
 /*
- * The log of XNU in memory (patches/xnu/ram-log.patch) as an ordinary program. The memory of the log and the end of the
- * device tree have pages behind them that nobody may touch, so a wrong index ends the program.
+ * The log of XNU in memory and on the screen (patches/xnu/ram-log.patch) as an ordinary program. The memory of the log,
+ * the picture and the end of the device tree have pages behind them that nobody may touch, so a wrong index ends the
+ * program.
  *
  * usage: test TREE LOG. TREE is a kernel.macho.adt with BASE and SIZE as the place of the log. LOG gets a copy of it.
  */
@@ -30,10 +31,12 @@
 } while (0)
 
 const uint8_t ExceptionVectorsBase[1];
+unsigned char iso_font[256 * 16];       /* made up, but each character looks different */
 
 static uint8_t   *place;        /* of the log, in the middle of a block of 32 MiB */
 static uint8_t   *tree;         /* ends where its last page ends */
 static uint8_t   *value;        /* of the property in it */
+static uint8_t   *picture;
 static uint32_t  length;
 static boot_args args;
 static uint8_t   expected[1 << 20];
@@ -43,6 +46,13 @@ vm_offset_t
 ml_io_map(vm_offset_t physical, size_t size)
 {
 	check(physical == (uint64_t)place && size == SIZE);
+	return physical;
+}
+
+vm_offset_t
+ml_io_map_wcomb(vm_offset_t physical, size_t size)
+{
+	check(physical == screen.base && size == screen.size);
 	return physical;
 }
 
@@ -96,6 +106,7 @@ static void
 start(void)
 {
 	memset(&ram_log, 0, sizeof(ram_log));
+	memset(&screen, 0, sizeof(screen));
 	ram_log_entry(&args);
 }
 
@@ -340,6 +351,260 @@ test_map(void)
 	check(ram_log_table() == 0 && tables[0][first] == 0);
 }
 
+#define WIDTH   1208
+#define HEIGHT  2624
+#define STRIDE  4832
+#define COLUMNS 48              /* of letters with 24 by 48 pixels */
+#define ROWS    26
+#define TOP     (HEIGHT - 27 * 48)
+
+static char shown[ROWS][COLUMNS + 1];
+static int  line, column;
+
+static void
+next_line(void)
+{
+	line = (line + 1) % ROWS;
+	column = 0;
+	memset(shown[(line + 1) % ROWS], ' ', COLUMNS);
+}
+
+/* What has to be on the screen after this text */
+static void
+show(const char *text)
+{
+	for (; *text != 0; text++) {
+		if (*text == '\n') {
+			next_line();
+		} else {
+			if (column == COLUMNS) {
+				next_line();
+			}
+			shown[line][column++] = *text;
+		}
+	}
+}
+
+static void
+see(void)
+{
+	const uint32_t *const pixels = (const uint32_t *)picture;
+
+	for (int row = 0; row < ROWS; row++) {
+		for (int x = 0; x < COLUMNS * 24; x++) {
+			for (int y = 0; y < 48; y++) {
+				const uint32_t pixel = pixels[(TOP + 48 * row + y) * (STRIDE / 4) + 24 + x];
+				const uint8_t c = (uint8_t)shown[row][x / 24];
+				check((pixel != 0xff000000) == (iso_font[16 * c + y / 3] >> x % 24 / 3 & 1));
+				check(pixel == 0xff000000 || pixel == 0xffffffff || pixel == 0xffffd040);
+			}
+		}
+	}
+	for (int y = 0; y < HEIGHT; y++) {
+		for (int x = 0; x < STRIDE / 4; x++) {
+			if (y < TOP || y >= TOP + ROWS * 48 || x < 24 || x >= 24 + COLUMNS * 24) {
+				check(pixels[y * (STRIDE / 4) + x] == 0xa5a5a5a5);
+			}
+		}
+	}
+}
+
+static void
+screen_on(void)
+{
+	args.Video = (Boot_Video){(uint64_t)picture, 1, STRIDE, WIDTH, HEIGHT, 32};
+	memset(picture, 0xa5, HEIGHT * STRIDE);
+	memset(shown, ' ', sizeof(shown));
+	line = column = 0;
+}
+
+/* The same text as in the log is on the lower half of the screen, and nothing else of the picture changes. */
+static void
+test_screen(void)
+{
+	char text[400];
+
+	for (int logged = 1; logged >= 0; logged--) {
+		put(logged ? (uint64_t)place : 0, SIZE);
+		memset(place, 0, SIZE);
+		screen_on();
+		start();
+		show("MADRID: XNU entry\n");
+		see();
+		check(((const uint32_t *)picture)[TOP * (STRIDE / 4) + 24 + 24] != 0xffffffff);
+		for (int i = 0; i < 60; i++) {
+			const uint32_t size = chance(i % 3 ? 60 : sizeof(text) - 1);
+			for (uint32_t k = 0; k < size; k++) {
+				text[k] = (char)(chance(20) ? ' ' + chance(95) : '\n');
+			}
+			text[size] = 0;
+			ram_log_write(text, (int)size);
+			show(text);
+			if (i == 30) {
+				if (column != 0) {
+					show("\n");
+				}
+				ram_log_stage("mmu");
+				show("MADRID: XNU mmu\n");
+				ram_log_open();
+			}
+			if (i % 10 == 0) {
+				see();
+			}
+		}
+		ram_log_write("\r\t\0\x1b", 4);
+		see();
+		check((ram_log.ring != NULL) == logged);
+		ram_log_screen_off();
+		ram_log_write("text\n", 5);
+		see();
+	}
+	put((uint64_t)place, SIZE);
+}
+
+/* No picture that the boot loader describes leads to a write outside of it. */
+static void
+test_other_screens(void)
+{
+	const uint64_t base = (uint64_t)picture, block = base & ~0x1ffffffULL;
+	const Boot_Video wrong[] = {
+		{0, 1, STRIDE, WIDTH, HEIGHT, 32}, {base + 2, 1, STRIDE, WIDTH, HEIGHT, 32},
+		{base, 1, STRIDE + 2, WIDTH, HEIGHT, 32}, {base, 1, STRIDE - 4, WIDTH, HEIGHT, 32},
+		{base, 1, 0, WIDTH, HEIGHT, 32}, {base, 1, 1 << 18, WIDTH, HEIGHT, 32}, {base, 1, STRIDE, 319, HEIGHT, 32},
+		{base, 1, 1 << 17, 16385, HEIGHT, 32}, {base, 1, STRIDE, WIDTH, 239, 32}, {base, 1, STRIDE, WIDTH, 16385, 32},
+		{base, 1, STRIDE, WIDTH, ~0ULL, 32}, {base, 1, STRIDE, WIDTH, HEIGHT, 16}, {base, 1, STRIDE, WIDTH, HEIGHT, 30},
+		{base, 1, STRIDE, WIDTH, HEIGHT, 32 | 1 << 8},
+		{block + (32 << 20) - 2000 * STRIDE, 1, STRIDE, WIDTH, HEIGHT, 32}, {~0xfffULL, 1, STRIDE, WIDTH, HEIGHT, 32},
+		{1ULL << 47, 1, STRIDE, WIDTH, HEIGHT, 32}, {KERNEL, 1, STRIDE, WIDTH, HEIGHT, 32},
+		{KERNEL - HEIGHT * STRIDE + 4, 1, STRIDE, WIDTH, HEIGHT, 32},
+	};
+
+	for (size_t i = 0; i < LENGTH(wrong); i++) {
+		args.Video = wrong[i];
+		start();
+		ram_log_write("text", 4);
+		ram_log_open();
+		check(screen.base == 0 && screen.pixels == NULL && ram_log.ring != NULL);
+	}
+	for (int i = 0; i < 300; i++) {
+		const uint64_t width = 300 + chance(2000), stride = 4 * (width + chance(100));
+		const uint64_t height = 200 + chance((uint32_t)(HEIGHT * STRIDE / stride) - 200);
+
+		args.Video = (Boot_Video){base + HEIGHT * STRIDE - height * stride, 1, stride, width, height, 32};
+		start();
+		check((screen.base != 0) == (width >= 320 && height >= 240));
+		for (int k = 0; k < 60; k++) {
+			ram_log_write("012345678901234567890123456789012345678901234567890123456789\n", 61);
+		}
+	}
+	args.Video = (Boot_Video){0};
+}
+
+/* The pages of the screen are in the same tables, as memory in which writes can wait for each other. */
+static void
+test_map_screen(void)
+{
+	static uint64_t tables[2][2048] __attribute__((aligned(16384)));
+	const uint64_t block = 0x12345401;
+
+	for (int kind = 0; kind < 6; kind++) {
+		const bool logged = kind != 3, near = kind == 4, other = kind == 5;
+		uint8_t *const old = place;
+
+		memset(tables, 0, sizeof(tables));
+		if (near) {             /* in one block with the picture */
+			place = (uint8_t *)(((uint64_t)picture + HEIGHT * STRIDE + 0x7fff) & ~0x3fffULL);
+			check(((uint64_t)place ^ (uint64_t)picture) >> 25 == 0);
+			check(mprotect(place, SIZE, PROT_READ | PROT_WRITE) == 0);
+		} else if (other) {     /* not in one entry of the first level */
+			place = mmap((void *)(((uint64_t)picture & ~0xfffffffffULL) - (1ULL << 36)), SIZE, PROT_READ | PROT_WRITE,
+			    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+			check(place != MAP_FAILED);
+		}
+		memset(place, 0, SIZE);
+		put(logged ? (uint64_t)place : 0, SIZE);
+		screen_on();
+		start();
+		const uint64_t base = screen.base, second = base >> 25 & 2047;
+		if (kind == 1 || kind == 2) {
+			tables[0][base >> 36] = (uint64_t)tables[1] | 3;
+			tables[1][second - (kind == 1)] = block;      /* The log is above. */
+		}
+		ram_log_map(tables[0]);
+		check((ram_log.ring != NULL) == logged);
+		check((screen.pixels != NULL) == (kind != 2 && !other));
+		for (int table = 0; table < 2; table++) {
+			const uint64_t *const root = table ? (const uint64_t *)ram_log_table() : tables[0];
+			for (uint64_t at = base - 0x8000; at < base + screen.size + 0x4000 && screen.pixels; at += 0x4000) {
+				const bool inside = at >= base && at < base + screen.size;
+				check(walk(root, at) == (inside ? (at | 3 | 1 << 2 | 1 << 10 | 3ULL << 53) : 0));
+			}
+			for (uint64_t at = (uint64_t)place; at < (uint64_t)place + SIZE && logged; at += 0x4000) {
+				check(walk(root, at) == (at | 3 | 3 << 2 | 1 << 10 | 3ULL << 53));
+			}
+		}
+		check(kind != 2 || tables[1][second] == block);
+		ram_log_stage("mmu");   /* goes where it can */
+		ram_log_open();
+		check(screen.pixels != NULL);
+		ram_log_stage("fixups");
+		show(kind == 2 || other ? "MADRID: XNU entry\nMADRID: XNU fixups\n"
+		    : "MADRID: XNU entry\nMADRID: XNU mmu\nMADRID: XNU fixups\n");
+		if (!near) {
+			see();
+		}
+		place = old;
+	}
+	args.Video = (Boot_Video){0};
+	put((uint64_t)place, SIZE);
+}
+
+/* An exception that the log or the screen causes costs this one alone. The reason is the one of the first exception. */
+static void
+test_trap_inside(void)
+{
+	static const char entry[] = "MADRID: XNU entry\n", stop[] = "MADRID: stopped: exception in the kernel, esr "
+	    "0x0000000000000001, pc 0x0000000000000002, far 0x0000000000000003\n";
+
+	for (int kind = 0; kind < 4; kind++) {
+		memset(place, 0, SIZE);
+		screen_on();
+		start();
+		written = 0;
+		append(entry, sizeof(entry) - 1);
+		show(entry);
+		if (kind == 0) {        /* Drawing was the first thing to fail. */
+			ram_log.busy = SCREEN;
+			ram_log_trap(1, 2, 3);
+		} else if (kind == 1) { /* Writing it was. */
+			ram_log.busy = RING;
+			ram_log_trap(1, 2, 3);
+		} else if (kind == 2) { /* A trap is being written, and then the screen fails. */
+			ram_log.traps = 1;
+			ram_log.syndrome = 1;
+			ram_log.pc = 2;
+			ram_log.address = 3;
+			ram_log.busy = SCREEN;
+			ram_log_trap(4, 5, 6);
+		} else {                /* Both do. */
+			ram_log.busy = SCREEN;
+			ram_log.ring = NULL;
+			ram_log_trap(1, 2, 3);
+		}
+		if (kind == 0 || kind == 2) {
+			append(stop, sizeof(stop) - 1);
+		} else if (kind == 1) {
+			show(stop);
+		}
+		compare();
+		see();
+		ram_log_trap(7, 8, 9);
+		compare();
+		see();
+	}
+	args.Video = (Boot_Video){0};
+}
+
 static void
 test_trap(void)
 {
@@ -420,7 +685,13 @@ main(int argc, char **argv)
 		check(at + 16 <= tree + length);
 		value = memcmp(at, &base, 8) == 0 ? at : NULL;
 	}
+	for (int i = 0; i < 256; i++) {
+		for (int y = 0; y < 16 && i != ' '; y++) {
+			iso_font[16 * i + y] = (uint8_t)(y % 2 ? i : ~i);
+		}
+	}
 	place = guarded(SIZE, 0x1230000);
+	picture = guarded(HEIGHT * STRIDE, 0x1000);
 	args.virtBase = VIRTUAL;
 	args.physBase = KERNEL;
 	args.memSize = 256 << 20;
@@ -436,6 +707,10 @@ main(int argc, char **argv)
 	test_map();
 	test_trap();
 	test_processors();
+	test_screen();
+	test_other_screens();
+	test_map_screen();
+	test_trap_inside();
 
 	/* For the tools that read it: a full log of which the beginning is lost */
 	memset(place, 0, SIZE);

@@ -2,7 +2,8 @@
 // Copyright (c) 2027, JohnsonGee
 
 // What the boot manager does on this board. UniXNUDxe registers the menu, and nothing else can be started. When the
-// menu is left, the machine is switched off. There is no setup page, no shell and no search for other systems.
+// menu is left, the machine is switched off, or the phone restarts. There is no setup page, no shell and no search for
+// other systems.
 
 #include <Uefi.h>
 #include <Guid/SerialPortLibVendor.h>
@@ -17,6 +18,8 @@
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/SimpleTextIn.h>
+
+#include "Phone.h"
 
 #define NODE(Type)  { (UINT8)sizeof (Type), (UINT8)(sizeof (Type) >> 8) }
 
@@ -80,6 +83,7 @@ VOID EFIAPI PlatformBootManagerWaitCallback (UINT16 TimeoutRemain)
 
 VOID EFIAPI PlatformBootManagerUnableToBoot (VOID)
 {
+  PhoneWait ();                 // comes back if this is no phone
   DEBUG ((DEBUG_ERROR, "MADRID: nothing is left to start, switching off\n"));
   gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL);
 }

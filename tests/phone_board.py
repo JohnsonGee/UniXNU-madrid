@@ -24,6 +24,7 @@ LOAD = 0xc7880000                     # 512 KiB into the buffer that the boot lo
 TREE, LOADER = 0xd7000000, 0x90000000
 SCREEN, SCREEN_BYTES = 0xf8c60000, 0x2b00000
 LOG, LOG_BYTES = 0x82e60000, 0x100000
+WATCHDOG, WATCHDOG_HZ = 0xbe000000, 32765   # memory that no bank has. QEMU lacks the real one at 0x17600000.
 SIZE = (1208, 2624)
 STRIDE = 4 * SIZE[0]
 PAGE = 1 << 14
@@ -59,6 +60,10 @@ def source(memory=MEMORY, reserved=RESERVED, splash=SPLASH, ramoops=RAMOOPS, ext
     reserved-memory {{ #address-cells = <2>; #size-cells = <2>; ranges; {reserved} {splash} {ramoops} }};
     chosen {{ bootargs = "made.up=1"; }};
     psci {{ compatible = "arm,psci-1.0"; method = "smc"; }};
+    soc {{
+        #address-cells = <2>; #size-cells = <2>; ranges;
+        watchdog {{ compatible = "qcom,msm-watchdog"; reg = <0 {WATCHDOG:#x} 0 0x1000>; }};
+    }};
     timer {{ compatible = "arm,armv8-timer"; interrupts = <1 13 0xff08 1 14 0xff08 1 11 0xff08 1 10 0xff08>; }};
     gic: interrupt-controller@8000000 {{
         compatible = "arm,gic-v3"; #interrupt-cells = <3>; interrupt-controller;
@@ -139,6 +144,11 @@ class Phone(Machine):
         # A kernel has its own serial port.
         port = self.serial.read_bytes() if self.serial.exists() else b""
         return "\n".join(line for data in (self.last, port) for line in clean(data if whole else complete(data)))
+
+    def watchdog(self):
+        """The seconds until the restart that the firmware asked for, or None if the watchdog is off."""
+        clear, enable, _, bark, bite = struct.unpack("<5I", self.memory(WATCHDOG + 4, 20))
+        return bite / WATCHDOG_HZ if (clear, enable, bark) == (1, 1, bite) else None
 
     def picture(self):
         """Width, height and the RGB bytes of the picture in memory."""

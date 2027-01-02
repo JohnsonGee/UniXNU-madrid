@@ -55,7 +55,7 @@ class Preflight(unittest.TestCase):
             "image": {"path": "boot.img", "sha256": sums["boot.img"], "partition_bytes": 0x6000000},
             "recovery": {"fastboot_keys": True, "package": "stock.zip", "package_sha256": sums["stock.zip"],
                          "package_release": RELEASE},
-            "exit": {"forced_restart": True, "minutes": 5},
+            "exit": {"forced_restart": True, "minutes": 5, "signs": "screen, restart"},
         }
 
     def problems(self, record=None):
@@ -68,6 +68,19 @@ class Preflight(unittest.TestCase):
 
     def names(self):
         return [f"{group}.{key}" for group, entries in self.record.items() for key in entries]
+
+    def test_the_image_without_a_kernel_comes_first(self):
+        """A kernel may only start on a phone that showed one of the signs. The image that looks for them needs none."""
+        for bytes_of_kernel, found in ((0, 0), (1, 1)):
+            head = made.RECORD.pack(b"MDRPHONE", 2, 0, 0, bytes_of_kernel, *[0] * 6, 60, 0)
+            data = made.image(code=made.kernel(firmware=made.shim(made.volume(), record=head)))
+            (self.folder / "boot.img").write_bytes(data)
+            self.record["image"]["sha256"] = hashlib.sha256(data).hexdigest()
+            self.record["exit"]["signs"] = "not tried"
+            with self.subTest(bytes_of_kernel):
+                self.assertEqual(len(self.problems()), found, self.problems())
+                self.assertEqual("exit.signs has to say what the image without a kernel showed" in
+                                 " ".join(self.problems()), bool(found))
 
     def test_image_from_a_made_up_layout(self):
         """tools/phone_image.py marks such an image. It is for QEMU and names memory that the phone may not have."""
@@ -122,6 +135,7 @@ class Preflight(unittest.TestCase):
                 ("recovery.package_release", "OS4.0.36.0.XEOCNXM"),
                 ("exit.forced_restart", False),
                 ("exit.minutes", 0, 31, "5"),
+                ("exit.signs", "nothing", "screen and log", "screen,", "", "not tried"),
                 ("image.sha256", "0" * 64, "A" * 64),
                 ("backup.before_sha256", "0" * 64),
                 ("recovery.package_sha256", "0" * 64)):

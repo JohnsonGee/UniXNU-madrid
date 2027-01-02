@@ -34,7 +34,7 @@ RECORD = 64   # where it starts in the firmware
 def made_up_firmware(size=0x10000):
     """The header, an empty record and a volume, like MADRID_PHONE.fd."""
     head = struct.pack("<2I3Q24x4s4x", 0x10000001, 0x14001fff, 0x80000, size, 10, b"ARM\x64")
-    record = phone_image.RECORD.pack(b"MDRPHONE", 1, size, *[0] * 8)
+    record = phone_image.RECORD.pack(b"MDRPHONE", 2, size, *[0] * 10)
     return (head + record).ljust(0x8000, b"\0") + boot_fixture.volume(size - 0x8000)
 
 
@@ -109,11 +109,13 @@ class PhoneImage(unittest.TestCase):
         self.assertEqual(stream.unused_data[:4], b"\xd0\x0d\xfe\xed")
         load, total = struct.unpack_from("<2Q", data, 8)
         self.assertEqual((load, total, data[56:60]), (0x80000, len(data), b"ARM\x64"))
-        magic, version, firmware, offset, length, crc, *screen, base, bank = struct.unpack_from("<8s2I2Q4I2Q", data, 64)
-        self.assertEqual((magic, version, firmware, offset), (b"MDRPHONE", 1, len(self.firmware), len(self.firmware)))
+        (magic, version, firmware, offset, length, crc, *screen, base, bank, seconds,
+         zero) = struct.unpack_from("<8s2I2Q4I2Q2I", data, 64)
+        self.assertEqual((magic, version, firmware, offset), (b"MDRPHONE", 2, len(self.firmware), len(self.firmware)))
+        self.assertEqual((seconds, zero, report["seconds"], report["probe"]), (120, 0, 120, False))
         self.assertEqual((length, crc), (len(data) - firmware, zlib.crc32(data[firmware:])))
         self.assertEqual((*screen, base, bank), (1208, 2624, 4832, 0x100000000, 0x40000000))
-        self.assertEqual(data[128:firmware], self.firmware[128:])
+        self.assertEqual(data[136:firmware], self.firmware[136:])
         (self.folder / "disk").write_bytes(data[firmware:])
 
         def file(name):
@@ -187,8 +189,9 @@ class PhoneImage(unittest.TestCase):
     def test_wrong_firmware(self):
         for reason, firmware in (
                 ("not the firmware", b""), ("not the firmware", b"\0" * 0x10000),
-                ("not the firmware", self.firmware[:64] + bytes(64) + self.firmware[128:]),   # the one for QEMU
-                ("not the firmware", self.firmware[:72] + b"\2" + self.firmware[73:]),
+                ("not the firmware", self.firmware[:64] + bytes(72) + self.firmware[136:]),   # the one for QEMU
+                ("not the firmware", self.firmware[:72] + b"\1" + self.firmware[73:]),         # an older one
+                ("not the firmware", self.firmware[:132] + b"\1" + self.firmware[133:]),
                 ("cut off", self.firmware[:-1]), ("something behind", self.firmware + b"\0"),
                 ("payload already", self.firmware[:80] + b"\1" + self.firmware[81:]),
                 ("volume", self.firmware[:0x8000 + 40] + b"x" + self.firmware[0x8000 + 41:])):
@@ -216,6 +219,33 @@ class PhoneImage(unittest.TestCase):
             self.refuse("no firmware range", layout=self.changed(
                 "ranges", "firmware[0]", value={"base": rows["base"] + base, "size": rows["size"] + length}))
 
+    def test_seconds(self):
+        """The watchdog counts from the start of the firmware. None at all is for a phone that somebody watches."""
+        for seconds in (0, 30, 600):
+            self.assertEqual(self.build(seconds=seconds)[1]["record"]["seconds"], seconds)
+        for seconds in (1, 29, 601, -1):
+            self.refuse("30 to 600 seconds", seconds=seconds)
+            with self.assertRaisesRegex(ValueError, "30 to 600 seconds"):
+                phone_image.probe(self.firmware, self.facts, seconds)
+        with self.assertRaisesRegex(ValueError, "try the watchdog"):
+            phone_image.probe(self.firmware, self.facts, 0)
+
+    def test_probe(self):
+        """The image without a kernel is the firmware, the screen and the seconds. It names no memory and no file."""
+        image, report = phone_image.probe(self.firmware, self.facts)
+        self.assertEqual(image, phone_image.probe(self.firmware, self.facts)[0])
+        found = check(image, board_name())
+        self.assertEqual((found["cmdline"], found["probe"], report["kind"], report["payload"]), ("", True, "probe", {}))
+        load, data, _ = unpack(parse(image).parts["kernel"].data)
+        self.assertEqual((load, len(data)), (0x80000, len(self.firmware)))
+        self.assertEqual(struct.unpack_from("<2I2Q4I2Q2I", data, 72),
+                         (2, len(data), 0, 0, 0, 1208, 2624, 4832, 0, 0, 60, 0))
+        self.assertEqual(data[:16] + data[24:64] + data[136:],
+                         self.firmware[:16] + self.firmware[24:64] + self.firmware[136:])
+        self.assertEqual(report["memory"], {"image": {"base": phone.LOAD, "size": len(data)}})
+        with self.assertRaisesRegex(ValueError, "not the firmware"):
+            phone_image.probe(bytes(0x10000), self.facts)
+
     def test_arguments(self):
         for args in ("", 'a"b', "a\nb", "a\\b", "x" * 1001, "ä"):
             self.refuse("boot arguments", args=args)
@@ -235,17 +265,18 @@ class PhoneImage(unittest.TestCase):
             return data[:offset] + value + data[offset + len(value):]
 
         def read(content, facts=self.facts, files=files, dram=dram, **options):
-            return phone_image.read_back(image(content, **options), self.firmware, files, dram, facts, "synthetic=1")
+            return phone_image.read_back(image(content, **options), self.firmware, files, dram, facts, "synthetic=1", 120)
 
         self.assertEqual(read(data)["record"]["payload_bytes"], len(data) - size)
         more = boot_fixture.image(code=parse(made).parts["kernel"].data, cmdline="synthetic=1")
         with self.assertRaisesRegex(ValueError, "more than a kernel"):
-            phone_image.read_back(more, self.firmware, files, dram, self.facts, "synthetic=1")
+            phone_image.read_back(more, self.firmware, files, dram, self.facts, "synthetic=1", 120)
         cases = (("header is wrong", data, {"cmdline": ""}),
                  ("header is wrong", data, {"facts": {**self.facts, "header_version": 2}}),
                  ("another place", put(8, struct.pack("<Q", 0x100000)), {}),
                  ("record of the image", put(RECORD, b"X"), {}),
                  ("record of the image", put(RECORD + 24, struct.pack("<Q", len(data) - size - 512)), {}),
+                 ("record of the image", put(RECORD + 64, struct.pack("<I", 121)), {}),
                  ("another screen", put(RECORD + 36, struct.pack("<I", 1200)), {}),
                  ("another bank", put(RECORD + 48, struct.pack("<Q", 0x80000000)), {}),
                  ("firmware changed", put(size - 1, b"\0"), {}),
@@ -285,6 +316,11 @@ class PhoneImage(unittest.TestCase):
             self.assertIn("new directory outside", done.stderr)
             self.assertNotIn("Traceback", done.stderr)
         self.assertFalse((ROOT / "build/image").exists())
+        probe = [sys.executable, ROOT / "tools/phone_image.py", "--probe", "--firmware", self.folder / "firmware"]
+        done = subprocess.run([*probe, self.folder / "probe", "--seconds", "45"], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr, json.loads(done.stdout)["seconds"]), (0, "", 45))
+        for wrong in ([self.folder / "a", self.folder / "b"], [self.folder / "a", "--report", self.folder / "report"]):
+            self.assertIn("or --probe OUTPUT", subprocess.run([*probe, *wrong], capture_output=True, text=True).stderr)
 
     def test_no_connection_to_a_phone(self):
         """Making an image starts these programs and no other. None of them can reach a phone."""

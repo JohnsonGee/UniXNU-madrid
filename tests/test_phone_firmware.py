@@ -15,7 +15,7 @@ import time
 import tomllib
 import unittest
 
-from test_firmware import FIRMWARE, MENU, NEEDED, NOTHING_LEFT, WORKERS
+from test_firmware import FIRMWARE, MENU, NEEDED, WORKERS
 from test_handoff import LD, PAGE, SPAN, TIMER, VM, executable, guest
 import phone_board as phone
 import phone_image
@@ -26,6 +26,8 @@ from sequence import not_in_path
 
 CPU = "max"   # A72 lacks the 16 KiB granule of XNU
 STOPPED = "MADRID: stopped: "
+WAITING = "MADRID: nothing is left to start, waiting for the restart"
+RED = bytes.fromhex("ff2020")     # the line in the middle of the screen after an error
 
 
 @unittest.skipUnless(FIRMWARE, "MDR_FIRMWARE is not set")
@@ -63,6 +65,7 @@ class Phone(unittest.TestCase):
         for level in (1, 2):
             with self.subTest(level=level), self.machine(cpu=CPU, level=level) as machine:
                 machine.wait("B1: (PASS|FAIL|REJECT)")
+                self.assertEqual(machine.watchdog(), 120)
                 log = machine.log()
                 lines = [line for line in log.splitlines() if line.startswith("B1: ")]
                 self.assertEqual([line.split()[1] for line in lines],
@@ -94,7 +97,7 @@ class Phone(unittest.TestCase):
         # The boot loader of the phone also writes an entry without a size, and one that begins inside a page.
         banks = phone.MEMORY + ", <0 0xbb000000 0 0>, <0 0xbb000800 0 0x2800>"
         with self.machine(self.firmware_only(), phone.source(memory=banks)) as machine:
-            self.assertEqual(machine.end(), "guest-shutdown")
+            self.assertEqual(machine.end(), "guest-reset")
             for base, size in holes:
                 with self.subTest(hex(base)):
                     self.assertFalse(any(machine.memory(base, size)))
@@ -124,17 +127,44 @@ class Phone(unittest.TestCase):
         return {tuple(int(part, 16) for part in line.split()[-1].split("-"))
                 for line in machine.log().splitlines() if line.startswith("MADRID: memory ")}
 
-    def firmware_only(self):
-        """Without a payload, but with the screen."""
-        image = bytearray(self.firmware)
-        struct.pack_into("<3I", image, 64 + 36, *phone.SIZE, phone.STRIDE)
-        return bytes(image)
+    def firmware_only(self, seconds=3):
+        """The image without a kernel, but with less time than the tool accepts."""
+        return phone_image.join(self.firmware, b"", self.facts["screen"], {"base": 0, "size": 0}, seconds)
+
+    def test_image_without_a_kernel(self):
+        """It shows a picture that changes every second, and then the phone restarts, also without the watchdog."""
+        _, image, _ = unpack(parse(phone_image.probe(self.firmware, self.facts)[0]).parts["kernel"].data)
+        with self.machine(image) as machine:
+            machine.wait(WAITING)
+            self.assertEqual(machine.watchdog(), 60)
+            self.assertIn(f"MADRID: watchdog at 0x{phone.WATCHDOG:X}, restart in 60 s", machine.log())
+            time.sleep(1)
+            pictures = []
+            for _ in range(2):
+                width, height, pixels = machine.picture()
+                rows = [pixels[3 * width * y:3 * width * (y + 1)] for y in range(height)]
+                used = [y for y, row in enumerate(rows) if any(row)]
+                self.assertTrue(height // 20 < used[0] and used[-1] < height // 2, (used[0], used[-1]))
+                pictures.append(rows)
+                time.sleep(2)
+            changed = [y for y in range(height) if pictures[0][y] != pictures[1][y]]
+            self.assertTrue(changed and changed[-1] - changed[0] < height // 20)
+            self.assertIsNone(machine.reason)
+        for image, text, line in ((self.firmware_only(), None, "no watchdog came, restarting without it"),
+                                  (self.firmware_only(), phone.source(splash=""), "no screen: the boot loader left none")):
+            with self.machine(image, text) as machine:
+                self.assertEqual(machine.end(), "guest-reset")
+                self.assertIn(line, machine.log())
+        with self.machine(self.firmware_only(), phone.source().replace("qcom,msm-watchdog", "none")) as machine:
+            machine.wait(WAITING)
+            self.assertIn("MADRID: no watchdog\n", machine.log())
+            self.assertEqual(machine.memory(phone.WATCHDOG, 0x1000), bytes(0x1000))
 
     def test_menu_is_on_the_screen(self):
         """Files that DarwinBoot refuses bring the menu back. Nobody can press a key, so it stays there."""
         disk = phone_image.payload({"EFI/UniXNU/unixnu.toml": phone_image.CONFIG.format(args="-v").encode(),
                                     "EFI/UniXNU/Payloads/kernel.macho": bytes(5000)})
-        image = phone_image.join(self.firmware, disk, self.facts["screen"], self.report["dram"])
+        image = phone_image.join(self.firmware, disk, self.facts["screen"], self.report["dram"], 120)
         with self.machine(image) as machine:
             machine.wait("DARWINBOOT: boot refused: .*; firmware retained")
             self.assertIn("timeout -1 ms", machine.wait(MENU, count=2))
@@ -169,7 +199,11 @@ class Phone(unittest.TestCase):
             with self.machine(**case) as machine:
                 line = machine.wait("|".join(cases), seconds=20)
                 if STOPPED not in line:
-                    machine.wait("UNIXNU: boot: entry|" + NOTHING_LEFT, seconds=20)
+                    machine.wait("UNIXNU: boot: entry|" + WAITING, seconds=20)
+                elif "no valid record" not in line:
+                    width, height, pixels = machine.picture()
+                    self.assertEqual(pixels[3 * width * (height // 2):][:3], RED)
+                    self.assertEqual(machine.watchdog(), 120)
                 return line, machine.log()
 
         with ThreadPoolExecutor(WORKERS) as pool:

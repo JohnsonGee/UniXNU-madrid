@@ -34,13 +34,16 @@
   ExtractGuidedSectionLib
   FdtLib
   HobLib
+  IoLib
   MemoryAllocationLib
   PcdLib
   PeCoffLib
   PrePiHobListPointerLib
   PrePiLib
+  ResetSystemLib
   SerialPortLib
   StackCheckLib
+  TimerLib
 
 [Guids]
   gFdtHobGuid

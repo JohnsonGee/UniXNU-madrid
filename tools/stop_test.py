@@ -11,7 +11,8 @@ or an endless loop instead of its first instruction, from the first page tables 
 name the last stage and the function. Other cases have a CPU with a clock that XNU refuses, a log that is damaged or
 full before the start, and a restart in the middle. The last one compares the log in memory with the serial port.
 
-The phone has no serial port, so the verdicts come from the memory of the machine alone.
+The phone has no serial port, so the verdicts come from the memory of the machine alone. Until XNU has its own console,
+the last stage and the failure have to be on the screen as well, in the letters of patches/xnu/ram-log.patch.
 
 Exit status: 0 every stop was found, 1 one was not, 3 nothing was started.
 """
@@ -30,7 +31,7 @@ import time
 
 import kernel_boot
 import prelink_check
-from boot_log import ENTRY, MAGIC, NAMES, RING, boots, clean, cut, redact, unroll
+from boot_log import ENTRY, KERNEL, MAGIC, NAMES, RING, boots, clean, cut, redact, unroll
 from qemu import FIRMWARE, Machine, Stopped
 from tree import require
 from unixnu.util import Error
@@ -40,6 +41,7 @@ ROOM = SIZE - RING.size
 UDF, LOOP = 0x00000000, 0x14000000          # "udf #0" and "b ."
 EARLY = r"MADRID: stopped: exception in the kernel, esr 0x0*2000000, pc {at:#x}, "
 PANIC = r"panic(?:\(cpu 0 caller 0x[0-9a-f]+\))?: .*{at:#x}"
+FONT = 8, 16                                # the size of a letter of iso_font
 WORKS = 20                                  # A loop writes nothing, so a log without new lines for this many seconds
 
 
@@ -118,6 +120,34 @@ def read(machine):
     return clean(data) if whole and data else []
 
 
+def letters(picture, font):
+    """The lines on the lower half of the screen, in the order in which they were written."""
+    width, height, pixels = picture
+    scale = 1 if width < 800 else width // 400
+    across, down = FONT[0] * scale, FONT[1] * scale
+    rows, columns = height // 2 // down - 1, width // across - 2
+    known = {font[FONT[1] * code:][:FONT[1]]: chr(code) for code in range(0x7e, 0x1f, -1)}
+
+    def letter(row, column):
+        top, left = height - (rows + 1 - row) * down, (column + 1) * across
+        dots = [[any(pixels[3 * ((top + y * scale) * width + left + x * scale):][:3]) for x in range(FONT[0])]
+                for y in range(FONT[1])]
+        return known.get(bytes(sum(dot << x for x, dot in enumerate(line)) for line in dots), "?")
+
+    found = ["".join(letter(row, column) for column in range(columns)).rstrip() for row in range(rows)]
+    # An empty line follows the newest one. A long line goes on in the next row.
+    gap = next((row for row in range(rows) if not found[row] and found[row - 1]), 0)
+    return "".join(line if len(line) == columns else line + "\n" for line in found[gap:] + found[:gap]).splitlines()
+
+
+def look(machine, font, case, failure):
+    """What the log has must be on the screen, until the console of XNU replaces it."""
+    lines = letters(machine.picture(), font)
+    last = (boots(lines) or [None])[-1]
+    require(last and last.stage == case.stage and bool(last.failure) == bool(failure) and
+            re.search(failure, last.failure), "the screen does not show the stop, but: " + " | ".join(lines[-12:]))
+
+
 def follow(machine, done, seconds):
     """Read the log in memory until done() says so. It gets the lines and how long nothing was added."""
     start = since = time.monotonic()
@@ -174,6 +204,8 @@ def start(case, found, inputs, image):
         with machine:
             try:
                 lines = follow(machine, expected(case, failure), found.seconds)
+                if ENTRY <= NAMES.index(case.stage) < KERNEL:
+                    look(machine, inputs["font"], case, failure)
                 if not case.function and not case.failure:
                     compare(machine, lines)
                     # The memory outlives a restart, and so the log goes on.
@@ -204,6 +236,7 @@ def main():
         inputs = kernel_boot.inputs(found)
         image = kernel_image(inputs["kernel"])
         require(rows, "there is no such case")
+        inputs["font"] = inputs["kernel"][function(image, "_iso_font")[1]:][:256 * FONT[1]]
         for case in rows:
             require(not case.function or function(image, case.function), "")
     except (OSError, ValueError, Error, subprocess.CalledProcessError) as error:
