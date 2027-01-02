@@ -19,10 +19,12 @@ battery = ""                  # Percent, as a number
 [slots]
 current = ""                  # adb shell getprop ro.boot.slot_suffix
 update_finished = ""          # true if no system update waits for a restart or is still being merged
+after_failure = ""            # What the phone does if it cannot load the image: "starts _b" if the file below has
+                              # slot-successful:b:yes and slot-unbootable:b:no, otherwise "stays in fastboot"
 
 [backup]
 data_restored = ""            # true after the copied data was opened on another device
-before = ""                   # File with the output of: fastboot getvar all
+before = ""                   # File with the output of: fastboot getvar all 2>&1
 before_sha256 = ""
 
 [image]

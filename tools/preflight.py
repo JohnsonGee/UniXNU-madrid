@@ -23,6 +23,8 @@ from build import ROOT
 TEMPLATE = ROOT / "tools/preflight.toml"
 STOCK = ROOT / "tools/stock.toml"
 SYNTHETIC = "synthetic=1"   # tools/phone_image.py writes it into the header of such an image
+SLOT = re.compile(r"^(?:\(bootloader\)\s*)?(current-slot|slot-(?:successful|unbootable):[ab]):\s*(\w+)\s*$", re.M)
+STAYS = "stays in fastboot"
 
 
 def yes(value):
@@ -56,6 +58,7 @@ def rules(device, release, today):
         "phone.battery": (number(50, 100), "has to be a number from 50 to 100"),
         "slots.current": (shape("_[ab]"), "has to be _a or _b"),
         "slots.update_finished": (yes, "has to be true. A restart in the middle of an update can lose data"),
+        "slots.after_failure": (shape(f"starts _[ab]|{STAYS}"), f"has to be 'starts _a', 'starts _b' or '{STAYS}'"),
         "backup.data_restored": (yes, "has to be true. A backup counts after it was opened once"),
         "backup.before": FILE,
         "backup.before_sha256": SHA256,
@@ -69,6 +72,25 @@ def rules(device, release, today):
         "exit.forced_restart": (yes, "has to be true. Try the keys before the test"),
         "exit.minutes": (number(1, 30), "has to be a number from 1 to 30"),
     }
+
+
+def after_failure(data, current):
+    """What the phone does if it cannot load the image, from the output of fastboot getvar all.
+
+    The boot loader then marks the slot in use as unbootable, also after fastboot boot. See docs/first-boot.md.
+    """
+    found = dict(SLOT.findall(data.decode("utf-16" if data.startswith(b"\xff\xfe") else "utf8")))   # PowerShell
+    names = ["current-slot", *(f"slot-{mark}:{slot}" for slot in "ab" for mark in ("successful", "unbootable"))]
+    if missing := [name for name in names if name not in found]:
+        raise ValueError(f"does not have {', '.join(missing)}. It needs the whole output of fastboot getvar all")
+    good = {name: (found[f"slot-successful:{name}"], found[f"slot-unbootable:{name}"]) == ("yes", "no")
+            for name in "ab"}
+    slot, other = current[1], "b" if current == "_a" else "a"
+    if found["current-slot"] != slot:
+        raise ValueError(f"has the current slot {found['current-slot']}, the record has {current}")
+    if not good[slot]:
+        raise ValueError(f"does not show slot {slot} as successful and bootable. Start the stock system first")
+    return f"starts _{other}" if good[other] else STAYS
 
 
 def digest(path):
@@ -102,6 +124,10 @@ def problems(record, folder, today, board, release):
                 found = check(path.read_bytes(), board, fields["image.partition_bytes"])
                 if SYNTHETIC in found["cmdline"].split():
                     wrong[name] = "was made for a test on the computer, from a made-up memory layout"
+            elif name == "backup.before" and not {"slots.current", "slots.after_failure"} & wrong.keys():
+                found = after_failure(path.read_bytes(), fields["slots.current"])
+                if fields["slots.after_failure"] != found:
+                    wrong["slots.after_failure"] = f"has to be '{found}', as {fields[name]} shows. Tell the owner"
         except (OSError, ValueError) as error:
             wrong[name] = str(error)
     if not {"image.path", "test.approved"} & wrong.keys():
@@ -123,7 +149,10 @@ def main():
     wrong = problems(record, path.resolve().parent, datetime.date.today(), board_name(), release)
     if wrong:
         sys.exit("\n".join([*wrong, f"STOP: {len(wrong)} open points. Do not start the test."]))
-    print("The record is complete. It covers this one command, once:", record["test"]["approved"], sep="\n")
+    current, after = record["slots"]["current"], record["slots"]["after_failure"]
+    print(f"If the phone cannot load the image, it marks slot {current} as unbootable and {after}.",
+          f"The way back writes to the phone and needs a yes of its own: fastboot set_active {current[1]}",
+          "The record is complete. It covers this one command, once:", record["test"]["approved"], sep="\n")
 
 
 if __name__ == "__main__":
