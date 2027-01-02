@@ -72,6 +72,8 @@ IPV6 = re.compile(r"(?<![0-9a-zA-Z:])[0-9a-fA-F:]{4,39}(?![0-9a-zA-Z:])")
 # The head of the log in memory, as in fs/pstore/ram_core.c of Linux: a magic number, where the next byte goes and how
 # many there are. Once the log is full, the oldest byte is where the next one goes.
 RING, MAGIC = struct.Struct("<3I"), 0x43474244
+# After a reset with a memory dump the stock system saves the same memory as last_kmsg, below one line with the time.
+SAVED = re.compile(rb"=== Dump occured at [^\n]{0,100}\n(?=DBGC)")
 
 
 @dataclass
@@ -96,6 +98,8 @@ def clean(data):
 def unroll(data):
     """The text of a copy of the log in memory, and if its head makes sense. Without one the text has its order in
     memory. Anything that does not begin with the magic number stays as it is."""
+    if line := SAVED.match(data):
+        data = data[line.end():]
     if len(data) < RING.size or RING.unpack_from(data)[0] != MAGIC:
         return data, True
     (_, after, size), text = RING.unpack_from(data), data[RING.size:]
