@@ -28,16 +28,17 @@
 };
 
 // The panel below each touch controller, of which all revisions have the same size, and what the
-// controller has to report about itself. The stock tree does not have the product and version.
+// controller has to report about itself. The stock tree does not have the product and version. They
+// are those of OS4.0.37.0.XEOCNXM, as its firmware files and a phone with both screens on have them.
 &{/soc/geniqup@1ac0000/spi@1a80000/goodix_gt9926@0} {
     panel = <&dsi_madrid_42_02_0a_prim_dsc_cmd>;
     xiaomi,product = "9926N";
-    xiaomi,version = [05 80 ff 41];
+    xiaomi,version = [05 80 ff 46];
 };
 &{/soc/geniqup@1ac0000/spi@1a84000/goodix_gt9615v@0} {
     panel = <&dsi_madrid_42_06_0a_sec_dsc_cmd>;
     xiaomi,product = "9615V";
-    xiaomi,version = [05 80 03 23];
+    xiaomi,version = [05 80 03 27];
 };
 // The stock node also covers the receiver in front of this write engine.
 &cam_vfe_lite0 {
