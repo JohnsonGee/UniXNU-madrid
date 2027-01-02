@@ -62,7 +62,7 @@ boot.img
 QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `ArmVirtPkg` 只认设备树里的第一段内存，也不理会保留区；它给设备树留的 32 KiB 放不下手机上 1.2 MB 的设备树；UniXNU 的 `UniXNURamDiskDxe` 会先读 `0xa70ff000`，这个地址在手机上属于音频 DSP。所以 [MadridPhone.dsc](../package/uefi/MadridPkg/MadridPhone.dsc) 有自己的开头和三个小部件，其余与 QEMU 版相同：
 
 - **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。
-- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。手机回到 Android 后，应当能在 `/sys/fs/pstore/console-ramoops-0` 看到。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
+- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。手机[不断电地重启](boot-log.md#怎样重启才能留住日志)回到 Android 后，应当能在 `/sys/fs/pstore/console-ramoops-0` 看到。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
 - **[ScreenDxe](../package/uefi/MadridPkg/ScreenDxe)**：沿用引导程序留下的画面，不碰显示控制器。
 - **[PayloadDxe](../package/uefi/MadridPkg/PayloadDxe)**：核对 CRC32，再把载荷当作只读磁盘。
 
@@ -129,5 +129,5 @@ alignment = 0x400000
 
 - 引导程序是否接受这个镜像，启动时处理器和显示处于什么状态。
 - 屏幕是否会自己刷新。面板是命令模式，如果引导程序没有打开自动刷新，写进帧缓冲的内容可能不显示，这时只能看日志。
-- 引导程序是否留着看门狗。固件不喂狗，也不会关掉它。
+- 引导程序的看门狗是否真的停了。从代码看，它在离开 UEFI 时会关掉自己的看门狗。固件不喂狗，也不会再去关它。
 - XNU 能走多远。手机的 Apple 设备树没有 `vmm-present`，[虚拟板](virtual-board.md)的说明里提到，AMFI 找不到 Apple 的电源管理硬件时会在约 30 秒后崩溃。
