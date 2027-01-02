@@ -192,9 +192,9 @@
       "original": "0xfffffe000b26529c",
       "original_size": 536,
       "original_sha256": "29c26bfa97c8ca91173fed1ffe228315e1fa7f383d177533fe5f95afb3af21b0",
-      "native_symbol": "__ZN11OSMetaClassD2Ev",
-      "copy_of": "0xfffffe000b2660a0",
-      "evidence": "Body: all 134 instructions, references and calls are those of the destructor at b2660a0. Only the function before it calls this copy. The native kernel has one."
+      "native_symbol": "__ZN15OSMetaClassMetaD1Ev",
+      "automatic": "__ZN11OSMetaClassD2Ev",
+      "evidence": "Body: all 134 instructions, references and calls are those of the destructor of the base class at b2660a0, which the compiler puts into this one. Calls: only the function before it, b265294, which is one jump to it, as __ZN15OSMetaClassMetaD0Ev is right after this one in the native kernel. The automatic pair of Apple clang is the same. That of clang on Linux is the base class."
     },
     {
       "original": "0xfffffe000b265694",

@@ -110,18 +110,6 @@ class Review(unittest.TestCase):
         self.assertEqual(tool.review(pairs, table((OLD_DATA, "_data", {"automatic": "_constant"})), CACHE, NATIVE),
                          [f"{OLD_DATA:#x} changes from _constant to _data"])
 
-    def test_copy(self):
-        """Apple's linker kept a second copy of a function that the native kernel has once."""
-        first, copy = (OLD_FUNCTION, "_function"), (SECOND, "_function", {"copy_of": hex(OLD_FUNCTION)})
-        pairs = automatic([(SECOND, "_function", "call")])
-        self.assertEqual(tool.review(pairs, table(first, copy), CACHE, NATIVE), [])
-        self.assertEqual({pair["native"] for pair in pairs["functions"].values()}, {hex(NEW_FUNCTION)})
-        self.assertEqual(len(pairs["functions"]), 2)
-        for rows in ([copy], [(OLD_FUNCTION, "_second"), copy], [(*first, {"copy_of": hex(SECOND)}), copy],
-                     [first, (*copy[:2], {"copy_of": hex(OLD_DATA)})]):
-            with self.subTest(rows=rows):
-                self.refuse(automatic(), table(*rows), "is no copy of")
-
     def test_refused(self):
         good = OLD_FUNCTION, "_function"
         for rows, unconfirmed, message in (
@@ -270,8 +258,7 @@ class Table(unittest.TestCase):
         for group in ("functions", "data"):
             addresses = [row["original"] for row in rows[group]]
             self.assertEqual(addresses, sorted(set(addresses)))
-        self.assertEqual(len({row["native_symbol"] for row in pairs if "copy_of" not in row}),
-                         sum("copy_of" not in row for row in pairs))
+        self.assertEqual(len({row["native_symbol"] for row in pairs}), len(pairs))
         self.assertTrue(all(row["evidence"] and row.get("automatic") != row["native_symbol"] for row in pairs))
         self.assertTrue(all(len(row["original_sha256"]) == 64 for row in rows["functions"]))
         self.assertTrue(all(row["note"] for row in rows["unconfirmed"]))

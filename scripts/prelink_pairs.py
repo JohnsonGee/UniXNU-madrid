@@ -101,12 +101,8 @@ def review(pairs, table, original, native):
             else:
                 reviewed[address] = found[0], row
     owners = {}
-    for address, (target, row) in reviewed.items():
-        first = reviewed.get(int(row.get("copy_of", "0"), 16))
-        if "copy_of" not in row:
-            owners.setdefault(target, []).append(address)
-        elif first is None or first[0] != target or "copy_of" in first[1]:
-            wrong.append(f"{address:#x} is no copy of {row['copy_of']}, which has another counterpart or none")
+    for address, (target, _) in reviewed.items():
+        owners.setdefault(target, []).append(address)
     wrong += [f"{target:#x} is the counterpart of {' and '.join(map(hex, several))}"
               for target, several in owners.items() if len(several) > 1]
 

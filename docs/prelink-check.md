@@ -200,13 +200,13 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 - 原始地址不是函数起点，或函数的字节与 `original_sha256` 不同。
 - 符号在原生内核里不存在，或有多个同名定义。
 - 类型不符：函数必须对应可执行段里的函数起点，数据必须对应同名段里的数据。
-- 两个原始地址指向同一个原生地址。唯一的例外是用 `copy_of` 写明它是另一项的副本。
+- 两个原始地址指向同一个原生地址。
 - **自动配对给出了别的结果，而表里没有写明。** 确实要改正时，在那一项的 `automatic` 里写出配错的符号，实际结果与它不符也拒绝。自动配对与表相同或没有结果，都算通过，所以同一张表可以用于两种编译器。
 - 自动配对把表中已有归属的原生地址给了表外的地址。只返回常量的空函数（`pure-leaf`）按行为配对，允许共用。
 
-表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`copy_of`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
+表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
 
-表里有 143 项，其中 139 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 编出的内核里都存在，而且都是外部符号，不是编译器生成的局部名字。Apple clang 的内核还没有核对过，缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+表里有 143 项，其中 139 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
 
 ### 证据
 
@@ -226,7 +226,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ### 改正的自动配对
 
-表里有 7 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
+表里有 8 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
 
 | 原始地址 | 自动配对（Linux） | 正确的符号 | 不改的后果 |
 | --- | --- | --- | --- |
@@ -235,10 +235,11 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `0xfffffe000b2f08f8` | `IORootParent::start` | `IOService::start` | 同上，用于直接调用它的组件 |
 | `0xfffffe000b2e03a8` | `IORootParent::copyProperty` | `IORegistryEntry::copyProperty` | 多跳转一次，结果相同 |
 | `0xfffffe0007ef7978`、`0xfffffe000b3cf508`、`0xfffffe000b3cf5d0` | 上面三项的另一半 | `IORootParent` 的虚表、`start`、`copyProperty` | 组件没有用到，写出来是为了不悄悄丢弃自动结果 |
+| `0xfffffe000b26529c` | `OSMetaClass` 的析构函数 | `OSMetaClassMeta` 的析构函数 | 没有，两者的代码相同。它占用了 `0xfffffe000b2660a0` 的对应项 |
 
 两张虚表的长度和签名区分值完全相同，配对器分不开。`0xfffffe0007ef7978` 的证据最直接：它与 `IOService` 的虚表只差 5 个槽位，正是原生内核里 `IORootParent` 重写的 5 个，而且它的 `getMetaClass()` 返回以 `IORootParent` 为名登记的类。
 
-这是 Linux 内核上的结果。Apple clang 的配对是否也有这些错误，要看下一次 Actions 日志里的 `K4: the reviewed pairs correct`。如果有表里没写明的冲突，那次运行会停下并全部列出。
+这是 Linux 内核上的结果。Apple clang 的自动配对在 [Actions](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53216022218/job/164795516132) 上与当时的表只有一处不同，就是最后一行：**是表写错了**，把它当成了 `OSMetaClass` 析构函数的第二份副本。原生内核里 `OSMetaClassMeta` 的析构函数有完整的函数体，后面紧跟一个只跳转到它的函数，与原始文件完全一致。表已改正。前 7 项在 Apple clang 上是否也配错，见下一次日志里的 `K4: the reviewed pairs correct`。
 
 ### 四个 TXM 接口
 
@@ -265,7 +266,7 @@ Image4 调用 4 个把参数交给 TXM 监视器的函数。它们没有公开�
 2. 系统配置的补丁系列选用 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`，同一版本的 iPadOS 配置也用它。它补上 Darwin 26 新增的内核接口，这些组件用到其中 8 个。它还更新了 AMFI 接口结构 `amfi_t`，并给 MAC 策略回调 `vnode_check_lookup_preflight` 加了一个参数。V57AP 的 AMFI 登记的是多一个函数的新结构，没有这个补丁，配对齐全也会调错函数。
 3. `roots` 有 `!com.apple.driver.ApplePMGR`。
 
-2027-01-02 用这组配置和 Linux 工具链运行 K4。143 项配对全部套用，改正了 7 个自动配对，没有表里未写明的冲突，也没有缺口：
+2027-01-02 用这组配置和 Linux 工具链运行 K4。143 项配对全部套用，没有表里未写明的冲突，也没有缺口：
 
 | 步骤 | 地址 | 引用 |
 | --- | ---: | ---: |
