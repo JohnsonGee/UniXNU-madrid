@@ -23,10 +23,9 @@ static const struct Model {
 };
 
 // The partitions that the design needs, in pairs for the slots
-enum { USERDATA, SUPER, METADATA, MISC, PAIRS, NAMES = PAIRS + 6 };
+enum { USERDATA, SUPER, METADATA, MISC, PAIRS, NAMES = PAIRS + 4 };
 static const char *const names[NAMES] = {
-    "userdata", "super", "metadata", "misc", "vbmeta_a", "vbmeta_b", "boot_a", "boot_b", "recovery_a", "recovery_b"};
-enum { RECOVERY_A = NAMES - 2 };
+    "userdata", "super", "metadata", "misc", "vbmeta_a", "vbmeta_b", "boot_a", "boot_b"};
 
 struct Layout {
     struct MdrInstallResult *result;
@@ -67,7 +66,6 @@ static const char *wrong_partition(const struct Layout *l, const struct MdrInsta
 {
     for (unsigned i = 0; i < NAMES; ++i) if (l->found[i] != 1) return names[i];
     for (unsigned i = PAIRS; i < NAMES; i += 2) if (l->bytes[i] != l->bytes[i + 1]) return names[i + 1];
-    if (!f->entry_bytes || f->entry_bytes > l->bytes[RECOVERY_A]) return names[RECOVERY_A];
     // The blocks of the file have to be whole blocks of the unit.
     return l->bytes[USERDATA] != f->data_bytes || FILE_BLOCK % l->data_block ? names[USERDATA] : NULL;
 }

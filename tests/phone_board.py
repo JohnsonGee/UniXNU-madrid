@@ -122,21 +122,23 @@ def monitor(image=LOAD, behavior=()):
 class Phone(Machine):
     """A machine in which the image is already in memory. Use it in a with statement like Machine.
 
-    Level 1 is like the phone: the image starts at EL1 below a secure firmware, which answers calls as monitor.S does.
-    behavior names the macros there. With level 2 the image starts at EL2, and QEMU refuses all calls but PSCI.
+    By default it is like the phone: the image starts at EL1 below a secure firmware, which answers calls as monitor.S
+    does. behavior names the macros there. Without secure there is none, and smc is no instruction. With level 2 the
+    image starts at EL2, and QEMU is the secure firmware. It refuses all calls but PSCI.
     """
 
-    def __init__(self, image, tree=None, memory=MEMORY_MIB, cpu="cortex-a72", load=LOAD, level=1, behavior=(),
-                 mark=FULL_DUMP):
+    def __init__(self, image, tree=None, memory=MEMORY_MIB, cpu="cortex-a72", load=LOAD, level=1, secure=True,
+                 behavior=(), mark=FULL_DUMP):
         found = shutil.which("qemu-system-aarch64")
         if not found:
             raise FileNotFoundError("qemu-system-aarch64 is not in PATH")
+        secure = secure and level == 1
         self.parts = [(image, load), (compile_tree(source()) if tree is None else tree, TREE),
                       (struct.pack("<I", mark), MARK),
-                      (monitor(load, behavior) if level == 1 else loader(load), LOADER)]
+                      (monitor(load, behavior) if secure else loader(load), LOADER)]
         self.last = b""
-        self.base = [found, "-M", "virt,gic-version=3," + ("secure=on" if level == 1 else "virtualization=on"), "-cpu",
-                     cpu, "-m", str(memory), "-nodefaults", "-nic", "none", "-action", "reboot=shutdown,shutdown=pause"]
+        self.base = [found, "-M", "virt,gic-version=3," + ("secure=on" if secure else f"virtualization={'on' if level == 2 else 'off'}"),
+                     "-cpu", cpu, "-m", str(memory), "-nodefaults", "-nic", "none", "-action", "reboot=shutdown,shutdown=pause"]
 
     def __enter__(self):
         self.inputs = tempfile.TemporaryDirectory()

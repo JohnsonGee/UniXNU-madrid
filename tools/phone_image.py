@@ -17,6 +17,8 @@ what the boot loader accepts and which of the three can be seen on a phone, befo
 
 The watchdog restarts the phone after some seconds, whatever happens to the kernel. --seconds 0 leaves it off.
 
+entry.img has the same contents for a start from Android, without a boot loader: docs/install.md, package/install.
+
 --synthetic is for made-up layouts. tools/preflight.py refuses such an image. Needs mtools and dtc.
 """
 import argparse
@@ -47,6 +49,9 @@ PAGE, BLOCK = 4096, 2 << 20
 UEFI_MEMORY = 64 << 20                # PcdSystemMemoryUefiRegionSize
 ARGUMENTS = "-v debug=0x14e"
 SECONDS, PROBE_SECONDS = 120, 60      # from the start to the restart by the watchdog
+# struct MdrEntryHeader in package/install/Entry.h: the start, three addresses and up to 16 segments
+ENTRY, SEGMENT, SEGMENTS = struct.Struct("<8s3Q2I"), struct.Struct("<2Q"), 16
+HANDED = 13 << 20                     # MDR_RECORD_BYTES in package/links/FileMap.h
 ROOT_FOLDER = "EFI/UniXNU"
 
 
@@ -203,6 +208,24 @@ def build(folder, kernel, prelinked, firmware, facts, args=ARGUMENTS, synthetic=
                    "arguments": args, "seconds": seconds, "memory": memory, "dram": layout["dram"], "window": layout["window"]}
 
 
+def entry_header(start, segments, tree=0, record=0):
+    """segments has the place and the length of each one."""
+    header = ENTRY.pack(b"MDRENTR1", start, tree, record, len(segments), 0)
+    return (header + b"".join(SEGMENT.pack(*row) for row in segments)).ljust(ENTRY.size + SEGMENTS * SEGMENT.size, b"\0")
+
+
+def entry(unpacked, report):
+    """The file that mdr-install hands over under Android, from what the boot loader would unpack and the report of the
+    image. The tree goes where the boot loader has it, and the record of Android before it."""
+    memory, own = report["memory"], report["memory"]["firmware_memory"]
+    unpacked = unpacked.ljust(up(len(unpacked)), b"\0")
+    place, tree = memory["image"]["base"], memory["device_tree"]
+    record = tree["base"] - HANDED
+    require(own["base"] + own["size"] <= record, "there is no room for what Android hands over")
+    return entry_header(place, [(place, len(unpacked)), (tree["base"], tree["size"]), (record, HANDED)], tree["base"],
+                        record) + unpacked
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", type=Path, nargs="+", help="LAYOUT, KERNEL and OUTPUT, or only OUTPUT with --probe")
@@ -232,6 +255,8 @@ def main():
             stage = Path(folder) / "image"
             stage.mkdir()
             (stage / "boot.img").write_bytes(image)
+            if not options.probe:
+                (stage / "entry.img").write_bytes(entry(unpack(parse(image).parts["kernel"].data)[1], report))
             (stage / "image.json").write_text(json.dumps(report, indent=2) + "\n", "utf8")
             stage.rename(output)
     except (OSError, ValueError, LookupError, Error, subprocess.CalledProcessError) as error:

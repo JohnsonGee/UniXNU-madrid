@@ -13,21 +13,23 @@ shared libraries, mkfs.f2fs, dmsetup, cpio and clang.
 The machine has two units of flash with partitions like those of a phone of 256 GB, and the data partition has F2FS on
 dm-default-key. It starts three times with tests/install_guest.sh:
 
-1. The program makes a file of 64 GiB, writes a disk of tools/install_disk.py into it and lends the recovery partition.
-   The phone is made unfit in many ways before, and each has to be refused. Then links/BootRecord.c finds the disk here
-   as iOS would. Its contents have to be right, and made-up data are written into it, past Android.
-2. Android starts again, puts recovery back, writes, deletes and cleans, and lends it once more. The pass of before has
-   to be refused. The data have to be in the disk, and the files of Android have to be as they were.
-3. Another program writes recovery, an update is not committed yet, and the file is let loose, moved, deleted and
-   replaced. Each has to be noticed. At the end everything is removed.
+1. The program makes a file of 64 GiB, writes a disk of tools/install_disk.py into it and hands an image and the places
+   of the file over. The phone is made unfit in many ways before, and each has to be refused. Then links/FileMap.c opens
+   the disk here as iOS would. Its contents have to be right, and made-up data are written into it, past Android.
+2. Android starts again, writes, deletes and cleans, and hands over once more. The pass of before has to be refused. The
+   data have to be in the disk, and the files of Android have to be as they were.
+3. An update is not committed yet, and the file is let loose, moved, deleted and replaced. Each has to be noticed. At
+   the end everything is removed, and no other partition has changed.
 
-tools/install_power.py cuts the power in between.
+A file stands in for install/module, which tools/entry_test.py tests. tools/install_power.py cuts the power in between.
 
 Exit status: 0 everything passed, 1 something did not, 2 wrong call.
 """
 import argparse
+import base64
 import bisect
 import ctypes
+import gzip
 import hashlib
 import mmap
 from pathlib import Path
@@ -43,6 +45,7 @@ import apfs
 from build import PACKAGE
 from data_test import made_up
 import install_disk
+from phone_image import HANDED, entry_header
 from tree import ROOT
 
 sys.path.append(str(ROOT / "tests"))
@@ -53,10 +56,9 @@ EXTENTS, SIZE = 524288, 64 * GIB
 UNITS = {0: (254 * 10**9 // MIB * MIB, [("super", 13 * GIB), ("misc", MIB), ("metadata", 64 * MIB),
                                         ("userdata", None)]),
          4: (2 * 10**9 // MIB * MIB, [(f"{name}_{slot}", size) for name, size in (
-             ("vbmeta", 65536), ("boot", 96 * MIB), ("recovery", 100 * MIB)) for slot in "ab"])}
+             ("vbmeta", 65536), ("boot", 96 * MIB), ("vendor_boot", 100 * MIB)) for slot in "ab"])}
 BOOT = 'androidboot.slot_suffix = "_b"\nandroidboot.vbmeta.device_state = "unlocked"\n'
 FAULTS = {0: "opened", 9: "changed", 11: "no pass", 12: "for another map"}
-RECORD = 13 * MIB                                       # MDR_RECORD_BYTES
 
 
 def places(parts):
@@ -70,8 +72,8 @@ def places(parts):
     return out
 
 
-def make_root(folder, contents, image=3 * MIB + 100):
-    """The first file system of the machine, with the program and the disk of iOS in it"""
+def make_root(folder, contents, image=3 * MIB):
+    """The first file system of the machine, with the program, the disk of iOS and an image of this size in it"""
     root = folder / "root"
     for name in ("bin", "system/bin", "proc", "sys", "dev", "tmp", "data", "metadata"):
         (root / name).mkdir(parents=True)
@@ -87,7 +89,7 @@ def make_root(folder, contents, image=3 * MIB + 100):
             shutil.copy(library, target)
     (root / "bin/sh").symlink_to("busybox")
     sources = [*(PACKAGE / "install").glob("*.c"), *(PACKAGE / f"links/{name}.c" for name in (
-        "FileMap", "BootRecord", "Sha256", "PartitionTable", "StorageDisk"))]
+        "FileMap", "Sha256", "PartitionTable", "StorageDisk"))]
     for name, files in (("mdr-install", sources), ("guest", [ROOT / "tests/install_guest.c"])):
         subprocess.run(["clang", "-std=gnu11", "-O2", "-static", f"-I{PACKAGE}", *files, "-o", root / "bin" / name],
                        check=True)
@@ -105,7 +107,10 @@ printf "Result: Parcel(\\t00000000 %08x   '........')\\n" $(cat /tmp/phone/$valu
     for name, text in scripts.items():
         (root / name).write_text(text, "utf8")
         (root / name).chmod(0o755)
-    (root / "image").write_bytes(random.Random(1).randbytes(image))
+    # The places do not matter here.
+    rows = [(0xc7880000, image), (0xd7600000, 2 * MIB), (0xd6900000, HANDED)]
+    (root / "image").write_bytes(entry_header(rows[0][0], rows, rows[1][0], rows[2][0]) +
+                                 random.Random(1).randbytes(image))
     shutil.copy(contents, root / "contents")
     names = subprocess.run(["find", "."], cwd=root, capture_output=True, check=True).stdout
     archive = subprocess.run(["cpio", "-o", "-H", "newc", "--quiet"], cwd=root, input=names, capture_output=True,
@@ -130,7 +135,7 @@ def machine(kernel, folder, words, drives, more=""):
 
 
 def start(options, folder, part):
-    """Start the machine for one part, and return whether all went well."""
+    """Start the machine for one part. Returns whether all went well, and the record that was handed over at the end."""
     command = machine(options.kernel, folder, f"{part} FILES={options.files}", {
         unit: ["-drive", f"if=none,id=unit{unit},file={folder / f'unit{unit}'},format=raw,cache=unsafe,discard=unmap,"
                "detect-zeroes=unmap"] for unit in UNITS})
@@ -144,13 +149,13 @@ def start(options, folder, part):
     good = not any(line.startswith("FAIL") for line in lines) and f"done: {part}" in lines
     print("\n".join(lines) if good else text[-6000:], flush=True)
     print(f"{part}: {sum(line.startswith('pass') for line in lines)} passed" if good else f"{part}: FAILED", flush=True)
-    return good
+    return good, handed(text)
 
 
-def stock(size, seed, signature):
-    """The contents of a recovery partition of Android. Its last 64 bytes say where the signature is."""
-    footer = struct.pack(">4sIIQQQ28x", b"AVBf", 1, 0, signature, signature, BLOCK)
-    return random.Random(seed).randbytes(size - len(footer)) + footer
+def handed(text):
+    """The record that the machine printed"""
+    found = re.findall(r"^record: (\S+)$", text, re.M)
+    return gzip.decompress(base64.b64decode(found[-1])) if found else b""
 
 
 def make_contents(folder, system):
@@ -183,27 +188,23 @@ class Flash:
     """Both units, used by the code of the kernel"""
 
     def __init__(self, folder, media):
-        self.code = code = load(folder, ["StorageDisk", "FileMap", "BootRecord", "Sha256"],
-                                ["mdr_file_open", "mdr_record_open", "mdr_disk_unlock", "mdr_disk_write"])
+        self.code = code = load(folder, ["StorageDisk", "FileMap", "Sha256"],
+                                ["mdr_record_open", "mdr_disk_unlock", "mdr_disk_write"])
         code.mdr_disk_unlock.argtypes, code.mdr_disk_unlock.restype = [ctypes.POINTER(Disk)], ctypes.c_bool
         code.mdr_disk_write.argtypes = [
             ctypes.POINTER(Disk), ctypes.c_uint64, ctypes.c_uint64, ctypes.c_bool, ctypes.c_char_p, Source,
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
-        opened = [ctypes.POINTER(Disk), ctypes.POINTER(Extent), ctypes.c_uint32, ctypes.c_void_p, ctypes.c_char_p,
-                  ctypes.POINTER(Table), ctypes.c_char_p]
-        code.mdr_file_open.argtypes = [*opened, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t]
-        code.mdr_record_open.argtypes = opened
+        code.mdr_record_open.argtypes = [
+            ctypes.POINTER(Disk), ctypes.POINTER(Extent), ctypes.c_uint32, ctypes.c_void_p, ctypes.c_char_p,
+            ctypes.POINTER(Table), ctypes.c_char_p, ctypes.c_size_t]
         self.media = media
 
-    def open(self, record=None):
-        """Find the disk with the record in the recovery partition, or with another one. Returns the fault."""
+    def open(self, record):
+        """Open the disk with what Android handed over. Returns the fault."""
         self.device, self.disk, self.extents = Writable(self.code, self.media), Disk(), (Extent * EXTENTS)()
         self.page = ctypes.create_string_buffer(PAGE)
-        common = self.disk, self.extents, EXTENTS, self.device.queue, self.page, Table()
-        if record:
-            bytes_ = 112 + 24 * struct.unpack_from("<I", record, BLOCK + 104)[0]
-            return self.code.mdr_file_open(*common, record[BLOCK:BLOCK + bytes_], bytes_, record[:104], 104)
-        return self.code.mdr_record_open(*common, ctypes.create_string_buffer(RECORD))
+        return self.code.mdr_record_open(self.disk, self.extents, EXTENTS, self.device.queue, self.page, Table(), record,
+                                         len(record))
 
     def place(self, block):
         """Where a block of the disk of iOS is on its unit, in bytes"""
@@ -277,21 +278,20 @@ def main():
         make_unit(size, parts).save(folder / f"unit{unit}")
         with (folder / f"unit{unit}").open("r+b") as file:
             media[unit] = mmap.mmap(file.fileno(), 0), BLOCK
-    for unit, (_, parts) in UNITS.items():
-        for name, (at, size) in places(parts).items():
-            if name.startswith("recovery"):
-                media[unit][0][at:at + size] = stock(size, name, 40 * MIB)
-    before = {name: media[4][0][at:at + size] for name, (at, size) in places(UNITS[4][1]).items()}
+    others = places(UNITS[4][1])
+    for name, (at, size) in others.items():
+        media[4][0][at:at + size] = random.Random(name).randbytes(size)
+    before = {name: media[4][0][at:at + size] for name, (at, size) in others.items()}
     flash = Flash(folder, media)
-    if flash.open() != 11 or not start(options, folder, "first"):
+    good, record = start(options, folder, "first")
+    if not good or len(record) != HANDED:
         return 1
-    fault = flash.open()
+    fault = flash.open(record)
     print(f"iOS: {FAULTS.get(fault, fault)}, {flash.disk.blocks * BLOCK / GIB:g} GiB in {flash.disk.count} pieces")
     if fault or flash.disk.blocks * BLOCK != SIZE:
         return 1
     rows = install_disk.partitions(View(flash))
     names = apfs.Volume(View(flash), rows[-1].first * BLOCK).list(2)
-    record = media[4][0][(at := places(UNITS[4][1])["recovery_b"][0] + 4 * MIB):at + RECORD]
     print(f"iOS: partitions {', '.join(row.name for row in rows)}, files in the data volume: {', '.join(names)}")
     copies = [flash.read(at)[:8] for at in (1, flash.disk.blocks - 1)]
     if rows[-1].name != "ios_data" or not names or copies != [b"EFI PART"] * 2:
@@ -300,9 +300,10 @@ def main():
     for block in blocks:
         flash.write(block, content(block))
     print(f"iOS: wrote {len(blocks)} blocks", flush=True)
-    if not start(options, folder, "second"):
+    good, new = start(options, folder, "second")
+    if not good:
         return 1
-    faults = [flash.open(record), flash.open()]
+    faults = [flash.open(record), flash.open(new)]
     print(f"iOS: old pass: {FAULTS.get(faults[0], faults[0])}, new pass: {FAULTS.get(faults[1], faults[1])}")
     if faults != [9, 0]:
         return 1
@@ -310,9 +311,9 @@ def main():
         print(f"iOS: {wrong} blocks are not as they were written")
         return 1
     print("iOS: every block is as it was written", flush=True)
-    if not start(options, folder, "third"):
+    if not start(options, folder, "third")[0]:
         return 1
-    changed = [name for name, (at, size) in places(UNITS[4][1]).items() if media[4][0][at:at + size] != before[name]]
+    changed = [name for name, (at, size) in others.items() if media[4][0][at:at + size] != before[name]]
     print(f"partitions that changed: {', '.join(changed) or 'none'}")
     return bool(changed)
 

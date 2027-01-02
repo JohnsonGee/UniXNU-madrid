@@ -32,7 +32,7 @@ struct MdrAndroidWindow {
 // Large, and it points into itself, so it stays where it is.
 struct MdrAndroid {
     const char *root;                 // in front of all paths, "" on a phone
-    struct MdrInstallFacts facts;     // entry_bytes is for the caller
+    struct MdrInstallFacts facts;
     struct MdrStorageQueue queue;     // of the device that has the data partition, with this as context
     struct MdrAndroidUnit units[MDR_ANDROID_UNITS];
     struct MdrAndroidWindow window;
