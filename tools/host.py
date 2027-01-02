@@ -28,12 +28,14 @@ AR = ["xcrun", "ar"] if XCRUN else ["llvm-ar"]
 PATCHES = Path(__file__).resolve().parent / "linux"
 STAMP = "madrid.json"
 DESTRUCTORS = "-disable-atexit-based-global-dtor-lowering"   # leaves them in __mod_term_func
+KERNEL_ABI = "-arm64e-kernel-abi"   # the flag in the CPU subtype, from tools/linux/llvm-kernel-abi.patch
 # What Apple clang does by itself for an arm64e kernel. The CPU is ARMv8.3 unless a flag names a later one, and a few
 # files of XNU ask for that by these names. UniXNU's own environment has only the part about destructors.
-FLAGS = f"-fptrauth-function-pointer-type-discrimination -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -mllvm {DESTRUCTORS}"
+FLAGS = ("-fptrauth-function-pointer-type-discrimination -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 "
+         f"-mllvm {DESTRUCTORS} -mllvm {KERNEL_ABI}")
 # LTO generates the code in the linker, which does not get FLAGS. clang can edit its own arguments.
 LTO_FLAG = "-Wl,-mllvm,-inline-threshold=100"
-LTO_EDIT = f"s/^{LTO_FLAG}$/{LTO_FLAG},-mllvm,{DESTRUCTORS}/"
+LTO_EDIT = f"s/^{LTO_FLAG}$/{LTO_FLAG},-mllvm,{DESTRUCTORS},-mllvm,{KERNEL_ABI}/"
 
 PROFILE_TARGET = "'-target', 'arm64-apple-ios17.0', '-arch', 'arm64'"
 # The one file of Apple's IOGraphics that the headers of IOHIDFamily need

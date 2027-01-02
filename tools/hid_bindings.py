@@ -77,6 +77,11 @@ def redirect(text, table):
     return METHOD.sub(PREFIX + r"\g<0>", text)
 
 
+# CPU_SUBTYPE_ARM64E with a version of the signed pointers, which is version 0 of the kernel. V57AP has it too, and
+# DarwinBoot takes only a fileset in which both have the same.
+KERNEL_ABI = 0xc0000002
+
+
 def native_kernel(work):
     """Read exactly the unprelinked arm64e executable staged by UniXNU for K2."""
     path = work / "kernel/kernel.macho"
@@ -84,7 +89,8 @@ def native_kernel(work):
     data = path.read_bytes()
     require(len(data) >= 32, "truncated native kernel header")
     magic, cpu, subtype, kind = unpack("<4I", data[:16])
-    require((magic, cpu, subtype & 255, kind) == (0xfeedfacf, 0x100000c, 2, 2), "expected arm64e MH_EXECUTE")
+    require((magic, cpu, subtype, kind) == (0xfeedfacf, 0x100000c, KERNEL_ABI, 2),
+            f"expected arm64e MH_EXECUTE with the ABI of the kernel, not {cpu:#x}, {subtype:#x}, type {kind}")
     digest = hashlib.sha256(data).hexdigest()
     require(isinstance(stage, dict) and stage.get("mode") == "native-only" and stage.get("format") == "MH_EXECUTE"
             and stage.get("prelink_skipped") is True and stage.get("kernelcache_kexts_added") is False

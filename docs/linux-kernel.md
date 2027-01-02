@@ -15,16 +15,17 @@ python3 tools/linux_toolchain.py ~/madrid-linux/toolchain -j 12
 
 前提是系统里已有 UniXNU 的 `scripts/linux/setup-toolchain.py` 安装的软件包，以及它放到 `/usr/bin` 的 `xcrun`、`plutil` 和 `codesign`。缺少时先运行一次那个脚本，它需要 root。
 
-[linux_toolchain.py](../tools/linux_toolchain.py) 使用同一组固定版本和同样的步骤，只改四处：
+[linux_toolchain.py](../tools/linux_toolchain.py) 使用同一组固定版本和同样的步骤，只改五处：
 
 | 改动 | 原因 |
 | --- | --- |
 | [clang 补丁](../tools/linux/clang-ptrauth-null-values.patch)：`__ptrauth` 接受第四个参数 `"authenticates-null-values"` | `bsd/sys/ucred.h` 和 `osfmk/ipc/ipc_port.h` 使用它，上游 clang 报错。带这个选项的成员对空指针也签名和验证 |
 | [iig 补丁](../tools/linux/iig-member-handlers.patch)：内核里的处理函数改用 `OSMemberFunctionCast` | 原来的写法直接复制成员指针的位，签名的鉴别值不对，调用时会触发认证失败 |
+| [LLVM 补丁](../tools/linux/llvm-kernel-abi.patch)：`-mllvm -arm64e-kernel-abi` | arm64e 文件的 CPU 子类型写明指针签名的 ABI。Apple clang 给内核写 `0xc0000002`，上游总是写用户态的 `0x80000002`。DarwinBoot 要求 `com.apple.kernel` 与整个文件的子类型相同，不同时报 `boot refused: Load Error` |
 | ld64 启用 LTO，并安装 `libLTO` | K4 的参考内核是 RELEASE LTO 构建 |
-| 安装后自检 | 确认空指针签名、函数指针类型鉴别、bitcode 格式、LTO 输出和析构函数的位置 |
+| 安装后自检 | 确认空指针签名、函数指针类型鉴别、bitcode 格式和析构函数的位置，以及 C、汇编、LTO 和链接器的输出都是内核的子类型 |
 
-完成后写入 `madrid.json`，记录 UniXNU 的版本和两个补丁的摘要。补丁或版本变化后，构建脚本会拒绝旧的工具链。`--check` 只做自检。
+完成后写入 `madrid.json`，记录 UniXNU 的版本和三个补丁的摘要。补丁或版本变化后，构建脚本会拒绝旧的工具链。`--check` 只做自检。
 
 ## 运行
 
@@ -61,7 +62,7 @@ python3 tools/kernel_boot.py $work/kernel/kernel.macho \
 
 | 项目 | Linux | Actions |
 | --- | --- | --- |
-| 编译器 | clang 24.0.0git（LLVM `58c46bae2118`，带两处补丁） | Apple clang 21，Xcode 26.6（17F113） |
+| 编译器 | clang 24.0.0git（LLVM `58c46bae2118`，带三处补丁） | Apple clang 21，Xcode 26.6（17F113） |
 | 链接器 | ld64-956.6（cctools-port） | Xcode 26.6 自带的 ld |
 | SDK | 由 XNU 源码安装的头文件 | iPhoneOS 26.5 |
 | K2 内核大小 | 24,788,216 字节 | 25,507,056 字节（`168e7ca`，Intel 运行机） |
@@ -74,21 +75,40 @@ python3 tools/kernel_boot.py $work/kernel/kernel.macho \
 | 匹配器看到的 DEVELOPMENT 函数 | 29,801 个 | 52,233 个 |
 | 参考内核的函数 | 19,668 个 | 19,830 个 |
 | 与原厂配对的函数 | 14,077 / 21,793 | 16,976 / 21,793 |
-| K4 配对缺口 | **238 个地址**，608 处引用，13 个组件 | **15 个地址**，15 处引用，4 个组件 |
+| K4 配对缺口，没有审核配对时 | **238 个地址**，608 处引用，13 个组件 | **15 个地址**，15 处引用，4 个组件 |
 | 全新构建到 K2 通过 | 125 秒（16 核，`JOBS=12`） | 18 分钟 |
 | K4，含参考内核 | 5 分 15 秒 | 18 分钟 |
 
 Actions 一栏来自[运行 53197810473](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53197810473/job/164737777819)。其余各段大小相同。Linux 内核的摘要每次重新链接都会变化，大小也随构建目录的路径略有不同，所以不能用摘要核对两次构建。
 
-Actions 的 15 个缺口全部包含在 Linux 的 238 个里。多出的 223 个是编译器差异：匹配器靠函数的机器码形状配对，上游 clang 生成的形状与原厂不同的更多（签名校验过的形状锚点 916 对 3,233）。**补配对时以 Actions 的 15 个为准**，不要为了 Linux 去审核另外 223 个。
+Actions 的 15 个缺口全部包含在 Linux 的 238 个里。多出的 223 个是编译器差异：匹配器靠函数的机器码形状配对，上游 clang 生成的形状与原厂不同的更多（签名校验过的形状锚点 916 对 3,233）。现在的[配对表](prelink-check.md)按符号名写，两个平台共用。
 
 **可以在 Linux 上得出的结论**：源码和补丁能否编译，符号和跳板是否齐全，跳板地址是否正确，以及启动失败停在哪里。
 
-**不能用于正式验收的结论**：内核大小是否合适，K4 的缺口数量，K5 是否通过。这些取决于编译器生成的机器码，要用 Actions 的内核重新确认。Linux 的缺口清单只能当作上界，不能说明 Actions 缺什么。
+**不能用于正式验收的结论**：内核大小是否合适，K4 的配对，K5 是否通过。这些取决于编译器生成的机器码，要用 Actions 的内核重新确认。Linux 的缺口清单只能当作上界，不能说明 Actions 缺什么。
 
-## K4 的结果
+## K2 到 K5 的结果
 
-`tools/prelink.py` 在 Linux 上能走完编译参考内核、配对、列出缺口的全过程，最后因为配对不完整而失败。没有使用 `--allow-missing`，也没有增加配对。
+2027-01-02 在本机用同一份源码依次运行，全部通过。没有使用 `--allow-missing`，也没有修改成品。**这不算正式通过**，原因见上一节。
+
+| 步骤 | 结果 |
+| --- | --- |
+| K2 | 24,810,672 字节，SHA-256 `f9212ab2…`，62 个符号，无未定义符号。全部 2,241 个目标文件、内核和参考内核的子类型都是 `0xc0000002` |
+| K3 | 51 个跳板一致 |
+| K4 | [审核过的配对](prelink-check.md)补齐了所有缺口，93,192,192 字节，SHA-256 `96f4e3d4…` |
+| K5（QEMU 10.0.13） | `tools/kernel_boot.py` 三次退出码都是 0：XNU 进入 IOKit，`MdrPeripherals` 匹配并写出它的那一行，之后 45 秒没有 panic |
+
+路上停过三次，只有第一次是 Linux 工具链的问题。**后两次与编译器无关，Actions 的内核预计也会遇到**：
+
+| 停在哪里 | 原因 | 改法 |
+| --- | --- | --- |
+| DarwinBoot：`boot refused: Load Error` | 内核的 CPU 子类型是用户态的 | 上面的 LLVM 补丁 |
+| `sdt_init`：`_unsafe_kernel_text_initialized` | 设备树缺少 [iBoot 写入的属性](virtual-board.md#iboot-写入的属性) | `board.toml` |
+| `Interrupts held disabled timed out` | QEMU 比真实的 CPU 慢 | 虚拟板的[启动参数](virtual-board.md#计时上限) |
+
+### 没有审核配对时的缺口
+
+加入配对表之前，`tools/prelink.py` 在 Linux 上列出下面的缺口：
 
 | 组件 | 引用数 |
 | --- | ---: |
@@ -112,7 +132,7 @@ Actions 的 15 个缺口全部包含在 Linux 的 238 个里。多出的 223 个
 
 K2 的内核带 `LC_DYLD_CHAINED_FIXUPS`，XNU 只对 fileset 处理它。单独启动时，内核停在 `arm_init` 调用的 `static_if_init`：表里的指针还没有重定位。这是预期行为，启动要用 K4 的输出。
 
-K4 补齐之前，可以用 `XNU_KERNEL_CHAINED_FIXUPS=0` 另外链接一个只用于诊断的内核。它使用旧式的 `__thread_starts`，不经过预链接就能启动，但不含任何原厂组件，也不算 K5。2027-01-02 在 QEMU 10.0.13 的虚拟板上（QEMU）：
+K4 没有通过时，可以用 `XNU_KERNEL_CHAINED_FIXUPS=0` 另外链接一个只用于诊断的内核。它使用旧式的 `__thread_starts`，不经过预链接就能启动，但不含任何原厂组件，也不算 K5。2027-01-02 在 QEMU 10.0.13 的虚拟板上（QEMU）：
 
 | `CNTFRQ_EL0` 和 `timebase-frequency` | 停在哪里 |
 | --- | --- |
@@ -124,7 +144,7 @@ K4 补齐之前，可以用 `XNU_KERNEL_CHAINED_FIXUPS=0` 另外链接一个只�
 
 ## 已知限制
 
-- K4 在 Linux 上不会通过，所以 `tools/kernel_boot.py` 也不能启动 Linux 的预链接内核。
+- K4 和 K5 在 Linux 上通过，不能代替 Actions 的结果。两边的编译器不同，配对和停机的位置也可能不同。
 - 工具链只在 Debian 13 x86_64 上构建过。LLVM 用 12 个任务编译约 8 分钟。装好后约 300 MB，编译期间另需约 4 GB。
 - 上游 clang 没有 `-mno-implicit-sme`，UniXNU 的包装脚本会去掉它。
 - 只在 QEMU 里启动过，没有在手机上运行。

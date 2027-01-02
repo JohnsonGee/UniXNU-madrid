@@ -7,8 +7,8 @@
 usage: linux_toolchain.py PREFIX [-j JOBS] [--check]
 
 UniXNU's scripts/linux/setup-toolchain.py makes one for its arm64 kernel of iOS 17. This runs the same steps with the
-same pins and changes four things: clang takes the headers of xnu-12377, iig signs its handlers, and clang and ld64 come
-with LTO for the reference kernel. It needs no root, but the packages and the three programs in /usr/bin of that script.
+same pins and changes five things: clang takes the headers of xnu-12377 and marks its objects as kernel code, iig signs
+its handlers, and clang and ld64 come with LTO for the reference kernel. It needs no root, but the packages and the three programs in /usr/bin of that script.
 docs/linux-kernel.md has the details.
 """
 import argparse
@@ -17,11 +17,13 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 
 from build import TRIPLE, UNIXNU
+from hid_bindings import KERNEL_ABI
 from host import FLAGS, LTO_EDIT, LTO_FLAG, PATCHES, STAMP, recipe
 from tree import require
 
@@ -41,7 +43,8 @@ def run(command, **options):
     command = [str(part) for part in command]
     after = None
     if command[-1].endswith("llvm-xnu-builtin-type.patch"):
-        after = ["git", "-C", command[2], "apply", PATCHES / "clang-ptrauth-null-values.patch"]
+        after = ["git", "-C", command[2], "apply", PATCHES / "clang-ptrauth-null-values.patch",
+                 PATCHES / "llvm-kernel-abi.patch"]
     elif command[-1].endswith("iig-port-darwin-target.patch"):
         after = [*command[:-1], PATCHES / "iig-member-handlers.patch"]
     elif command[-1] == "install-clang-resource-headers":
@@ -89,12 +92,18 @@ def install(prefix, jobs):
         SETUP["lzfse"](prefix, work)
 
 
+def check_abi(path):
+    """Every object and every output of the linker has to be arm64e with the ABI of the kernel."""
+    header = path.read_bytes()[:12]
+    require(header == struct.pack("<3I", 0xfeedfacf, 0x100000c, KERNEL_ABI), f"{path.name}: {header.hex()} is no kernel code")
+
+
 def check(prefix):
     """Compile, run LTO and link for the target of this board, as the makefiles of XNU do."""
     clang, tools = prefix / "llvm/bin/clang", prefix / "CommandLineTools/usr/bin"
     with tempfile.TemporaryDirectory() as folder:
-        source, code, text, other, generated, whole = (
-            Path(folder) / name for name in ("a.cpp", "a.o", "a.s", "other.o", "lto.o", "whole.o"))
+        source, code, text, other, assembled, generated, whole = (
+            Path(folder) / name for name in ("a.cpp", "a.o", "a.s", "other.o", "asm.o", "lto.o", "whole.o"))
         source.write_text(PROBE)
         flags = [clang, "-target", TRIPLE, "-mkernel", "-O2", *FLAGS.split()]
         subprocess.run([*flags, "-S", source, "-o", text], check=True)
@@ -107,10 +116,12 @@ def check(prefix):
         require(code.read_bytes()[:4] == b"\xde\xc0\x17\x0b", "no bitcode in a wrapper")
         # With nothing but bitcode the linker would not generate code.
         subprocess.run([*flags, "-c", "-x", "c", os.devnull, "-o", other], check=True)
-        subprocess.run([clang, "-target", TRIPLE, "-nostdlib", "-r", f"--ld-path={tools / 'ld'}", other, code, LTO_FLAG,
-                        f"-Wl,-object_path_lto,{generated}", "-o", whole], check=True,
+        subprocess.run([*flags, "-c", "-x", "assembler-with-cpp", os.devnull, "-o", assembled], check=True)
+        subprocess.run([clang, "-target", TRIPLE, "-nostdlib", "-r", f"--ld-path={tools / 'ld'}", other, assembled, code,
+                        LTO_FLAG, f"-Wl,-object_path_lto,{generated}", "-o", whole], check=True,
                        env={**os.environ, "CCC_OVERRIDE_OPTIONS": "# " + LTO_EDIT})
-        require(generated.read_bytes()[:9] == bytes.fromhex("cffaedfe0c00000102"), "LTO wrote no arm64e object")
+        for path in (other, assembled, generated, whole):
+            check_abi(path)
         names = subprocess.run([tools / "nm", "-u", "-j", generated], capture_output=True, text=True, check=True).stdout
         require("__ZN6ObjectD1Ev" in names and "___cxa_atexit" not in names, "LTO registers destructors at run time")
 

@@ -142,7 +142,7 @@ class IOKit(unittest.TestCase):
             work = Path(out)
             objects = work / "tree/build/madrid"
             objects.mkdir(parents=True)
-            (work / "native").write_bytes(pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, 2, 0, 0, 0, 0))
+            (work / "native").write_bytes(pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, 2, 0, 0, 0, 0))
             iokit.kernel.stage_native(work / "native", work / "kernel/kernel.macho")
             (objects / "kernel.map").write_text("# Object files:\n" + "".join(
                 f"[  1] {name}\n" for name in ("libmdr.a(a.o)", "libmdr-charging.a(b.o)", *link.OBJECTS)))
@@ -169,7 +169,7 @@ class IOKit(unittest.TestCase):
             work = Path(out)
             original, dest = work / "native", work / "kernel/kernel.macho"
             # Use the real staging routine so the checks track UniXNU's metadata.
-            header = pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, 2, 0, 0, 0, 0)
+            header = pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, 2, 0, 0, 0, 0)
             original.write_bytes(header)
             iokit.kernel.stage_native(original, dest)
             self.assertEqual(iokit.hid.native_kernel(work), header)
@@ -187,12 +187,13 @@ class IOKit(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     iokit.hid.native_kernel(work)
             # Another kind of Mach-O is refused also if its digest is the staged one.
-            for word, value in enumerate((0xfeedface, 0x1000007, 0, 12)):
+            # So is arm64e code for programs, 0x80000002, which DarwinBoot does not take in the fileset.
+            for word, value in ((0, 0xfeedface), (1, 0x1000007), (2, 0), (2, 0x80000002), (3, 12)):
                 bad = header[:4 * word] + pack("<I", value) + header[4 * word + 4:]
                 digest = sha256(bad).hexdigest()
                 dest.write_bytes(bad)
                 metadata.write_text(json.dumps({**stage, "candidate_sha256": digest, "native_sha256": digest}))
-                with self.subTest(word=word), self.assertRaisesRegex(ValueError, "arm64e MH_EXECUTE"):
+                with self.subTest(word=word, value=value), self.assertRaisesRegex(ValueError, "arm64e MH_EXECUTE"):
                     iokit.hid.native_kernel(work)
 
     def test_recipe(self):

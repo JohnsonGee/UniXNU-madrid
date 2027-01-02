@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -112,6 +113,19 @@ class Host(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "missing or old"):
                 host.require_kernel()
 
+    def test_kernel_abi(self):
+        """The compiler and the linker for LTO get the flag, and an object without it is refused."""
+        self.assertIn(f"-mllvm {host.KERNEL_ABI}", host.FLAGS)
+        self.assertIn(f"-mllvm,{host.KERNEL_ABI}", host.LTO_EDIT)
+        self.assertIn(f'KernelABI("{host.KERNEL_ABI[1:]}"', (host.PATCHES / "llvm-kernel-abi.patch").read_text("utf8"))
+        path = self.folder / "a.o"
+        path.write_bytes(struct.pack("<3I", 0xfeedfacf, 0x100000c, 0xc0000002) + bytes(20))
+        linux_toolchain.check_abi(path)
+        for subtype in (0x80000002, 2, 0):
+            path.write_bytes(struct.pack("<3I", 0xfeedfacf, 0x100000c, subtype) + bytes(20))
+            with self.subTest(subtype=subtype), self.assertRaisesRegex(ValueError, "a.o"):
+                linux_toolchain.check_abi(path)
+
     def steps(self, *command):
         with patch.object(linux_toolchain, "plain_run", lambda command, **_: done.append([*map(str, command)])):
             done = []
@@ -125,10 +139,12 @@ class Host(unittest.TestCase):
                      "'install-clang-resource-headers'])", "'--disable-lto-support'"):
             self.assertEqual(setup.count(name), 1, name)
         own = sorted(host.PATCHES.glob("*.patch"))
-        self.assertEqual(len(own), 2)
-        for patch_file, upstream in zip(own, ("llvm-xnu-builtin-type", "iig-port-darwin-target")):
+        applied = []
+        for upstream in ("llvm-xnu-builtin-type", "iig-port-darwin-target"):
             first, second = self.steps("git", "-C", "/src", "apply", f"/unixnu/{upstream}.patch")
-            self.assertEqual((first[:4], second[-1]), (second[:4], str(patch_file)))
+            self.assertEqual(first[:4], second[:4])
+            applied += second[4:]
+        self.assertEqual(sorted(applied), [str(path) for path in own])
         self.assertIn("install-LTO", self.steps("ninja", "install-clang", "install-clang-resource-headers")[0])
         configure, = self.steps("./configure", "--prefix=/t/CommandLineTools/usr", "--disable-lto-support", "--x")
         self.assertEqual(configure[2:], ["--enable-lto-support", "--with-llvm-config=/t/llvm/bin/llvm-config",

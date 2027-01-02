@@ -11,6 +11,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import unittest
 from unittest.mock import patch
 
 from prelink_fixture import ALPHA, CACHE, NATIVE, P, prelink
+from sequence import not_in_path
 from test_firmware import FIRMWARE, NEEDED
 import boot_layout
 from boot_log import clean
@@ -29,6 +31,7 @@ import prelink_check
 from qemu import Machine, complete
 from tree import ROOT
 
+MISSING = [*([] if FIRMWARE else ["MDR_FIRMWARE"]), *not_in_path("clang", "ld.lld", *NEEDED)]
 LOADED = f"DARWINBOOT: ARM64 va=0x{CACHE:X} pa=0x4B004000 args=0x4B070000 entry=0x4B03C000 owned=0x20000000"
 LOADER = ["UNIXNU: UniXNU 1 starting", LOADED, "DARWINBOOT: inputs validated; exiting boot services"]
 XNU = "Darwin Kernel Version 0.0.0: a made-up kernel, not XNU"
@@ -122,19 +125,20 @@ class Inputs(unittest.TestCase):
             tool.check_kernel(b"kernel", [], self.tree)
 
     def test_chosen(self):
-        """Some components read properties of the system profile. A tree without one is refused before the start."""
+        """Some components need properties that iBoot writes. A tree without one is refused before the start."""
         nodes = boot_layout.read_adt(self.tree)
         for name, key in (("com.apple.driver.AppleMobileFileIntegrity", "amfi-only-platform-code"),
-                          ("com.apple.security.AppleImage4", "crypto-hash-method")):
+                          ("com.apple.security.AppleImage4", "crypto-hash-method"),
+                          ("com.apple.kernel", "kernel-ctrr-to-be-enabled")):
             report = self.report(components=[{"id": name}])
-            chosen = {**nodes["/chosen"], "amfi-only-platform-code": bytes(4), "crypto-hash-method": b"sha2-384\0"}
+            chosen = dict(nodes["/chosen"])
             tree = tool.encode({**nodes, "/chosen": chosen})
             self.assertEqual(tool.check_kernel(b"kernel", report, tree), CACHE)
             del chosen[key]
             tree = tool.encode({**nodes, "/chosen": chosen})
             with self.subTest(key), self.assertRaisesRegex(ValueError, f"{name} panics without /chosen/{key}"):
                 tool.check_kernel(b"kernel", report, tree)
-            self.assertEqual(tool.check_kernel(b"kernel", self.report(), tree), CACHE)
+            self.assertEqual(tool.check_kernel(b"kernel", self.report(components=[{"id": "another"}]), tree), CACHE)
 
     def test_window(self):
         """Any kernel that DarwinBoot reads leaves the two windows of the driver alone."""
@@ -183,8 +187,7 @@ class Inputs(unittest.TestCase):
         self.assertIn("K5: not started: no-firmware is missing", out.getvalue())
 
 
-@unittest.skipUnless(FIRMWARE and shutil.which("ld.lld") and all(map(shutil.which, NEEDED)),
-                     "needs MDR_FIRMWARE, QEMU, mtools and ld.lld")
+@unittest.skipIf(MISSING, f"missing: {', '.join(MISSING)}")
 class Boot(unittest.TestCase):
     """The whole way: emit_prelink.py, prelink_check.py, the payload, UEFI, DarwinBoot and the verdict."""
     @classmethod
@@ -234,11 +237,11 @@ class Boot(unittest.TestCase):
         self.assertEqual(status, tool.PASSED, out)
         self.assertIn(f"| {DRIVER}\n", out)
         self.assertIn('"stage": "board"', out)
-        self.assertRegex(out, r"(?m)^\| DARWINBOOT: command line: -v serial=3 debug=0x14e$")
+        self.assertRegex(out, rf"(?m)^\| DARWINBOOT: command line: {re.escape(tool.ARGUMENTS)}$")
         self.assertRegex(out.splitlines()[-1], "^K5: passed: ")
         # What the evidence has to name
         self.assertRegex(out, r"(?m)^K5: QEMU \d+\.\d+\.\d+, firmware [0-9a-f]{64}$")
-        self.assertRegex(out, r"(?m)^K5: kernel [0-9a-f]{64}, \d+ bytes, arguments -v serial=3 debug=0x14e$")
+        self.assertRegex(out, rf"(?m)^K5: kernel [0-9a-f]{{64}}, \d+ bytes, arguments {re.escape(tool.ARGUMENTS)}$")
         # Nothing that identifies a phone, and no line that the runner of a workflow would obey
         self.assertNotIn("MADEUP12345", out)
         self.assertNotRegex(out, r"(?m)^::")

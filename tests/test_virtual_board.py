@@ -14,12 +14,13 @@ import subprocess
 import tempfile
 import unittest
 
-from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all
+from sequence import ART, BOARD, GENERIC, INCLUDE, ROOT, compile_all, not_in_path
 import board
 import boot_layout
 from boot_log import STAGES
 from build import SOC, UNIXNU
 import iokit
+import kernel_boot
 from kernel_boot import DRIVER, GIC, MEMORY, VIRT, WINDOW, adt, check_clock, cpu, encode, generate, private, timebase
 import qemu
 from tree import BOARD_DTS, Tree, board_tree, compile_dts, require
@@ -27,6 +28,7 @@ from unixnu.devicetree import physical, registers
 from unixnu.util import Error
 
 KERNEL_MIB = WINDOW >> 20
+MISSING = not_in_path("ld.lld", "qemu-system-aarch64")
 
 # What `-M virt,gic-version=3 -cpu max -m 2048` of QEMU 10.0.13 has. test_machine compares it with the QEMU at hand.
 MACHINE = {
@@ -499,6 +501,20 @@ class Xnu(unittest.TestCase):
         self.assertEqual([row["IOClass"] for row in rows][:5],
                          ["ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "IOPanicPlatform"])
 
+    def test_start(self):
+        """What the command relies on: the names of a boot argument and a property, and the wait for a disk."""
+        def source(path):
+            return (self.tree / path).read_text("utf8")
+        name, _, scale = next(word for word in kernel_boot.ARGUMENTS.split() if "scale" in word).partition("=")
+        self.assertIn(f'PE_parse_boot_argn("{name}", &boot_arg,', source("osfmk/kern/machine.c"))
+        self.assertIn("uint64_t boot_arg = 0;", source("osfmk/kern/machine.c"))
+        self.assertGreater(int(scale), 1)
+        key = kernel_boot.NEEDED["com.apple.kernel"]
+        self.assertIn(f'"{key}", &value, &size) == kSuccess &&\n\t    size == sizeof(int)',
+                      source("osfmk/arm64/machine_routines.c"))
+        wait = re.findall(r"#define ROOTDEVICETIMEOUT +(\d+)", source("iokit/bsddev/IOKitBSDInit.cpp"))
+        self.assertLess(kernel_boot.SETTLE + 10, min(map(int, wait)))
+
     def port(self, tree, header=None):
         """What comes out of the serial port if the driver of XNU gets this Apple device tree."""
         stand = self.out / "stand"
@@ -537,7 +553,7 @@ class Xnu(unittest.TestCase):
         with machine:
             return machine.wait(r"XNU pe_serial.c: ready|STOP: .+", seconds=10)
 
-    @unittest.skipUnless(shutil.which("ld.lld") and shutil.which("qemu-system-aarch64"), "needs ld.lld and QEMU")
+    @unittest.skipIf(MISSING, f"missing: {', '.join(MISSING)}")
     def test_serial_port(self):
         """The driver finds the port in the Apple device tree of the virtual board and prints."""
         self.assertEqual(self.port(adt()), "XNU pe_serial.c: ready")

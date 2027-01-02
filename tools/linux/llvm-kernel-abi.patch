@@ -1,0 +1,43 @@
+LLVM: -mllvm -arm64e-kernel-abi, the kernel flag in the CPU subtype of arm64e
+
+Against llvm-project 58c46bae2118, under the license of LLVM.
+
+The subtype names the ABI of the signed pointers, and bit 30 says that it is the one of the kernel. Apple's clang sets
+it for the kernel. Upstream knows the bit but always writes 0. DarwinBoot takes a fileset only if com.apple.kernel has
+the same subtype as the whole file, which V57AP has with the bit. ld64 copies the value from the object files.
+
+--- a/llvm/lib/MC/MachObjectWriter.cpp
++++ b/llvm/lib/MC/MachObjectWriter.cpp
+@@ -25,6 +25,7 @@
+ #include "llvm/MC/MCValue.h"
+ #include "llvm/Support/Alignment.h"
+ #include "llvm/Support/Casting.h"
++#include "llvm/Support/CommandLine.h"
+ #include "llvm/Support/Debug.h"
+ #include "llvm/Support/ErrorHandling.h"
+ #include "llvm/Support/MathExtras.h"
+@@ -40,6 +41,10 @@ using namespace llvm;
+ 
+ #define DEBUG_TYPE "mc"
+ 
++static cl::opt<bool>
++    KernelABI("arm64e-kernel-abi", cl::Hidden,
++              cl::desc("Mark arm64e objects as using the kernel ptrauth ABI"));
++
+ void MachObjectWriter::reset() {
+   Relocations.clear();
+   IndirectSymBase.clear();
+@@ -190,11 +195,11 @@ void MachObjectWriter::writeHeader(MachO::HeaderFileType Type,
+ 
+   // Promote arm64e subtypes to always be ptrauth-ABI-versioned, at version 0.
+   // We never need to emit unversioned binaries.
+-  // And we don't support arbitrary ABI versions (or the kernel flag) yet.
++  // And we don't support arbitrary ABI versions yet.
+   if (TargetObjectWriter->getCPUType() == MachO::CPU_TYPE_ARM64 &&
+       Cpusubtype == MachO::CPU_SUBTYPE_ARM64E)
+     Cpusubtype = MachO::CPU_SUBTYPE_ARM64E_WITH_PTRAUTH_VERSION(
+-        /*PtrAuthABIVersion=*/0, /*PtrAuthKernelABIVersion=*/false);
++        /*PtrAuthABIVersion=*/0, /*PtrAuthKernelABIVersion=*/KernelABI);
+ 
+   W.write<uint32_t>(Cpusubtype);
+ 

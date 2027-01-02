@@ -2,7 +2,9 @@
 
 K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[prelink_check.py](../tools/prelink_check.py) 回读这份镜像和发射器写的 JSON 记录，核对组件、地址、文件范围和剩余空间。格式以固定版本 UniXNU 的 `kits/XnuPrelink`（`emit_prelink.py`、`fileset_segmented.py`）和 `scripts/unixnu/kernel.py` 实际写出的内容为准。
 
-**正式配置还没有生成过 K4 镜像。** 2027-01-02 在本机用真实的 V57AP `kernelcache` 核对了工具的假设，并选出了组件，见[核对结果](#v57ap-核对结果)。[正式预链接](#正式运行)在 Actions 上运行过一次，当时没有[配对表](#配对表)，因 15 个地址没有对应项而停止。加上配对表后，本机 Linux 上只差 [4 个接口](#未确认)。这 4 个接口随后由[内核补丁](../patches/xnu/image4-without-monitor.patch)定义并写进了配对表，**加上补丁的配置还没有运行记录**，下文仍是加补丁之前的结果。
+**K4 还没有正式通过。** 2027-01-02 在本机 Linux 上，预链接已经没有缺口。写出的第一份镜像被 DarwinBoot 拒绝：内核头的 CPU 子类型与集合的不同。本工具当时没有检查这一项，现在会[拒绝同一份镜像](#本机结果)。Linux 工具链修好后重新生成的镜像通过了核对，也在 QEMU 中启动了，见 [Linux 上的结果](linux-kernel.md#k2-到-k5-的结果)。
+
+[正式预链接](#正式运行)在 Actions 上运行过一次，当时没有[配对表](#配对表)，因 15 个地址没有对应项而停止。用现在的配置还没有 Actions 的结果。组件的选择依据见[核对结果](#v57ap-核对结果)。
 
 ## 本地运行
 
@@ -25,7 +27,7 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 全部通过 |
-| `1` | 拒绝。标准错误写明组件、段或记录字段，标准输出为空 |
+| `1` | 拒绝。标准错误写明组件、段或记录字段，以及不符的两个值，标准输出为空 |
 | `2` | 参数有误 |
 | `3` | 结构一致，但没有给 `--max-span`，不下通过结论 |
 
@@ -54,9 +56,10 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 4. 根段的地址和文件范围互不重叠。组件各段落在某个根段内，文件位置与该根段对应；组件之间不重叠。所有组件共用的 `__LINKEDIT` 不参加重叠比较，仍检查范围。
 5. 根段和原生内核各段按 16 KiB 对齐。原生内核的 `__TEXT` 结尾允许按 4 KiB 取整，因为发射器会让它和后面的组件同处一个只读根段。**原厂组件按原样紧挨着放，多个组件可以共用一页，不要求 16 KiB 对齐。**
 6. `com.apple.kernel` 和每个 `--root` 都在。`__PRELINK_INFO`、记录里的 `closure` 和 fileset 条目相互一致，没有重复；每个组件依赖的组件也都在。
-7. 集合和内核的入口相同，位于可执行段中能从文件读到的部分。
+7. 集合和内核的入口相同，位于可执行段中能从文件读到的部分。两个头各有一个 `LC_UNIXTHREAD`，长度 288，类型 6，计数 68。
 8. 空间不超过下表的每项上限。
 9. 留下的组件里，凡是指向被去掉组件的指针，位置和目标都与配对表的 `left_out` 逐项相同，多一个或少一个都拒绝。镜像里的值也要与记录一致。用 `!组件名` 去掉了组件、记录里却没有这份清单时拒绝。
+10. `DarwinBoot` 会拒绝的内核，这里都拒绝，见[下文](#与-darwinboot-的核对)。
 
 | `space` 中的名称 | 上限 | 依据 |
 | --- | --- | --- |
@@ -64,7 +67,27 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
 | `loader_span` | 254 MiB | `DarwinBoot.c` 的 `ParseKernelHeader`：`WINDOW_SIZE - SIZE_2MB` |
 | `board_span` | `--max-span` | 由调用者提供，见下文 |
 
-根段数量还不能超过 `DarwinBoot.c` 的 64 个。
+### 与 DarwinBoot 的核对
+
+固件里的 `DarwinBoot.c` 用 `ParseKernelHeader` 和 `ParseKernel` 读取内核，不符合时只报 `Load Error` 或 `Unsupported`，不说原因。这两个函数共有 47 个拒绝条件，集合的头和内核的头都要经过前一个函数。本工具覆盖全部条件，并写明是哪一项、两边各是什么值。除了上面已经列出的，还有：
+
+- 内核头的 CPU 子类型与集合的头完全相同，包括高 8 位的能力标志。
+- 内核头的标志含 `0x80000000`（`MH_DYLIB_IN_CACHE`）。
+- 内核每个段的权限不超出它所在的根段。
+- 内核自己的段互不重叠，包括 `__LINKEDIT`。
+- 集合和内核各自最多 64 个非空段，之后不能再有段命令，空段也不行。
+- 集合和内核的最低地址离地址空间末尾至少 256 MiB。
+
+有些规则比 `DarwinBoot` 更严，例如它允许 CPU 子类型是 `arm64`，也不检查对齐和重名。
+
+[测试](../tests/test_prelink_check.py)不依赖我们对源码的理解。它从固定版本的 `DarwinBoot.c` [取出这两个函数](../tests/darwinboot_parser.py)，给每个条件编号后编译，再把同一份损坏的镜像交给两边：
+
+- 每个反例都必须被两边拒绝。除了 5 个不可能触发的组合，每个条件都必须至少触发一次。
+- 几项上限的最大值必须被两边接受。
+- 随机破坏 1000 次，本工具放行的，`DarwinBoot` 也必须接受。
+- **两个函数的条件、返回或常量的数量变化时，测试失败。** 这时要先重新比较源码和本工具，再改测试里的数字。
+
+2027-01-02 在本机另外按字段随机改动 400,000 次，没有一份是本工具放行而 `DarwinBoot` 拒绝的。把新增和相关的判断逐一改坏 36 处，全部使测试失败。
 
 ### 加载跨度的上限
 
@@ -87,7 +110,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 - 记录和镜像来自同一次发射，不代表函数配对正确。工具不重算指令、指针修正链、HMAC 或 `native_original_branches`。
 - 不能证明组件适合本板、接口兼容或内核能启动。记录里的 `runtime_qualified` 和 `loadable` 始终是 `false`。XNU 启动由 K5 验证。
-- 没有重复 `DarwinBoot` 的全部检查，例如子段权限、CPU 子类型是否相同和头标志。
+- 只覆盖 `DarwinBoot` 对内核文件的检查。窗口、ADT 和随附文件由 [boot_layout.py](../tools/boot_layout.py) 和 K5 核对。
 - 真实的 V57AP 组件满足第 3 至 7 条，但当时的原生内核是合成的。工具误拒正式镜像时应先查明原因，不要直接放宽。
 
 后续打包（B3）应确认启动载荷报告里的 `kernel_sha256` 等于这里的 `sha256`。启用 `panic_screen` 或 `entry_probe_reset_delay` 后，UniXNU 会改写载荷中的内核副本，`payload_kernel_sha256` 随之不同，本工具的结论不适用于改写后的副本。
@@ -172,7 +195,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 **下列情况在生成镜像前就拒绝，并一次列出全部问题：**
 
 - `kernelcache` 的摘要与表不同。换系统版本后整张表失效，要重新核对。
-- 同一个原始地址出现两次，包括同时列为未确认。
+- 同一个原始地址出现两次，包括同时列在 `unconfirmed` 里。
 - 地址在 UniXNU 自带的配对表里出现过，不论是函数、数据还是单个指针的位置。自带的某一项有错时应先报告，不在这里覆盖。
 - 原始地址不是函数起点，或函数的字节与 `original_sha256` 不同。
 - 符号在原生内核里不存在，或有多个同名定义。
@@ -183,7 +206,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`copy_of`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
 
-表里的 139 个符号在本机 Linux 编出的内核里都存在，而且都是外部符号，不是编译器生成的局部名字。Apple clang 的内核还没有核对过，缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+表里有 143 项，其中 139 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 编出的内核里都存在，而且都是外部符号，不是编译器生成的局部名字。Apple clang 的内核还没有核对过，缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
 
 ### 证据
 
@@ -217,9 +240,12 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 这是 Linux 内核上的结果。Apple clang 的配对是否也有这些错误，要看下一次 Actions 日志里的 `K4: the reviewed pairs correct`。如果有表里没写明的冲突，那次运行会停下并全部列出。
 
-### 未确认
+### 四个 TXM 接口
 
-Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项。它们列在表的 `unconfirmed` 里，**没有配对，也没有放桩函数，K4 因此仍会停在这 4 个缺口上**：
+Image4 调用 4 个把参数交给 TXM 监视器的函数。它们没有公开实现，本板的内核也没有监视器。[image4-without-monitor.patch](../patches/xnu/image4-without-monitor.patch) 定义了代替它们的函数，配对表把 4 个地址指向这些函数。**函数名是本仓库取的，不是 Apple 的名字，做法也不是原厂行为：**
+
+- **52 和 53 记一条日志并返回 `ENOTSUP`。** 它们只是把 nonce 的变化通知监视器，调用者不看返回值。XNU 的 `xnu_image4_set_bnch_shadow()` 和 `xnu_image4_set_release_type()` 在没有监视器时也这样做。
+- **54 和 55 直接 panic，并写明是哪一个。** 调用者先查监视器，没有就不调用，所以走到这里说明前提错了。XNU 的 `xnu_image4_monitor_trap()` 也这样做。
 
 | 原始地址 | TXM 选择子 | 调用点 | 之前判断什么 |
 | --- | ---: | --- | --- |
@@ -228,16 +254,10 @@ Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项�
 | `0xfffffe000b132acc` | 54 | `0xfffffe000a8677c0`，在 `Image4UserClient::objectLoad` 里 | `code_signing_configuration()` 给出的监视器类型，0 就跳过 |
 | `0xfffffe000b132aec` | 55 | `0xfffffe000a8677f0`，同上 | 同上 |
 
-前两个调用都不使用返回值。四个函数都把参数交给 TXM。
+- **52 和 53 不能写成 panic。** 没有监视器时它们也可能执行：公开源码的 `xnu_image4_copy_nonce()` 说明，这时 nonce 仍由 AppleImage4 管理，可以正常读到。
+- **现在的组件选择下，四处都不会执行。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用，选中的其他组件和内核里也没有这个类名，所以 `Image4::start` 不会运行，用户客户端也打不开。以后如果为用户态恢复匹配，52 在启动时就会执行。
 
-- **只看监视器，只能证明后两处到不了。** 原生内核没有监视器，类型是 0。前两处在没有监视器时也会执行：公开源码的 `xnu_image4_copy_nonce()` 说明，没有监视器时 nonce 仍由 AppleImage4 管理，可以正常读到。
-- **在现在的组件选择下，四处都到不了，但原因不同。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用，选中的其他组件和内核里也没有这个类名，所以 `Image4::start` 不会运行，用户客户端也打不开。以后如果为用户态恢复匹配，前两处就会执行，而且第一处在启动时就会执行。
-
-要补齐 K4，需要先决定这 4 个函数在没有监视器时做什么。XNU 自己有两种做法，都在 `bsd/kern/code_signing/xnu.c`：不该走到的调用直接 panic（`xnu_image4_monitor_trap()`）；只是通知监视器的，记一条日志并返回 `ENOTSUP`（`xnu_image4_set_bnch_shadow()`、`xnu_image4_set_release_type()`）。按用途，54 和 55 属于前者，52 和 53 属于后者。
-
-2027-01-02 在本机用按此写成的试验补丁生成过一次完整镜像：K4 通过，没有缺口，8 个有代码的组件加内核，加载跨度 93,192,192 字节。**这只说明除这 4 个接口外配对已经齐了。** 补丁没有加入本仓库，镜像也没有启动过。
-
-### 还差什么
+### 本机结果
 
 配对表由三处配置启用：
 
@@ -245,16 +265,27 @@ Image4 调用的 4 个函数没有公开实现，原生内核里没有对应项�
 2. 系统配置的补丁系列选用 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`，同一版本的 iPadOS 配置也用它。它补上 Darwin 26 新增的内核接口，这些组件用到其中 8 个。它还更新了 AMFI 接口结构 `amfi_t`，并给 MAC 策略回调 `vnode_check_lookup_preflight` 加了一个参数。V57AP 的 AMFI 登记的是多一个函数的新结构，没有这个补丁，配对齐全也会调错函数。
 3. `roots` 有 `!com.apple.driver.ApplePMGR`。
 
-2027-01-02 用这组配置和 Linux 工具链从头运行 K2、K3 和 K4。K2、K3 通过。K4 改正了 7 个自动配对，停在上面 4 个未确认的地址上，没有别的缺口，也没有表里未写明的冲突：
+2027-01-02 用这组配置和 Linux 工具链运行 K4。143 项配对全部套用，改正了 7 个自动配对，没有表里未写明的冲突，也没有缺口：
 
 | 步骤 | 地址 | 引用 |
 | --- | ---: | ---: |
 | 只用自动配对 | 238 | 608 |
 | 排除 `ApplePMGR` | 141 | 299 |
 | 加上配对表 | 12 | 12 |
-| 加上 `darwin26-kpi.patch` | **4** | **4** |
+| 加上 `darwin26-kpi.patch` | 4 | 4 |
+| 加上 `image4-without-monitor.patch` | **0** | **0** |
 
-Actions 的 15 个地址中，8 个靠补丁（其中 2 个同时在配对表里），2 个靠配对表，1 个随 `AppleARMPlatform` 一起去掉，剩下同样的 4 个。**这是按清单推算的，还没有在 Actions 运行。**
+写出的镜像有 93,192,192 字节，含内核和 8 个有代码的组件，加载跨度也是 93,192,192 字节，比 `loader_span` 的上限少约 165 MiB。
+
+**DarwinBoot 拒绝了这份镜像。** Linux 链接的原生内核，头里的 CPU 子类型是 `0x80000002`，集合的头沿用原厂的 `0xc0000002`。当时的 `prelink_check.py` 放行了它，现在拒绝：
+
+```text
+K4: com.apple.kernel: CPU subtype 0x80000002, but 0xc0000002 in the collection
+```
+
+在内存中的副本里把子类型改成相同后，DarwinBoot 的两个函数和本工具都接受，没有别的不符。**这不是修复办法。** 子类型要由工具链在链接时写对，再重新生成镜像。XNU 还没有从这份镜像启动过。
+
+Actions 的 15 个地址中，8 个靠补丁（其中 2 个同时在配对表里），2 个靠配对表，1 个随 `AppleARMPlatform` 一起去掉，最后 4 个由本仓库的补丁提供。**这是按清单推算的，还没有 Actions 的结果。**
 
 Linux 多出的 223 个不需要另想办法：96 个随 `ApplePMGR` 去掉，127 个已由同一张表解决。
 
@@ -350,9 +381,9 @@ AMFI 和它依赖的 AppleImage4 进入镜像后会读取设备树：
 python3 tools/check.py prelink_check
 ```
 
-[样本](../tests/prelink_fixture.py)用代码自造一个原生内核和一个组件集合，再运行固定版本的 `emit_prelink.py` 生成镜像和记录，因此格式由发射器决定。`native-only` 记录同样由 UniXNU 的 `stage_native()` 写出。[测试](../tests/test_prelink_check.py)逐项破坏镜像或记录，并重新计算长度和摘要，让每个反例只剩一处错误；另外随机破坏头部 1000 次，确认结果只有通过或明确拒绝。
+[样本](../tests/prelink_fixture.py)用代码自造一个原生内核和一个组件集合，再运行固定版本的 `emit_prelink.py` 生成镜像和记录，因此格式由发射器决定。`native-only` 记录同样由 UniXNU 的 `stage_native()` 写出。[测试](../tests/test_prelink_check.py)逐项破坏镜像或记录，并重新计算长度和摘要，让每个反例只剩一处错误；另外随机破坏头部 1000 次，确认结果只有通过或明确拒绝，而且通过的都能被 [DarwinBoot 的函数](#与-darwinboot-的核对)接受。
 
-2027-01-02 在 Linux、Python 3.13.5 上，49 项测试通过。其中两项核对 `board.toml` 在两种模式下交给 UniXNU 的参数，不检查镜像。把工具里的判断、复合条件的每个分项和边界比较逐一改坏，共 118 处（不含第 9 条，见下文），115 处使测试失败。其余 3 处不改变结果：两处是对齐检查之后不可能出现的地址边界，一处是已由长度相等覆盖的比较。
+2027-01-02 在 Linux、Python 3.13.5 上，52 项测试通过。其中两项核对 `board.toml` 在两种模式下交给 UniXNU 的参数，不检查镜像。把工具里的判断、复合条件的每个分项和边界比较逐一改坏，共 118 处（不含第 9 和第 10 条，结果另列），115 处使测试失败。其余 3 处不改变结果：两处是对齐检查之后不可能出现的地址边界，一处是已由长度相等覆盖的比较。
 
 [prelink.py](../tools/prelink.py) 的步骤由 [test_prelink.py](../tests/test_prelink.py) 用同一个样本测试，包括由固定版本发射器写出的不完整配对记录。参考内核的编译和 UniXNU 的命令在测试中被替换，没有真正运行。
 

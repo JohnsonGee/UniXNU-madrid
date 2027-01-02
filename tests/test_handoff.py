@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 
+from sequence import not_in_path
 from test_firmware import CONFIG, FIRMWARE, MENU, REFUSED, Machine, volume
 from boot_layout import PAGE, Region, generate_adt, read_adt, up
 from boot_log import boots
@@ -19,6 +20,7 @@ from qemu import MEMORY_MIB
 SOURCE = Path(__file__).resolve().with_name("handoff")
 VM, SPAN, WINDOW = 0xfffffff000000000, 1 << 20, 256 << 20
 LD = shutil.which("ld.lld")
+MISSING = not_in_path("ld.lld", "qemu-system-aarch64")
 # The guest takes the physical timer on the GICv2 and, as ArmCpu of UniXNU, the virtual one on the GICv3.
 TIMER = {2: "B1: TIMER IRQ OK", 3: "B1: TIMER IRQ 27 GICV3 OK"}
 STOP = rf"B1: (?:PASS|FAIL (?:memory|framebuffer|timer or translation|unexpected exception)|REJECT command)|{REFUSED}|EBS FAIL"
@@ -70,7 +72,7 @@ class Payload(unittest.TestCase):
         self.assertEqual(data[PAGE:], code)
         self.assertEqual(read_adt(adt())["/chosen"]["dram-size"], struct.pack("<Q", MEMORY_MIB << 20))
 
-    @unittest.skipUnless(LD and shutil.which("qemu-system-aarch64"), "requires ld.lld and QEMU")
+    @unittest.skipIf(MISSING, f"missing: {', '.join(MISSING)}")
     def test_synthetic_arguments(self):
         # Run without UEFI so we can feed the guest faults that the real loader would never produce.
         base, fb = 0x48000000, 0x70000000

@@ -64,6 +64,11 @@ early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffe0009232
 # Built by build-fileset-release-reference.py before the prelink. Do not add --allow-missing.
 extra_args = ["--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"]
 
+# A DEVELOPMENT kernel panics in the start of dtrace without this property, which iBoot writes on an iPhone. 0 says that
+# the boot loader has not locked the kernel text in hardware. The SM8975 has no such lock for XNU, so 1 would be wrong.
+[adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
+
 [device_tree]
 source = "device:dts/madrid.dts"
 include_dirs = ["soc:dts"]

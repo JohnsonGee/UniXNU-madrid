@@ -46,7 +46,7 @@ def segment(name, base, offset, size, prot=1, sections=(), stored=None):
 
 def header(kind, commands):
     body = b"".join(commands)
-    return pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, len(commands), len(body), 0, 0) + body
+    return pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, kind, len(commands), len(body), 0, 0) + body
 
 
 def uleb(value):

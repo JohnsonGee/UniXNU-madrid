@@ -3,7 +3,7 @@
 
 # QEMU 虚拟板（K5 的准备）
 
-**预链接的 XNU 还没有在虚拟机里启动过。** 它要等 [K4](roadmap.md)，K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。该命令跑完全程的只有自造的内核。一份[诊断内核](#诊断内核的结果)在虚拟板上写出过 XNU 的日志，但它不含原厂组件，**不算通过 K5**。
+**K5 还没有正式通过。** 预链接的 XNU 只在[本机 Linux](linux-kernel.md#k2-到-k5-的结果) 上启动并匹配到板级服务，macOS 上还没有运行过，所以 K5 的状态仍是「等待」。这里准备好了虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。除了本机 Linux 的内核，该命令跑完全程的只有自造的内核。一份[诊断内核](#诊断内核的结果)在虚拟板上写出过 XNU 的日志，但它不含原厂组件，**不算通过 K5**。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -13,7 +13,7 @@
 | [patches/xnu](../patches/xnu/series) | 内核补丁，其中两个供 K5 使用：`MdrPeripherals` 的匹配条件和 PL011 串口 |
 | [test_virtual_board.py](../tests/test_virtual_board.py) | 把设备树与 QEMU、手机设备树、ArmCpu 的要求、内核补丁和驱动逐项比较 |
 | [kernel_boot.py](../tools/kernel_boot.py) | 生成虚拟板的 Apple 设备树，在 QEMU 里启动预链接内核并判定 |
-| [boot_tools.py](../tools/boot_tools.py) | 在 Mac 上准备 QEMU、mtools、dtc 和 LLVM 19 |
+| [boot_tools.py](../tools/boot_tools.py) | 在 Mac 上准备 QEMU、mtools、dtc、fdtput 和 LLVM 19 |
 | [test_kernel_boot.py](../tests/test_kernel_boot.py) | 用[自造的内核](../tests/virtual_board/kernel.S)走完整条命令，包括各种失败 |
 
 ## 本地复现
@@ -51,6 +51,12 @@ python3 tools/check.py virtual_board kernel_boot
 - **不一致就不启动。** 命令在 QEMU 运行后读取 CPU 的实际频率，与设备树不同时以退出码 3 结束。自造的内核也会自己核对 `CNTFRQ_EL0`。
 - **固件不受影响。** 在真实的 QEMU 里，UEFI 的 4 秒倒计时仍是 4 秒，DarwinBoot 交接和 INTID 27 也正常。B1 的 GICv2 用例仍用 1 GHz。
 - **有 0.16% 的误差。** QEMU 把一个周期取整为 52 纳秒，实际约 19.23 MHz。
+
+### 计时上限
+
+DEVELOPMENT 内核按实际时间检查自己：关中断超过 625 微秒，或关抢占超过 6.25 毫秒，就 panic。QEMU 逐条翻译指令，还会被主机上的其他程序打断，正常的代码也会超时。2027-01-02 在有编译任务的本机上，预链接内核不加下面的参数启动两次，都在驱动写出它的那一行之前停下：一次关中断 6.1 毫秒，一次关抢占 9.9 毫秒。加上以后三次都通过。
+
+虚拟板因此加启动参数 `ml-timeout-global-scale=100`，把这类上限都放大 100 倍。它们仍然有效：内核真正卡住时还是会 panic，判定标准也没有变。**手机不要用这个参数**，那里超时是真正的缺陷。
 
 ### 诊断内核的结果
 
@@ -128,7 +134,19 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 
 `adt()` 还写入 `/defaults` 的 `vmm-present = 1`。AMFI 启动时等待 `ApplePMGRNub`，这是 Apple 电源管理硬件的驱动，虚拟板上永远不会出现。约 30 秒后 AMFI 以 `AMFI: No PMGR?` panic。XNU 从 `vmm-present` 得知自己在虚拟机里，AMFI 就跳过等待。
 
-**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。AMFI 还需要 `/chosen/amfi-only-platform-code`，AppleImage4 需要 `/chosen/crypto-hash-method`。两项都来自系统配置，这里只检查：内核含有这个组件而设备树缺少对应的一项时，命令拒绝启动。
+**这一项只加在虚拟板上。** 用户态程序也能读到它（`kern.hv_vmm_present`），所以手机是否使用要另行决定。测试和启动命令都确认发布的设备树里没有它。
+
+## iBoot 写入的属性
+
+iPhone 上由 iBoot 在 `/chosen` 写下面三项，缺一项就会 panic。它们在手机和虚拟板的设备树里相同，命令在启动前检查，缺少时拒绝启动。
+
+| 属性 | 值 | 谁需要 | 定义在哪里 |
+| --- | --- | --- | --- |
+| `amfi-only-platform-code` | 1 | AMFI | 系统配置 |
+| `crypto-hash-method` | `sha2-384` | AppleImage4 | 系统配置 |
+| `kernel-ctrr-to-be-enabled` | 0 | DEVELOPMENT 内核 | [board.toml](../board.toml) |
+
+`kernel-ctrr-to-be-enabled` 说明启动程序是否用硬件锁住内核代码。SM8975 没有给 XNU 用的这种锁，所以是 0。缺少时内核在 `bsd_init` → `sdt_init` 里停下：`Assertion failed: _unsafe_kernel_text_initialized`。值为 0 时 dtrace 可以在内核代码里设探针，代码页本身仍是只读映射。UniXNU 有三份设备记录遇到同一处断言，也写 0。
 
 ## 中断控制器的编号
 
@@ -145,7 +163,7 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 | GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27。经过 UEFI 和 DarwinBoot 的 `Handoff.test_handoff_gicv3` 也通过，用的是虚拟板的设备树。[Firmware 工作流](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435251)结果相同 | 无 |
 | 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。[诊断内核](#诊断内核的结果)的控制台切换到了串口 | K5：预链接内核的日志 |
 | 时基 | 固件、交接客体和自造的内核都在 19.2 MHz 下运行，诊断内核写出日志 | K5：预链接内核 |
-| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确 | macOS 运行机：固件构建和整条命令 |
+| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确 | macOS 运行机：整条命令。固件已在 Intel 运行机上编出 |
 
 以后为 `MdrBattery` 添加匹配条件时必须写明 `madrid-charger`。缺少名称时，它会匹配任意平台设备并访问寄存器，因为它自己不核对机型。
 
@@ -157,7 +175,7 @@ XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 
 - **大小**：文件不超过 256 MiB，加载跨度不超过 254 MiB。内核、启动参数、设备树和随附文件合计至少比内存窗口小 32 MiB。窗口为 256 MiB 到 16 GiB，步长 2 MiB，这里[用 512 MiB](#内存窗口)。
 - **地址**：物理基址与虚拟基址在 32 MiB 块内的偏移相同。窗口避开上面两段内存。
 - **内容**：含 `ArmDTPlatform`、`ArmCpu`、`MdrPeripherals`，并用 `patches/xnu/series` 的全部补丁构建。缺少匹配条件或 PL011 补丁的内核不能用于 K5：驱动不会启动，或日志读不出来。
-- **启动参数**：ASCII，合并后不超过 1000 字节。命令默认用 `-v serial=3 debug=0x14e`，可以用 `--args` 改。`serial=3` 必须保留，否则没有日志。这是 UniXNU 在自己的 QEMU 测试里用的参数，在本机型上未验证。
+- **启动参数**：ASCII，合并后不超过 1000 字节。命令默认用 `-v serial=3 debug=0x14e ml-timeout-global-scale=100`，可以用 `--args` 改。`serial=3` 必须保留，否则没有日志。最后一项见[计时上限](#计时上限)。这是 UniXNU 在自己的 QEMU 测试里用的参数，在本机型上未验证。
 - **文件**：`EFI/UniXNU/Payloads/kernel.macho`、同目录的 `kernel.macho.adt` 和 `EFI/UniXNU/unixnu.toml`，由命令生成。不要直接用 UniXNU 生成的 `kernel.macho.adt`，它缺少 `AAPL,phandle`、`serial-device` 和 `vmm-present`。内核和由它生成的镜像留在本机，不提交。
 
 ## 启动和判定
@@ -170,7 +188,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
 2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
-3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：虚拟板没有磁盘，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。
 4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
 | 退出码 | 含义 |
@@ -194,7 +212,9 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 ## 在 macOS 运行机上启动
 
-内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传，也不缓存。** [iokit.yml](../.github/workflows/iokit.yml) 已包含以下步骤，**还没有在 macOS 上运行过**。
+内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传，也不缓存。** 步骤在 [iokit.yml](../.github/workflows/iokit.yml) 里。
+
+[2027-01-02 的第一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53212152373/job/164783289866)（`macos-26-intel`，macOS 26.7.3，`669982d`）编出了工具和固件，`test_virtual_board` 的 11 项在真实的 QEMU 里通过。`test_kernel_boot` 有 8 项因缺 `fdtput` 被跳过，job 就此停下。**启动命令还没有在 macOS 上运行过**，Apple 芯片的运行机也没有排到。
 
 `macos-26-intel` 和 `macos-26`（Apple 芯片）做同样的步骤。GitHub 的 Apple 芯片运行机常常排不到，所以以 Intel 的结果为准，不必等另一台。
 
@@ -205,11 +225,12 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 | 工具 | 来源 |
 | --- | --- |
 | QEMU 10.0.13 | 官方源码，只编 `aarch64-softmmu`，关闭所有可选功能。与记录的资源是同一个版本 |
-| mtools 4.0.51、dtc 1.7.2 | 官方源码 |
+| mtools 4.0.51、dtc 1.7.2（含 `fdtput`） | 官方源码，libfdt 静态链接 |
 | clang、lld、llvm-lib、llvm-rc 19.1.7 | LLVM 官方的 macOS 发行包，约 1.5 GB，只取约 360 MiB |
 | glib 2.84.4、PCRE2 10.44、proxy-libintl | 官方源码，静态链接进 QEMU，不单独保留 |
 
 - **核对。** 每个下载文件都核对 SHA-256，proxy-libintl 固定到提交。做好的程序逐个启动并核对版本，只能依赖 macOS 自带的库。
+- **不缺程序。** `tests/test_boot_tools.py` 从代码里读出每一步会启动或查找的程序，包括它导入的模块，再与该步 `PATH` 里的目录比较，少一个就失败。本机装了同名程序也能发现。
 - **失败就停。** 缺工具、摘要不符、编译失败或版本不对时，这一步报错，后面的步骤不再运行，也不会留下半成品。
 - **缓存。** 只缓存 `$RUNNER_TEMP/boot-tools` 这一个目录，在编译内核和下载 Apple 文件之前就存好。脚本改动后缓存自动失效。取回的缓存会逐个文件核对，不符就重新编译。另一个分支第一次运行时可能要重新编译，因为 GitHub 只让分支读取自己和默认分支的缓存。
 - **限制。** 这个 QEMU 没有窗口，也不能截图，只够 K5 用。固件菜单的测试仍在 Linux 上运行。
@@ -244,7 +265,7 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
    python3 tests/test_virtual_board.py -v VirtualBoard Qemu
    ```
 
-   输出里有 `skipped` 也算失败。
+   输出里有 `skipped` 也算失败。跳过的原因会写出缺哪个程序。
 
 4. K4 通过之后、清理之前：
 
@@ -259,20 +280,20 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 
 ### 耗时
 
-运行机上的时间都是估计，要以第一次运行的日志为准。脚本会打印每一部分的用时。
+标「实测」的来自上面那次 Intel 运行。脚本会打印每一部分的用时。
 
 | 步骤 | 时间 | 依据 |
 | --- | --- | --- |
-| 第一次准备工具 | 估计 10 到 20 分钟，上限 60 分钟 | 本机限制为 4 核时，下载和编译共 2 分 35 秒，其中 QEMU 103 秒。Intel 运行机按慢 3 到 4 倍算，再加 LLVM 的下载和单线程解压 |
-| 有缓存时 | 估计 1 分钟以内 | 缓存约 130 MB，取回后核对摘要 |
-| 固件 | 估计 2 到 4 分钟，上限 20 分钟 | Ubuntu 运行机上连同下载、构建两次共 97 秒。本机下载并构建一次 49 秒 |
-| 自造内核的测试 | 估计 2 到 4 分钟，上限 20 分钟 | 本机 85 秒 |
+| 第一次准备工具 | 实测 11 分 27 秒，上限 60 分钟 | PCRE2 37 秒、dtc 11 秒、glib 97 秒、QEMU 280 秒、mtools 30 秒、LLVM 157 秒，其余是下载源码和核对 |
+| 有缓存时 | 估计 1 分钟以内 | 缓存 111 MB，存入用了 5 秒。取回还没有试过 |
+| 固件 | 实测 81 秒，上限 20 分钟 | 包括下载 EDK II |
+| 自造内核的测试 | 估计 2 到 4 分钟，上限 20 分钟 | 本机 82 秒。Intel 运行机上只跑过其中的 `test_virtual_board`，3 秒 |
 | K5 | 最多约 11 分钟，上限 20 分钟 | 600 秒加 45 秒观察。XNU 在 QEMU 里要多久未知 |
 
 ### 可能要处理的问题
 
-- **编译失败。** 编译方法在 Linux 上用同一个脚本验证过，macOS 特有的部分（系统框架、`-liconv`、Xcode 的编译器）没有。失败时日志里有出错的行和配置日志的末尾。
-- **固件摘要可能不同。** Linux 上的摘要是 `a301fc44…`，编译器是 Debian 的 19.1.7。官方的 19.1.7 未必给出相同的字节，这不算失败。证据要写命令打印的实际摘要。
+- **编译失败。** Intel 上已编译成功，`fdtput` 是之后加的，只在 Linux 上编译过。Apple 芯片上没有试过。失败时日志里有出错的行和配置日志的末尾。
+- **固件摘要。** Intel 运行机和 Linux 得到同一个摘要 `a301fc44…238b`。以后不同也不算失败，证据要写命令打印的实际摘要。
 - **EDK II 的主机工具**在 macOS 上由 Xcode 的 clang 编译。它比这版 EDK II 新，所以 `firmware.py` 在 macOS 上不把警告当作错误。这些工具只在构建时运行，不进入固件。
 
 ## 未知项

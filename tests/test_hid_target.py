@@ -70,7 +70,7 @@ def registration(at, metaclass=META, size=0xd0):
 
 def header(kind, commands):
     body = b"".join(commands)
-    return pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, len(commands), len(body), 0, 0) + body
+    return pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, kind, len(commands), len(body), 0, 0) + body
 
 
 def segment(label, va, offset, size, prot=1, section=None, flags=0, skip=0):
@@ -207,7 +207,7 @@ class LoadCommands(unittest.TestCase):
     @staticmethod
     def header(*commands, count=None, size=None, kind=12):
         body = b"".join(commands)
-        return pack("<8I", 0xfeedfacf, 0x100000c, 2, kind, len(commands) if count is None else count,
+        return pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, kind, len(commands) if count is None else count,
                     len(body) if size is None else size, 0, 0) + body
 
     def test_header(self):

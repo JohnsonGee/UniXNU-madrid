@@ -28,10 +28,13 @@ finally:
 
 KERNEL, COLLECTION = "com.apple.kernel", "collection"
 PAGE, MAX = 1 << 14, (1 << 64) - 1
-MH_EXECUTE, LC_UNIXTHREAD = 2, 5
+MH_EXECUTE, LC_UNIXTHREAD, MH_DYLIB_IN_CACHE = 2, 5, 1 << 31
 NO_CODE = (0, MAX, (1 << 63) - 1)   # load addresses that rebase_collection() keeps: a component without an executable
-# DarwinBoot.c of the pinned UniXNU: KERNEL_LIMIT, MAX_SEGMENTS and the span that ParseKernelHeader accepts.
-FILE_LIMIT, SEGMENT_LIMIT, SPAN_LIMIT = 256 << 20, 64, (256 - 2) << 20
+# DarwinBoot.c of the pinned UniXNU: KERNEL_LIMIT, MAX_SEGMENTS, WINDOW_SIZE and the span that ParseKernelHeader
+# accepts. Everything that this function and ParseKernel refuse is refused here too. tests/test_prelink_check.py
+# compares both, condition by condition.
+FILE_LIMIT, SEGMENT_LIMIT, WINDOW = 256 << 20, 64, 256 << 20
+SPAN_LIMIT = WINDOW - (2 << 20)
 PINS = ("kernelcache_sha256", "native_sha256")
 
 
@@ -79,9 +82,14 @@ def read(data, at, kind, owner):
     except Refused as error:
         detail = f" {repeated(data)}" if str(error) == "ambiguous fileset entry" else ""
         raise Refused(f"{owner}: {error}{detail}") from None
-    subtype, = struct.unpack_from("<I", data, at + 8)
-    require(kind == MH_KEXT_BUNDLE or subtype & 0xffffff == 2, f"{owner}: expected arm64e")
+    subtype = header(image)[0]
+    require(kind == MH_KEXT_BUNDLE or subtype & 0xffffff == 2, f"{owner}: CPU subtype {subtype:#x}, expected arm64e")
     return image
+
+
+def header(image):
+    """CPU subtype with its capability bits, and flags."""
+    return struct.unpack_from("<I12xI", image.data, image.at + 8)
 
 
 def segments(image, owner):
@@ -92,15 +100,24 @@ def segments(image, owner):
         protection, count = struct.unpack_from("<2I", image.data, command + 60)
         row = Segment(owner, item["name"], item["va"], item["size"], item["fileoff"], item["filesize"], protection)
         require(row.segment not in {other.segment for other in rows}, f"{row.name}: repeated segment")
-        require(row.va + row.size <= MAX and row.fileoff + row.filesize <= MAX, f"{row.name}: range overflows")
-        require(row.filesize <= row.size, f"{row.name}: more bytes in the file than in memory")
-        require(row.fileoff + row.filesize <= len(image.data), f"{row.name}: file range ends after the image")
+        require(row.va + row.size <= MAX and row.fileoff + row.filesize <= MAX, f"{row.name}: range overflows, "
+                f"{row.size:#x} bytes at {row.va:#x}, {row.filesize:#x} bytes at {row.fileoff:#x} of the file")
+        require(row.filesize <= row.size,
+                f"{row.name}: more bytes in the file than in memory, {row.filesize:#x} and {row.size:#x}")
+        require(row.fileoff + row.filesize <= len(image.data),
+                f"{row.name}: file range ends after the image, {row.fileoff + row.filesize:#x} of {len(image.data):#x}")
         for section in islice(sections, count):
             # The emitter moves the root segments, but keeps the sizes of their sections.
             require(owner == COLLECTION or row.va <= section["va"]
                     and section["va"] + section["size"] <= row.va + row.size,
                     f"{row.name}: section {section['name']} outside its segment")
         rows.append(row)
+    if owner in (COLLECTION, KERNEL):
+        # With this many, the loader refuses the next segment command, even if that is empty.
+        count = sum(row.size > 0 for row in rows[:-1])
+        require(count < SEGMENT_LIMIT, f"{owner}: a segment after {count} others, DarwinBoot accepts {SEGMENT_LIMIT}")
+        base = min((row.va for row in rows if row.size), default=0)
+        require(base <= MAX - WINDOW, f"{owner}: starts at {base:#x}, DarwinBoot accepts {MAX - WINDOW:#x}")
     return rows
 
 
@@ -110,14 +127,16 @@ def inside(row, roots):
         if root.va <= row.va and row.va + row.size <= root.va + root.size:
             offset = row.va - root.va
             require(not row.filesize or row.fileoff == root.fileoff + offset
-                    and offset + row.filesize <= root.filesize, f"{row.name}: file range differs from {root.name}")
-            return
-    raise Refused(f"{row.name}: addresses outside the collection")
+                    and offset + row.filesize <= root.filesize, f"{row.name}: file range differs from {root.name}, "
+                    f"{row.filesize:#x} bytes at {row.fileoff:#x}, but {max(root.filesize - offset, 0):#x} at "
+                    f"{root.fileoff + offset:#x}")
+            return root
+    raise Refused(f"{row.name}: addresses outside the collection, {row.va:#x} to {row.va + row.size:#x}")
 
 
 def aligned(row, granule=PAGE):
     require(not row.va % PAGE and not row.size % granule and not row.fileoff % PAGE,
-            f"{row.name}: not aligned to pages of 16 KiB")
+            f"{row.name}: not aligned to pages of 16 KiB, {row.size:#x} bytes at {row.va:#x}, file {row.fileoff:#x}")
 
 
 def listed(cache):
@@ -205,21 +224,28 @@ def check_segments(cache):
     disjoint([row.file() for row in loaded if row.filesize])
     components, mapped, kernel = {}, [], None
     for name, (address, at) in cache.entries.items():
-        require(not at % 8, f"{name}: header is not aligned")
+        require(not at % 8, f"{name}: header is not aligned, {at:#x}")
         image = read(cache.data, at, MH_EXECUTE if name == KERNEL else MH_KEXT_BUNDLE, name)
-        kernel = image if name == KERNEL else kernel
+        if name == KERNEL:
+            kernel, (subtype, flags), expected = image, header(image), header(cache)[0]
+            require(subtype == expected, f"{name}: CPU subtype {subtype:#x}, but {expected:#x} in the {COLLECTION}")
+            require(flags & MH_DYLIB_IN_CACHE, f"{name}: header flags {flags:#x} without {MH_DYLIB_IN_CACHE:#x}")
         rows = components[name] = segments(image, name)
         require(any((row.va, row.fileoff) == (address, at) and row.filesize >= 32 for row in rows),
-                f"{name}: fileset entry does not point to its header")
+                f"{name}: fileset entry does not point to its header, no segment has it at {address:#x}, file {at:#x}")
         for row in rows:
             if not row.size:
                 continue
-            inside(row, loaded)
+            root = inside(row, loaded)
             if name == KERNEL:
+                require(not row.protection & ~root.protection,
+                        f"{row.name}: protection {row.protection:#x}, but {root.protection:#x} in {root.name}")
                 # The header may end at a page of 4 KiB, before the next component in the same read-only segment.
                 aligned(row, 1 << 12 if row.segment == "__TEXT" else PAGE)
             if row.segment != "__LINKEDIT":   # shared by all components
                 mapped.append(row.memory())
+        if name == KERNEL:
+            disjoint([row.memory() for row in rows if row.size])
     disjoint(mapped)
     return roots, components, kernel
 
@@ -280,11 +306,15 @@ def check_left_out(cache, record, roots, reviewed):
 
 def entry_point(image, rows, owner):
     threads = [(at, length) for command, at, length in image.commands if command == LC_UNIXTHREAD]
-    require(len(threads) == 1 and threads[0][1] == 288
-            and struct.unpack_from("<2I", image.data, threads[0][0] + 8) == (6, 68), f"{owner}: no single entry point")
-    address, = struct.unpack_from("<Q", image.data, threads[0][0] + 272)
-    require(not address % 4 and any(row.protection & VM_PROT_EXECUTE and row.va <= address < row.va + row.filesize
-                                    for row in rows), f"{owner}: entry point outside executable code")
+    require(len(threads) == 1, f"{owner}: no single entry point, {len(threads)} LC_UNIXTHREAD")
+    (at, length), = threads
+    found = length, *(struct.unpack_from("<2I", image.data, at + 8) if length >= 16 else ())
+    require(found == (288, 6, 68),
+            f"{owner}: LC_UNIXTHREAD has length, flavor and count {found}, expected {(288, 6, 68)}")
+    address, = struct.unpack_from("<Q", image.data, at + 272)
+    require(not address % 4, f"{owner}: entry point {address:#x} is not aligned to 4 bytes")
+    require(any(row.protection & VM_PROT_EXECUTE and row.va <= address < row.va + row.filesize for row in rows),
+            f"{owner}: entry point {address:#x} outside executable code")
     return address
 
 
@@ -295,9 +325,8 @@ def room(used, limit, source):
 def check_space(cache, rows, budget):
     """Two limits come from the loader. What this board can give to the kernel has to be supplied with its source."""
     loaded = sorted((row for row in rows if row.size), key=lambda row: row.va)
-    require(len(loaded) <= SEGMENT_LIMIT, f"{len(loaded)} root segments, DarwinBoot accepts {SEGMENT_LIMIT}")
     base, last = loaded[0].va, loaded[-1]
-    require(base == cache.base, f"{loaded[0].name}: below the collection header")
+    require(base == cache.base, f"{loaded[0].name}: at {base:#x}, below the collection header at {cache.base:#x}")
     span, size = last.va + last.size - base, len(cache.data)
     space = {"file": room(size, FILE_LIMIT, "DarwinBoot.c KERNEL_LIMIT"),
              "loader_span": room(span, SPAN_LIMIT, "DarwinBoot.c ParseKernelHeader")}
@@ -324,7 +353,8 @@ def check(data, record, roots, budget=None, pins=None, left_out=()):
     check_placement(cache, record, components[KERNEL])
     dangling = check_left_out(cache, record, roots, {number(row["site"]): number(row["target"]) for row in left_out})
     entry = entry_point(kernel, components[KERNEL], KERNEL)
-    require(entry_point(cache, rows, COLLECTION) == entry, f"{COLLECTION}: starts at another address than {KERNEL}")
+    start = entry_point(cache, rows, COLLECTION)
+    require(start == entry, f"{COLLECTION}: starts at another address than {KERNEL}, {start:#x} and {entry:#x}")
     base, span, space = check_space(cache, rows, budget)
     return {"result": "passed" if budget else "no-verdict", "format": "MH_FILESET", "page_size": PAGE,
             "sha256": digest, "bytes": len(data), "inputs": inputs,

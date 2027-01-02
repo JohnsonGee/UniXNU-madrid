@@ -137,7 +137,7 @@ class Bindings(unittest.TestCase):
                 (work / "kernel/kernel.json").write_text(json.dumps({**record, **changes}), "utf8")
                 return hid.native_kernel(work)
 
-            kernel = pack("<8I", 0xfeedfacf, 0x100000c, 0x80000002, 2, 0, 0, 0, 0)
+            kernel = pack("<8I", 0xfeedfacf, 0x100000c, 0xc0000002, 2, 0, 0, 0, 0)
             self.assertEqual(stage(kernel), kernel)
             with self.assertRaisesRegex(ValueError, "truncated"):
                 stage(kernel[:-1])
