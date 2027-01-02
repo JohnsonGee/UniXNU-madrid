@@ -190,6 +190,7 @@ for d in audio bluetooth camera display factory haptics sensors touch wlan; do l
 | 27 | 见下方 | 加速度、陀螺仪、光线和距离的读数，核对单位和方向 | A3 | 已读，差陀螺仪 | 可公开 |
 | 29 | 见下方 | Android 运行时用哪种转储，最近几次关机和复位的原因 | B5 | **待读**，B5 之前 | 可公开 |
 | 30 | 见下方 | 能不能从 Android [直接跳到 UniXNU](install.md#启动入口i17)：内核版本、能否加载模块、有没有管理程序、启动镜像要用的内存是否空闲 | I1.3 | 待读 | 内存表留在本地，其余可公开 |
+| 31 | 见下方 | 传感器的结果清单里有几个名字，其中几个文件缺了或是空的。只看个数 | A3 | 待读 | 可公开 |
 
 **15. 声音的格式。** 读不到：这个内核没有 `/proc/asound` 下的 `hw_params` 文件。从官方包查到的[接口](audio-hardware.md)要等我们的系统启动后，用实际播放来确认。扬声器和听筒的切换脚（GPIO 151、184）不用读，电平已经从原厂驱动里查到，而且读引脚有重启的风险。
 
@@ -231,6 +232,14 @@ grep -iE 'system ram|kernel|reserved' /proc/iomem
 ```
 
 没有 `/dev/kvm` 说明内核在 EL1 运行，上面有别的管理程序。最后一条是内存的用途表，用来核对 `0xc7800000` 起的 256 MiB，留在本地。这几条都不加载模块，也不重启。
+
+**31. 传感器的结果清单是否完整**
+
+```sh
+cd /mnt/vendor/persist/sensors/registry && { n=0; m=0; for f in $(tr -d '\r' < parsed_file_list.csv); do n=$((n+1)); [ -s "registry/$f" ] || m=$((m+1)); done; echo "listed=$n missing=$m"; }
+```
+
+只读清单和文件大小，只显示两个数，不显示名字和内容。`missing` 应当是 0。不是 0 时，[校准的内存副本](sensors.md#设置文件)会被拒绝，要先改规则。
 
 **其余校准不用手工读。** Wi-Fi 地址、传感器、相机和屏幕的校准文件，以后由安装工具直接在手机里复制，不离开手机。
 

@@ -58,9 +58,9 @@ ART = [KITS / f"{name}.c" for name in (
     "ArtCore/Image", "ArtCore/Scm", "ArtCore/Tlmm", "ArtPower/Bandwidth", "ArtPower/Clock", "ArtPower/Qup",
     "ArtPower/Rpmh", "ArtPower/Rsc", "ArtPower/Spmi", "ArtLinks/I2c", "ArtLinks/Pcie", "ArtLinks/Ufs", "ArtLinks/Usb",
     "ArtCamera/Csid", "ArtCamera/Csiphy", "ArtCamera/Tpg", "ArtRemote/Adsp", "ArtRemote/Aoss", "ArtRemote/Files",
-    "ArtRemote/Glink", "ArtRemote/Ipcc", "ArtRemote/Message", "ArtRemote/Pipe", "ArtRemote/Qmi", "ArtRemote/Qrtr",
-    "ArtRemote/Rpc", "ArtRemote/Smem", "ArtRemote/Smp2p", "ArtAudio/Audio", "ArtAudio/Gpr", "ArtAudio/Graph",
-    "ArtSensor/Fields", "ArtSensor/Sensor")]
+    "ArtRemote/Folder", "ArtRemote/Glink", "ArtRemote/Ipcc", "ArtRemote/Message", "ArtRemote/Pipe", "ArtRemote/Qmi",
+    "ArtRemote/Qrtr", "ArtRemote/Rpc", "ArtRemote/Smem", "ArtRemote/Smp2p", "ArtAudio/Audio", "ArtAudio/Gpr",
+    "ArtAudio/Graph", "ArtSensor/Fields", "ArtSensor/Sensor")]
 # The runtime of the charging modules and the policy on top of it. tools/install_modules.py adds the modules.
 LINUX = [PACKAGE / f"charging/linux/Linux{name}" for name in ("Print.c", "Runtime.c", "Device.c", "Entry.S", "Space.S")]
 CHARGING = [*LINUX, PACKAGE / "charging/ChargePolicy.c"]

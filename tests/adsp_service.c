@@ -268,6 +268,7 @@ enum { VENDOR_FILES = 80 };
 static struct ArtFile vendor[VENDOR_FILES];
 static uint32_t vendor_files;
 static struct MdrSensorFiles chosen;
+static struct ArtFolder folder;   // what the ADSP may change
 
 static void *text(uint32_t bytes)
 {
@@ -283,6 +284,14 @@ static void forget_vendor(void)
         free((void *)(uintptr_t)vendor[i].data);
     }
     vendor_files = 0;
+}
+
+static void forget_folder(void)
+{
+    free(folder.files);
+    free(folder.blocks);
+    folder = (struct ArtFolder){0};
+    owner.folder = 0;
 }
 
 static void result(uint32_t value)
@@ -477,7 +486,7 @@ int main(void)
             result(vendor_files);
         } else if (op == 'm') {
             // What the ADSP gets of them
-            struct ArtFile bad = {0, 0, 0};
+            struct ArtFile bad = {0, 0, 0, 0};
             require(closed && !mdr_sensor_files(0, vendor, vendor_files) && !mdr_sensor_files(&chosen, 0, 1));
             require(!mdr_sensor_files(&chosen, &bad, 1));
             bad.name = MDR_SENSOR_LIST, bad.bytes = 1;
@@ -488,10 +497,54 @@ int main(void)
             result(owner.file_count);
         } else if (op == 'i') {
             const struct ArtFile *const file = &chosen.files[number()];
+            require(file->date == MDR_SENSOR_DATE);
             putchar('=');
             for (const char *c = file->name; *c; ++c) printf(" %x", (uint8_t)*c);
             printf(" 0");
             for (uint32_t i = 0; i < file->bytes; ++i) printf(" %x", ((const uint8_t *)file->data)[i]);
+            puts("");
+            fflush(stdout);
+        } else if (op == 'F') {
+            // A folder that can be changed, with room for so many files and blocks. Without room there is none.
+            const uint32_t places = number(), blocks = number();
+            require(closed);
+            forget_folder();
+            _Static_assert(MDR_SENSOR_PLACES == 512 && MDR_SENSOR_BLOCKS == 1024, "see test_real_size");
+            if (places) {
+                struct ArtFolderFile *const list = calloc(places, sizeof(*list));
+                owner.folder = &folder;
+                require(art_folder_open(&folder, MDR_SENSOR_REGISTRY, list, places,
+                                        calloc(blocks, sizeof(struct ArtFolderBlock)), blocks));
+            }
+            result(folder.places);
+        } else if (op == 'c') {
+            // Fill it with the files of the phone. Each one: path and content.
+            const uint32_t count = number();
+            struct ArtFile *const phone = calloc(count + 1u, sizeof(*phone));
+            for (uint32_t i = 0; i < count; ++i) {
+                phone[i].name = text(number());
+                phone[i].bytes = number();
+                phone[i].data = text(phone[i].bytes);
+            }
+            const struct ArtFile bad[] = {{0, "a", 1, 0}, {MDR_SENSOR_REGISTRY "a", 0, 1, 0}};
+            require(closed && !mdr_sensor_registry(0, phone, count) && !mdr_sensor_registry(&folder, 0, count));
+            require(!mdr_sensor_registry(&folder, &bad[0], 1) && !mdr_sensor_registry(&folder, &bad[1], 1));
+            result(mdr_sensor_registry(&folder, phone, count));
+            for (uint32_t i = 0; i < count; ++i) {
+                free((void *)(uintptr_t)phone[i].name);
+                free((void *)(uintptr_t)phone[i].data);
+            }
+            free(phone);
+        } else if (op == 'd') {
+            // One file of it: name and content
+            const uint32_t i = number();
+            putchar('=');
+            if (i < folder.places && *folder.files[i].name) {
+                for (const char *c = folder.files[i].name; *c; ++c) printf(" %x", (uint8_t)*c);
+                printf(" 0");
+                uint8_t byte;
+                for (uint32_t at = 0; art_folder_read(&folder, i, at, &byte, 1); ++at) printf(" %x", byte);
+            }
             puts("");
             fflush(stdout);
         } else if (op == 'w') {
@@ -595,6 +648,7 @@ int main(void)
         } else abort();
     }
     forget_vendor();
+    forget_folder();
     for (unsigned i = 0; i < ART_RPC_CALLS; ++i) free(owner.file_memory[i].data);
     for (unsigned i = 0; i < MDR_AUDIO_ROUTES; ++i) free(audio_owner.memory[i].samples);
     for (unsigned i = 0; i < ART_ADSP_PARTS; ++i) {

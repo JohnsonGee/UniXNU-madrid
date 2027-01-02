@@ -250,7 +250,7 @@ static bool listen(struct MdrAdspService *s)
            art_qrtr_open(&s->qrtr, &s->link, 0, &memory) &&
            (!o->audio || mdr_audio_listen(o->audio, &s->link, 1)) &&
            (!files || art_files_open(&s->files, &s->link, files, ART_RPC_SENSORS, o->file_memory, o->files,
-                                        o->file_count));
+                                        o->file_count, o->folder));
 }
 
 // Everybody hears of the end before anything is turned off. Only the memory of the sound

@@ -27,7 +27,8 @@ IDLE, POLL, RETRY, STABLE = 0xffffffff, 10, 1000, 60000
 NEVER, LATER, SENT = range(3)
 PAGE, ROOM = 0x4000, {DTB: 0x10000, CODE: 0x40000}
 KIT = [f"ArtCore/{name}.c" for name in ("Scm", "Image")] + [f"ArtRemote/{name}.c" for name in (
-    "Smem", "Ipcc", "Aoss", "Smp2p", "Pipe", "Glink", "Message", "Qrtr", "Adsp", "Rpc", "Files")] + [
+    "Smem", "Ipcc", "Aoss", "Smp2p", "Pipe", "Glink", "Message", "Qrtr", "Adsp", "Rpc", "Files",
+    "Folder")] + [
     f"ArtAudio/{name}.c" for name in ("Audio", "Gpr", "Graph")] + [
     "ArtRemote/Qmi.c", "ArtSensor/Fields.c", "ArtSensor/Sensor.c"]
 # Service, instance and port of ours for each user, then the services of the firmware
