@@ -60,12 +60,24 @@ enum MdrFileFault {
     MDR_FILE_OTHER                    // the pass is for another map
 };
 
+// What the other system hands over: the pass, and the map MDR_RECORD_MAP bytes after its start
+enum {
+    MDR_RECORD_MAP = 4096,
+    MDR_RECORD_BYTES = 13 << 20       // room for the longest, in whole pages
+};
+
 // Check the map and the pass and make the disk. extents has room for that many and belongs to the disk from then on.
 // page with MDR_STORAGE_PAGE bytes, the table, the map and the pass are needed for the time of the call. Call it each
 // time that the link has started.
 enum MdrFileFault mdr_file_open(struct MdrDisk *disk, struct MdrExtent *extents, uint32_t room,
                                 struct MdrStorageQueue *queue, uint8_t *page, struct MdrPartitionTable *table,
                                 const void *map, size_t bytes, const void *pass, size_t pass_bytes);
+
+// The same with a record, of which bytes can be read. What follows the map does not matter. Without a pass at its start
+// the answer is MDR_FILE_PASS.
+enum MdrFileFault mdr_record_open(struct MdrDisk *disk, struct MdrExtent *extents, uint32_t room,
+                                  struct MdrStorageQueue *queue, uint8_t *page, struct MdrPartitionTable *table,
+                                  const void *record, size_t bytes);
 
 // Check the map in the same way without a pass, make the disk, and say which witness the pass would need now. This is
 // only for the other system, which knows from its file system that the blocks belong to the file.

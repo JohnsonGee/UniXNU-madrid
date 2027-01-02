@@ -38,11 +38,12 @@ class Base(unittest.TestCase):
         cls.addClassCleanup(temp.cleanup)
         cls.code = code = load(temp.name, ["StorageDisk", "Sha256", "FileMap"],
                                ["mdr_disk_read", "mdr_disk_present", "mdr_sha256_start", "mdr_sha256_add",
-                                "mdr_sha256_end", "mdr_file_open"])
+                                "mdr_sha256_end", "mdr_file_open", "mdr_record_open"])
         code.mdr_disk_read.argtypes = [POINTER(Disk), c_uint64, c_uint64, c_char_p, Sink, c_void_p, POINTER(c_uint64)]
         code.mdr_disk_present.argtypes, code.mdr_disk_present.restype = [POINTER(Disk)], c_bool
         code.mdr_file_open.argtypes = [POINTER(Disk), POINTER(Extent), c_uint32, c_void_p, c_char_p, POINTER(Table),
                                        c_char_p, c_size_t, c_char_p, c_size_t]
+        code.mdr_record_open.argtypes = code.mdr_file_open.argtypes[:8]
 
     def use(self, unit, name, block=BLOCK):
         """Start a device with this unit and one for the system, and look the partition up."""
@@ -114,6 +115,30 @@ class FileMap(Base):
         self.assertEqual(got, fault)
         # Nothing can be read through what was refused.
         self.assertEqual((disk.blocks, disk.count, self.code.mdr_disk_present(disk)), (0, 0, False))
+
+    def test_record(self):
+        """The pass and the map in one piece of memory, as the system gets them from Android"""
+        data, permit = self.map()
+
+        def opened(record):
+            disk, keep = Disk(), (Extent * 64)()
+            fault = self.code.mdr_record_open(disk, keep, 64, self.device.queue, self.page, Table(), record, len(record))
+            self.assertEqual(self.code.mdr_disk_present(disk), fault == OK)
+            return fault, [(e.start, e.first, e.blocks) for e in keep[:disk.count]]
+        head, whole = permit.ljust(BLOCK, b"\0"), permit.ljust(BLOCK, b"\0") + data
+        expected = OK, [(start, 41 + first, blocks) for start, first, blocks in self.pieces]
+        self.assertEqual(opened(whole), expected)
+        self.assertEqual(opened(whole.ljust(13 << 20, b"\xa5")), expected)      # as after the last page of the map
+        for record, fault in (
+                (b"", FORMAT), (head, FORMAT), (whole[:-1], FORMAT), (bytes(BLOCK) + data, PASS),
+                (b"MDRPASS2" + whole[8:], PASS), (permit[:60] + b"?" + whole[61:], PASS),
+                (head + data[:150] + b"?" + data[151:], DIGEST), (head + b"MDRFILE1" + data[8:], FORMAT),
+                (head + data[:104] + b"\xff" * 4 + data[108:], FORMAT), (head + data[:104] + bytes(4) + data[108:], FORMAT),
+                (self.renew(data[:8] + b"?" + data[9:]).ljust(BLOCK, b"\0") + data, OTHER)):
+            with self.subTest(record=record[:20], fault=fault):
+                self.assertEqual(opened(record)[0], fault)
+        self.unit[50 * BLOCK] ^= 1
+        self.assertEqual(opened(whole)[0], CHANGED)
 
     def test_sha256(self):
         def digest(*parts):

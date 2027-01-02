@@ -5,7 +5,7 @@
 | 分组 | 会不会写入手机 | 什么时候做 |
 | --- | --- | --- |
 | [一、现在就能读](#一现在就能读) | 不会 | **2027-01-02 已读完**，见[结果](#读到的结果) |
-| [二、用到时再读](#二用到时再读) | 不会 | 大部分已读，只差第 27 项的陀螺仪 |
+| [二、用到时再读](#二用到时再读) | 不会 | 大部分已读，只差第 27 项的陀螺仪和第 29 项 |
 | [三、要等我们的系统启动](#三要等我们的系统启动) | 由第四部分的启动测试决定 | B5 之后 |
 | [四、会改变手机状态](#四会改变手机状态每次都要机主当时同意) | 会，或者可能会 | **每次都要机主当时同意** |
 
@@ -187,6 +187,7 @@ for d in audio bluetooth camera display factory haptics sensors touch wlan; do l
 | 16 | `grep -H . /mnt/vendor/persist/haptics/vib_cal_*` | 马达的共振频率 | A2 | 已读 | 留在本地 |
 | 17 | 见下方 | 电池电压、电流、电量和各路温度，作为对照 | P1.1 | 已读 | 可公开 |
 | 27 | 见下方 | 加速度、陀螺仪、光线和距离的读数，核对单位和方向 | A3 | 已读，差陀螺仪 | 可公开 |
+| 29 | 见下方 | 能不能从 Android [直接跳到 UniXNU](install.md#启动入口i17)：内核版本、能否加载模块、有没有管理程序、启动镜像要用的内存是否空闲 | I1.3 | 待读 | 内存表留在本地，其余可公开 |
 
 **15. 声音的格式。** 读不到：这个内核没有 `/proc/asound` 下的 `hw_params` 文件。从官方包查到的[接口](audio-hardware.md)要等我们的系统启动后，用实际播放来确认。扬声器和听筒的切换脚（GPIO 151、184）不用读，电平已经从原厂驱动里查到，而且读引脚有重启的风险。
 
@@ -208,6 +209,17 @@ dumpsys sensorservice | sed -n '/^Recent Sensor events/,/^Active sensors/p' | gr
 ```
 
 打开自动旋转，并让屏幕亮着，否则看到的是旧读数。结果用来核对[传感器](sensors.md#hid-报告)的正负号。
+
+**29. 从 Android 直接跳转要用到的几项**
+
+```sh
+uname -r; cat /proc/sys/kernel/modules_disabled; wc -l < /proc/modules; cat /proc/cpuinfo | grep -c processor
+zcat /proc/config.gz | grep -E '^CONFIG_(KEXEC|MODULE_SIG_FORCE|MODULE_SIG_PROTECT|MODVERSIONS|CFI|ARM64_VA_BITS|GUNYAH)'
+ls /dev/kvm /dev/gunyah; cat /proc/device-tree/hypervisor/compatible; ls -l /sys/firmware/fdt
+grep -iE 'system ram|kernel|reserved' /proc/iomem
+```
+
+没有 `/dev/kvm` 说明内核在 EL1 运行，上面有别的管理程序。最后一条是内存的用途表，用来核对 `0xc7800000` 起的 256 MiB，留在本地。这几条都不加载模块，也不重启。
 
 **其余校准不用手工读。** Wi-Fi 地址、传感器、相机和屏幕的校准文件，以后由安装工具直接在手机里复制，不离开手机。
 
@@ -241,7 +253,7 @@ T2 和 T2.1 到时候需要机主用手指点四个角和中心，并沿屏幕�
 | 23 | 在我们的系统里打开屏幕、触控、相机、功放或马达 | 写硬件寄存器，不写存储 | 中。功放设置错误会烧坏喇叭，所以排在校准读数之后 | 强制重启 | D1、T2.1、C1.1、A2.3 |
 | 24 | 在我们的系统里充电，先普通充电，再低功率，最后快充 | 写充电芯片 | **高。关系到电池安全** | 拔线，强制重启。步骤见[充电](charging.md#第一次上真机) | P1、P2.1、P2 |
 | 25 | 在我们的系统里启动基带 | 基带固件会要求保存自己的数据。设计上只放在内存里，不写回手机 | **高。写坏后没有信号，只能用第 20 项的备份恢复** | 强制重启 | R1.2 |
-| 26 | 安装 iOS | 在数据分区里建立一个大文件，启动入口[正在重做](install.md) | **高。要先有完整备份** | 见[安装设计](install.md) | I1.3 以后 |
+| 26 | 安装 iOS | 在数据分区里建立一个大文件。从 Android [直接跳到 UniXNU](install.md#启动入口i17)，不写启动分区 | **高。要先有完整备份** | 见[安装设计](install.md) | I1.3 以后 |
 | 28 | 在 Android 里按住电源键和音量下键约 5 秒强制重启，再做第 12 项 | 不刷写。Android 没有机会保存，引导程序可能在 `blackbox` 分区记一次异常重启 | 低到中。丢失没有保存的内容 | 手机自己回到 Android。进了 fastboot 就用 `fastboot reboot` | L0、B5，与[测试之前](first-boot.md#测试之前)的按键练习一起做 |
 
 第 21 项以后原则上用另一台测试机，不用日常使用的手机。只有一台手机时，由机主决定是否继续。

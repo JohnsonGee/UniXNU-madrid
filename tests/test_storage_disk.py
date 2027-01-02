@@ -227,7 +227,7 @@ class StorageDisk(unittest.TestCase):
             ("iokit/VirtualStorage.cpp", "mdr_disk_unlock(&"), ("links/VirtualUfs.c", ".writable = true"),
             ("links/StorageDisk.c", "writable = d->queue->writable)"),          # both have to agree
             ("iokit/MdrBlockDevice.cpp", "writable = disk->writable"),
-            ("install/Android.c", ".writable = true"), ("install/Recovery.c", "mdr_disk_unlock(&"),
+            ("install/Android.c", ".writable = true"),
             ("install/Tool.c", "mdr_disk_unlock(&")})
 
     def test_writes(self):

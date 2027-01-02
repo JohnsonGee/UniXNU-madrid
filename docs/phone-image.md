@@ -19,9 +19,10 @@ python3 tools/phone_image.py ../layout kernel.macho ../image --report report.jso
 `report.json` 是 `tools/prelink_check.py` 对这个内核的输出。`../image` 必须是仓库外的新目录，成功后里面有：
 
 - **`boot.img`**：页大小 4096 的 v4 镜像，没有 ramdisk 和签名，`os_version` 为 0，与原厂 `boot.img` 的写法相同。
+- **`entry.img`**：同样的内容，给[从 Android 直接启动](install.md#启动入口i17)使用，不经过引导程序。
 - **`image.json`**：各段的偏移、长度、SHA-256、头版本、分区上限、解压后的内存位置、XNU 的内存段和窗口。
 
-两个文件都含有你自己下载的 Apple 组件，不要放进仓库或公开。
+`boot.img` 和 `entry.img` 都含有你自己下载的 Apple 组件，不要放进仓库或公开。
 
 用合成布局时，两个工具都要加 `--synthetic`。这种镜像的命令行里有 `synthetic=1`，[`preflight.py`](first-boot.md) 见到就停止，避免误用。
 

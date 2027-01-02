@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+obj-m := unixnu.o
+unixnu-y := Entry.o Jump.o
+ccflags-y := -I$(src)/../.. -std=gnu11
+asflags-y := -I$(src)/../..
