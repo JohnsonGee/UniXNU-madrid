@@ -40,7 +40,9 @@ def pins():
     return sources
 
 
-CLASSES = ("MdrPeripherals", "MdrBattery", "MdrDigitizer", "MdrBlockDevice", "MdrVirtualStorage")
+CLASSES = ("MdrPeripherals", "MdrBattery", "MdrDigitizer", "MdrBlockDevice", "MdrVirtualStorage", "MdrRestart")
+# Objects without a superclass in an extension
+PLAIN = ("Peripherals", "Battery", "VirtualStorage", "Record", "Restart", "DataTest")
 BLOCK_CONSTRUCTOR = "__GLOBAL__sub_I_MdrBlockDevice.cpp"
 # These classes have a superclass in an extension, so they are registered once that is loaded. The digitizer also
 # calls the methods of its superclass there. The superclass of the block device is compiled in.
@@ -141,10 +143,10 @@ def build(tree):
         shutil.copyfile(sdk / "usr/include/TargetConditionals.h", include / "TargetConditionals.h")
         (include / "IOKit/storage").symlink_to(tree / "refer/IOStorageFamily")
         host.hid_headers(tree, include)
-        for filename in ("Peripherals.cpp", "Battery.cpp", "VirtualStorage.cpp", "DataTest.cpp", *LATE, hid.PATH.name):
+        for filename in (*(f"{name}.cpp" for name in PLAIN), *LATE, hid.PATH.name):
             source = PACKAGE / "iokit" / filename
             name = source.stem
-            if name in ("Peripherals", "Battery", "VirtualStorage", "DataTest"):
+            if name in PLAIN:
                 name = "Mdr" + name
             obj = out / (name + ".o")
             obj.unlink(missing_ok=True)

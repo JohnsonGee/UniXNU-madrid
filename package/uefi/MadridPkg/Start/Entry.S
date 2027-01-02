@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2027, JohnsonGee
 
-// The boot loader starts the image like a Linux kernel: x0 is the device tree, the MMU is off. The header of the image
-// puts its own address into x1 and jumps to the volume, which leads here.
+// The boot loader starts the image like a Linux kernel: x0 is the device tree, the MMU is off. Android starts it in the
+// same way with the address of its record in x1, which the boot loader leaves at zero. The header of the image puts its
+// own address into x27 and jumps to the volume, which leads here.
 
 #include <AsmMacroLib.h>
 
 ASM_FUNC(_ModuleEntryPoint)
   mov   x28, x0
-  mov   x27, x1
+  mov   x26, x1
 
   // DarwinBoot wants EL1. Behind the hypervisor of the phone that is where a kernel starts anyway.
   mrs   x0, CurrentEL
@@ -55,6 +56,7 @@ ASM_FUNC(_ModuleEntryPoint)
   bl    ASM_PFX(StartRelocate)
   mov   x0, x28
   mov   x1, x27
+  mov   x2, x26
   bl    ASM_PFX(StartPrepare)
   mov   sp, x0
   mov   x29, xzr

@@ -102,7 +102,7 @@ static enum MdrFileFault read_witness(const struct Search *s, struct MdrStorageQ
     mdr_sha256_start(&all);
     for (unsigned i = 0; i < PLACES; ++i) {
         const struct Place *p = &s->places[i];
-        const struct MdrDisk disk = {q, p->unit, p->extent.blocks, &p->extent, 1, false};
+        const struct MdrDisk disk = {q, p->unit, p->extent.blocks, &p->extent, 1, false, 0};
         const uint64_t most = MDR_FILE_WITNESS / p->unit.block_bytes;
         const uint64_t blocks = disk.blocks < most ? disk.blocks : most;
         uint64_t done;
@@ -176,7 +176,7 @@ static enum MdrFileFault examine(struct MdrDisk *d, struct MdrExtent *extents, u
     fault = check_extents(extents, h.count, h.blocks, &s.places[FILE_SYSTEM].extent);
     if (!fault) fault = read_witness(&s, q, page, witness);
     if (fault) return fault;
-    *d = (struct MdrDisk){q, s.places[FILE_SYSTEM].unit, h.blocks, extents, h.count, false};
+    *d = (struct MdrDisk){q, s.places[FILE_SYSTEM].unit, h.blocks, extents, h.count, false, 0};
     return MDR_FILE_OK;
 }
 

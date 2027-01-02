@@ -21,6 +21,7 @@
 #include <Library/PeCoffLib.h>
 #include <Library/PrePiHobListPointerLib.h>
 #include <Library/PrePiLib.h>
+#include <Library/ResetSystemLib.h>
 
 #define IMAGE_HEADER  64              // of an ARM64 image
 #define STACK         SIZE_64KB
@@ -33,15 +34,20 @@ STATIC PHONE_BOOT   mBoot;
 STATIC CONST VOID   *mTree;
 STATIC UINT64       mImage, mImageEnd, mOwn;
 STATIC CONST CHAR8  *mScreen;         // why there is none
+STATIC UINT64       mHanded;          // the record of Android, or zero if the boot loader started the image
 
 // From EmbeddedPkg/Library/PrePiLib and the startup code of this module
 VOID BuildMemoryTypeInformationHob (VOID);
 VOID EFIAPI ProcessLibraryConstructorList (VOID);
 
-// Nothing on the phone could go on from here. The log has the reason, if there is one.
+// Nothing on the phone could go on from here. The log has the reason, if there is one. Who came from Android gets back
+// there, which is what a restart does.
 STATIC VOID Stop (CONST CHAR8 *Reason)
 {
   DEBUG ((DEBUG_ERROR, "MADRID: stopped: %a\n", Reason));
+  if (mHanded != 0) {
+    ResetCold ();
+  }
   CpuDeadLoop ();
 }
 
@@ -149,12 +155,40 @@ STATIC VOID ChooseMemory (VOID)
   }
 }
 
+// Keep what Android handed over away from everything that the firmware and its drivers use. XNU looks for it at the
+// place that the image names, so one of an earlier start must not be there when the boot loader started the image.
+STATIC VOID KeepRecord (VOID)
+{
+  CONST UINT64  Base = mBoot.Image.Record, End = Base + RECORD_BYTES;
+
+  if (Base == 0) {
+    return;                     // This XNU does not ask for it.
+  }
+  if ((Base & EFI_PAGE_MASK) != 0 || End < Base || !IsFree (&mFree, Base, End) || (Base < mImageEnd && mImage < End) ||
+      (Base < (UINTN)mTree + FdtTotalSize (mTree) && (UINTN)mTree < End)) {
+    Stop ("there is no room for the record of Android");
+  }
+  if (mHanded != 0 && mHanded != Base) {
+    Stop ("the record of Android is at another place");
+  }
+  WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)Base, RECORD_BYTES);
+  if (mHanded == 0) {
+    ZeroMem ((VOID *)(UINTN)Base, EFI_PAGE_SIZE);
+  } else if (*(UINT64 *)(UINTN)Base != PASS_MAGIC || *(UINT64 *)(UINTN)(Base + RECORD_MAP) != MAP_MAGIC) {
+    Stop ("the record of Android is damaged");
+  }
+  if (!TakeMemory (&mFree, Base, End)) {
+    Stop ("the device tree has too many ranges");
+  }
+}
+
 // Still on the small stack in front of the volume. Returns the top of the new one.
-UINT64 EFIAPI StartPrepare (CONST VOID *Tree, UINT64 Image)
+UINT64 EFIAPI StartPrepare (CONST VOID *Tree, UINT64 Image, UINT64 Handed)
 {
   CONST UINT32  Bytes = FixedPcdGet32 (PcdSystemMemoryUefiRegionSize);
 
   CopyMem (&mBoot.Image, (CONST VOID *)(UINTN)(Image + IMAGE_HEADER), sizeof mBoot.Image);
+  mHanded   = Handed;
   mImage    = Image;
   mImageEnd = Image + FixedPcdGet32 (PcdFdSize);
   if (!ReadTree (Tree)) {
@@ -180,6 +214,7 @@ UINT64 EFIAPI StartPrepare (CONST VOID *Tree, UINT64 Image)
   if (!IsFree (&mFree, mImage, mImageEnd)) {
     Stop ("the image is not in free memory");
   }
+  KeepRecord ();
   CopyMem (&mLeft, &mFree, sizeof mLeft);
   if (!TakeMemory (&mLeft, mImage, mImageEnd) ||
       !TakeMemory (&mLeft, (UINTN)mTree, (UINTN)mTree + FdtTotalSize (mTree)) ||
@@ -251,6 +286,10 @@ VOID EFIAPI StartMain (VOID)
   ProcessLibraryConstructorList ();
   DEBUG ((DEBUG_ERROR, "MADRID: image 0x%lx-0x%lx, device tree 0x%lx, own memory 0x%lx, EL%d\n", mImage, mImageEnd,
     (UINT64)(UINTN)mTree, mOwn, ArmReadCurrentEL () >> 2));
+  if (mHanded != 0) {
+    DEBUG ((DEBUG_ERROR, "MADRID: record of Android 0x%lx, %a\n", mHanded,
+      mBoot.Image.Record != 0 ? "kept for XNU" : "which this XNU does not take"));
+  }
   if (mScreen != NULL) {
     DEBUG ((DEBUG_ERROR, "MADRID: no screen: %a\n", mScreen));
   }

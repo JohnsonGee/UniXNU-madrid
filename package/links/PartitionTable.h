@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2027, JohnsonGee
 
-// The GUID partition table of a logical unit, read and checked only. A table counts if both of its
+// The GUID partition table of a logical unit or of a disk inside of one, read and checked only. A table counts if both of its
 // copies are whole and say the same. Nothing is repaired and no copy stands in for the other, because
 // every range on the unit follows from it.
 #pragma once
@@ -54,6 +54,12 @@ struct MdrPartitionTable {
 // that of the entries.
 enum MdrTableFault mdr_table_read(struct MdrStorageQueue *queue, const struct MdrStorageUnit *unit, uint8_t *page,
                                   struct MdrPartitionTable *table);
+
+// The same for blocks that come from elsewhere. read fills the page with at most MDR_STORAGE_PAGE bytes, or returns
+// false. unit says how many blocks there are and how long they are.
+typedef bool MdrTableRead(void *context, uint64_t first, uint32_t blocks, uint8_t *page);
+enum MdrTableFault mdr_table_read_from(MdrTableRead *read, void *context, const struct MdrStorageUnit *unit,
+                                       uint8_t *page, struct MdrPartitionTable *table);
 
 // Whether the partition has this ASCII name.
 bool mdr_partition_named(const struct MdrPartition *partition, const char *name);

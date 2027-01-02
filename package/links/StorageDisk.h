@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2027, JohnsonGee
 
-// Disks on a logical unit. A disk is a list of ranges, which for a partition is one. It is read-only until its owner
-// unlocks it, which only works where the owner of the queue allows writes.
+// Disks on a logical unit. A disk is a list of ranges, which for a partition is one. It can have partitions of its own,
+// as a file with a whole disk in it does. It is read-only until its owner unlocks it, which only works where the owner
+// of the queue allows writes.
 #pragma once
 #include "links/PartitionTable.h"
 
@@ -23,6 +24,7 @@ struct MdrDisk {
     const struct MdrExtent *extents;  // without gaps and in order, and all on the unit
     uint32_t count;
     bool writable;
+    uint64_t start;                   // block of the extents where the disk begins
 };
 
 enum MdrDiskResult {
@@ -52,6 +54,13 @@ bool mdr_disk_scan(struct MdrStorageQueue *queue, uint8_t *page, struct MdrParti
 // The disk of a partition in a table without a fault. It needs the extent, but not the table.
 bool mdr_disk_partition(struct MdrDisk *disk, struct MdrExtent *extent, struct MdrStorageQueue *queue,
                         const struct MdrPartitionTable *table, const struct MdrPartition *partition);
+
+// Read the partition table that is on a disk itself. The table is only good for mdr_disk_part.
+enum MdrTableFault mdr_disk_table(const struct MdrDisk *disk, uint8_t *page, struct MdrPartitionTable *table);
+
+// The disk of a partition in the table of another one. It shares the extents and is read-only, whatever the other is.
+bool mdr_disk_part(struct MdrDisk *part, const struct MdrDisk *disk, const struct MdrPartitionTable *table,
+                   const struct MdrPartition *partition);
 
 bool mdr_disk_present(const struct MdrDisk *disk);
 

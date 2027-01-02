@@ -3,7 +3,8 @@
 
 // Publishes the system disks of the virtual board. It matches the virtual-storage node of tests/virtual_board/virt.dts,
 // which no tree of a phone has. The queue, the partition table, the disk and the block device are those of the phone.
-// Only the controller below them is the one of QEMU.
+// Only the controller below them is the one of QEMU. The disks are partitions of the units, or of the disk in a file of
+// Android if the tree asks for that (iokit/Record.h).
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOLib.h>
@@ -12,6 +13,7 @@
 #include <IOKit/IOWorkLoop.h>
 #include <libkern/c++/OSData.h>
 #include "iokit/BlockDevice.h"
+#include "iokit/Record.h"
 #include "iokit/VirtualStorage.h"
 #include "links/VirtualUfs.h"
 
@@ -33,8 +35,9 @@ class MdrVirtualStorage : public IOService {
     } disks[DISKS]{};
     MdrExtent place{};
     MdrDisk marks{};                    // for the test of iokit/DataTest.cpp
+    MdrDisk file{};                     // the one of Android with the disk of iOS
     unsigned count = 0, attempts = 0;
-    bool read = false;
+    bool read = false, broken = false;  // broken: a disk of iOS was not published
 
     static uint32_t read32(void *context, uint32_t at);
     static void write32(void *context, uint32_t at, uint32_t value);
@@ -44,8 +47,11 @@ class MdrVirtualStorage : public IOService {
     friend bool mdr_virtual_mark(uint32_t *number, bool write);
     bool placeRegisters();
     bool openController();
+    bool part(MdrDisk *disk, MdrExtent *extent, const MdrPartition *partition);
     bool authenticate(Disk *d, const char *name);
     void publish(const MdrPartition *partition);
+    void openFile();
+    uint8_t *page() { return static_cast<uint8_t *>(pages->getBytesNoCopy()) + 2 * MDR_STORAGE_PAGE; }
 public:
     bool start(IOService *provider) override;
     void stop(IOService *provider) override;
@@ -119,6 +125,13 @@ static bool spell(const MdrPartition *partition, char name[MDR_PARTITION_NAME + 
     return true;
 }
 
+// The disk of a partition in the table, which is the one of the file if there is a file
+bool MdrVirtualStorage::part(MdrDisk *disk, MdrExtent *extent, const MdrPartition *partition)
+{
+    return file.blocks ? mdr_disk_part(disk, &file, table, partition)
+                       : mdr_disk_partition(disk, extent, &ufs.queue, table, partition);
+}
+
 // Open the tree if /chosen has its root. False if the disk does not have the tree that the root asks for.
 bool MdrVirtualStorage::authenticate(Disk *d, const char *name)
 {
@@ -134,7 +147,7 @@ bool MdrVirtualStorage::authenticate(Disk *d, const char *name)
         if (spell(&table->list[i], found) && !strncmp(found, wanted, sizeof(wanted))) place = &table->list[i];
     d->tree = static_cast<MdrHashTree *>(IOMallocData(sizeof(*d->tree)));
     const bool open = root && root->getLength() == MDR_TREE_ROOT && place && d->tree &&
-                      mdr_disk_partition(&d->other, &d->digests, &ufs.queue, table, place) &&
+                      part(&d->other, &d->digests, place) &&
                       mdr_tree_open(d->tree, &d->disk, &d->other, static_cast<const uint8_t *>(root->getBytesNoCopy()),
                                     mdr_block_hash);
     value->release();
@@ -144,23 +157,22 @@ bool MdrVirtualStorage::authenticate(Disk *d, const char *name)
 void MdrVirtualStorage::publish(const MdrPartition *partition)
 {
     char name[MDR_PARTITION_NAME + 1];
-    if (!spell(partition, name)) return;
-    if (!board && !strncmp(name, marking, sizeof(marking)) &&
-        mdr_disk_partition(&marks, &place, &ufs.queue, table, partition) && mdr_disk_unlock(&marks)) board = this;
-    if (strncmp(name, prefix, sizeof(prefix) - 1)) return;
+    if (!spell(partition, name) || strncmp(name, prefix, sizeof(prefix) - 1)) return;
     const size_t length = strlen(name);
     if (length >= sizeof(suffix) && !strncmp(name + length - sizeof(suffix) + 1, suffix, sizeof(suffix))) return;
     if (count == DISKS) {
         IOLog("MdrVirtualStorage: no room for %s\n", name);
+        broken = true;
         return;
     }
     Disk &d = disks[count];
-    if (!mdr_disk_partition(&d.disk, &d.extent, &ufs.queue, table, partition) || !authenticate(&d, name) ||
+    if (!part(&d.disk, &d.extent, partition) || !authenticate(&d, name) ||
         (!strncmp(name, writable, sizeof(writable)) && !mdr_disk_unlock(&d.disk)) ||
         !(d.device = mdr_block_open(this, loop, &d.disk, d.tree, name))) {
         IOLog("MdrVirtualStorage: %s was not published\n", name);
         if (d.tree) IOFreeData(d.tree, sizeof(*d.tree));
         d.tree = nullptr;
+        broken = true;
         return;
     }
     ++count;
@@ -171,10 +183,26 @@ void MdrVirtualStorage::publish(const MdrPartition *partition)
 bool MdrVirtualStorage::visit(void *context, const MdrPartitionTable *table, MdrTableFault fault)
 {
     auto *self = static_cast<MdrVirtualStorage *>(context);
+    const MdrPartition *mark = mdr_table_find(table, marking);
+    if (!board && mark && mdr_disk_partition(&self->marks, &self->place, &self->ufs.queue, table, mark) &&
+        mdr_disk_unlock(&self->marks)) board = self;
+    self->read = true;
+    if (self->file.blocks) return !board;       // The mark is all that is wanted from the units.
     if (fault) IOLog("MdrVirtualStorage: no valid partition table, fault %d\n", fault);
     for (uint32_t i = 0; i < table->count; ++i) self->publish(&table->list[i]);
-    self->read = true;
     return true;    // QEMU reports a failure for the first unit that it does not have. That ends the scan.
+}
+
+// The record of Android allows its file or nothing. A disk that is missing cannot start iOS, so then it is nothing, too.
+void MdrVirtualStorage::openFile()
+{
+    if (const MdrFileFault fault = mdr_record_take(&file, &ufs.queue, page(), table))
+        mdr_record_refuse("the record of Android does not allow its file", fault);
+    IOLog("MdrVirtualStorage: the file of Android has %llu blocks in %u pieces\n", file.blocks, file.count);
+    if (const MdrTableFault fault = mdr_disk_table(&file, page(), table))
+        mdr_record_refuse("the file of Android has no partition table", fault);
+    for (uint32_t i = 0; i < table->count; ++i) publish(&table->list[i]);
+    if (broken || !count) mdr_record_refuse("the file of Android lacks a disk of iOS", 0);
 }
 
 struct Mark {
@@ -197,7 +225,7 @@ static bool give(void *context, uint64_t offset, uint8_t *data, uint32_t bytes)
 IOReturn MdrVirtualStorage::mark(OSObject *owner, void *number, void *write, void *, void *)
 {
     auto *self = static_cast<MdrVirtualStorage *>(owner);
-    auto *page = static_cast<uint8_t *>(self->pages->getBytesNoCopy()) + 2 * MDR_STORAGE_PAGE;
+    uint8_t *page = self->page();
     auto *value = static_cast<uint32_t *>(number);
     Mark mark{MARK, *value};
     uint64_t done = 0;
@@ -221,14 +249,16 @@ void MdrVirtualStorage::expired(OSObject *owner, IOTimerEventSource *source)
         if (++self->attempts < ATTEMPTS) source->setTimeoutMS(RETRY_MS);
         return;
     }
-    if (!mdr_block_register()) IOLog("MdrVirtualStorage: no IOStorageFamily\n");
-    else if (!self->openController()) IOLog("MdrVirtualStorage: the controller did not start\n");
-    else {
-        mdr_disk_scan(&self->ufs.queue, static_cast<uint8_t *>(self->pages->getBytesNoCopy()) + 2 * MDR_STORAGE_PAGE,
-                      self->table, visit, self);
-        if (!self->read) IOLog("MdrVirtualStorage: the unit could not be read\n");
-        else if (!self->count) IOLog("MdrVirtualStorage: no disk of iOS\n");
-    }
+    const char *reason = !mdr_block_register()     ? "no IOStorageFamily"
+                         : !self->openController() ? "the controller did not start" : nullptr;
+    const bool expected = mdr_record_expected();
+    if (reason) IOLog("MdrVirtualStorage: %s\n", reason);
+    if (reason && expected) mdr_record_refuse(reason, 0);
+    if (reason) return;
+    if (expected) self->openFile();
+    mdr_disk_scan(&self->ufs.queue, self->page(), self->table, visit, self);
+    if (!self->read) IOLog("MdrVirtualStorage: the unit could not be read\n");
+    else if (!self->count) IOLog("MdrVirtualStorage: no disk of iOS\n");
 }
 
 bool MdrVirtualStorage::start(IOService *provider)

@@ -23,6 +23,12 @@ struct Copy {
     uint8_t disk[GUID];
 };
 
+// Where the blocks come from
+struct Source {
+    MdrTableRead *read;
+    void *context;
+};
+
 static uint64_t get_le(const uint8_t *p, unsigned bytes)
 {
     uint64_t value = 0;
@@ -128,7 +134,7 @@ static enum MdrTableFault add(struct MdrPartitionTable *t, const uint8_t *e, uin
 
 // Go through the entries of a copy. They are collected only after both copies passed once, so a fault in an
 // entry is what the table says and no damage.
-static enum MdrTableFault walk(struct MdrStorageQueue *q, const struct Copy *copy, uint8_t *page, bool collect,
+static enum MdrTableFault walk(const struct Source *from, const struct Copy *copy, uint8_t *page, bool collect,
                                struct MdrPartitionTable *t)
 {
     const struct MdrStorageUnit *unit = &t->unit;
@@ -137,7 +143,7 @@ static enum MdrTableFault walk(struct MdrStorageQueue *q, const struct Copy *cop
     for (uint32_t done = 0; done < total; done += MDR_STORAGE_PAGE) {
         const uint32_t bytes = total - done < MDR_STORAGE_PAGE ? total - done : MDR_STORAGE_PAGE;
         const uint32_t blocks = (bytes + unit->block_bytes - 1) / unit->block_bytes;
-        if (!mdr_queue_read(q, unit, copy->list + (uint64_t)(done / MDR_STORAGE_PAGE) * most, blocks, page))
+        if (!from->read(from->context, copy->list + (uint64_t)(done / MDR_STORAGE_PAGE) * most, blocks, page))
             return MDR_TABLE_READ;
         sum = checksum(sum, page, bytes);
         for (uint32_t at = 0; collect && at < bytes; at += copy->entry_bytes) {
@@ -148,20 +154,20 @@ static enum MdrTableFault walk(struct MdrStorageQueue *q, const struct Copy *cop
     return ~sum == copy->sum ? MDR_TABLE_OK : MDR_TABLE_CHECKSUM;
 }
 
-static enum MdrTableFault read_table(struct MdrStorageQueue *q, uint8_t *page, struct MdrPartitionTable *t)
+static enum MdrTableFault read_table(const struct Source *from, uint8_t *page, struct MdrPartitionTable *t)
 {
     const struct MdrStorageUnit *unit = &t->unit;
     struct Copy copies[2];
     enum MdrTableFault fault;
-    if (!mdr_queue_read(q, unit, 0, 1, page)) return MDR_TABLE_READ;
+    if (!from->read(from->context, 0, 1, page)) return MDR_TABLE_READ;
     if ((fault = check_protection(page))) return fault;
     for (unsigned i = 0; i < 2; ++i) {
         const uint64_t at = i ? unit->blocks - 1 : 1;
         t->backup = i;
-        if (!mdr_queue_read(q, unit, at, 1, page)) return MDR_TABLE_READ;
+        if (!from->read(from->context, at, 1, page)) return MDR_TABLE_READ;
         if ((fault = parse(page, unit, at, &copies[i]))) return fault;
         if (!in_order(&copies[i], unit, i)) return MDR_TABLE_LAYOUT;
-        if ((fault = walk(q, &copies[i], page, false, t))) return fault;
+        if ((fault = walk(from, &copies[i], page, false, t))) return fault;
     }
     const struct Copy *a = &copies[0], *b = &copies[1];
     if (a->first != b->first || a->last != b->last || a->count != b->count || a->entry_bytes != b->entry_bytes ||
@@ -171,22 +177,41 @@ static enum MdrTableFault read_table(struct MdrStorageQueue *q, uint8_t *page, s
     t->last = a->last;
     t->entries = a->count;
     for (unsigned i = 0; i < GUID; ++i) t->disk[i] = a->disk[i];
-    return walk(q, a, page, true, t);
+    return walk(from, a, page, true, t);
 }
 
-enum MdrTableFault mdr_table_read(struct MdrStorageQueue *q, const struct MdrStorageUnit *unit, uint8_t *page,
-                                  struct MdrPartitionTable *t)
+enum MdrTableFault mdr_table_read_from(MdrTableRead *read, void *context, const struct MdrStorageUnit *unit,
+                                       uint8_t *page, struct MdrPartitionTable *t)
 {
     if (!t) return MDR_TABLE_READ;
     t->count = t->entry = 0;
     t->backup = false;
     // Two headers, two lists of one block and one usable block need more, which in_order finds out.
-    if (!q || !unit || !page || unit->blocks < 2) return MDR_TABLE_READ;
+    if (!read || !unit || !page || unit->blocks < 2) return MDR_TABLE_READ;
     t->unit = *unit;
-    const enum MdrTableFault fault = read_table(q, page, t);
+    const struct Source from = {read, context};
+    const enum MdrTableFault fault = read_table(&from, page, t);
     if (fault) t->count = 0;
     else t->entry = 0;
     return fault;
+}
+
+struct Unit {
+    struct MdrStorageQueue *queue;
+    const struct MdrStorageUnit *unit;
+};
+
+static bool read_unit(void *context, uint64_t first, uint32_t blocks, uint8_t *page)
+{
+    const struct Unit *u = context;
+    return mdr_queue_read(u->queue, u->unit, first, blocks, page);
+}
+
+enum MdrTableFault mdr_table_read(struct MdrStorageQueue *q, const struct MdrStorageUnit *unit, uint8_t *page,
+                                  struct MdrPartitionTable *t)
+{
+    struct Unit from = {q, unit};
+    return mdr_table_read_from(q ? read_unit : NULL, &from, unit, page, t);
 }
 
 bool mdr_partition_named(const struct MdrPartition *p, const char *name)

@@ -39,6 +39,7 @@
   PeCoffLib
   PrePiHobListPointerLib
   PrePiLib
+  ResetSystemLib
   SerialPortLib
   StackCheckLib
 

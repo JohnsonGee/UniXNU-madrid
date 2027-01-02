@@ -22,12 +22,17 @@ bool mdr_disk_scan(struct MdrStorageQueue *q, uint8_t *page, struct MdrPartition
     return true;
 }
 
+static bool listed(const struct MdrPartitionTable *table, const struct MdrPartition *p)
+{
+    return table && p && p >= table->list && p < table->list + table->count;
+}
+
 bool mdr_disk_partition(struct MdrDisk *d, struct MdrExtent *extent, struct MdrStorageQueue *q,
                         const struct MdrPartitionTable *table, const struct MdrPartition *p)
 {
-    if (!d || !extent || !q || !table || !p || p < table->list || p >= table->list + table->count) return false;
+    if (!d || !extent || !q || !listed(table, p)) return false;
     *extent = (struct MdrExtent){0, p->first, p->blocks};
-    *d = (struct MdrDisk){q, table->unit, p->blocks, extent, 1, false};
+    *d = (struct MdrDisk){q, table->unit, p->blocks, extent, 1, false, 0};
     return mdr_disk_present(d);
 }
 
@@ -46,6 +51,40 @@ static uint32_t find(const struct MdrDisk *d, uint64_t block)
         else high = middle;
     }
     return low;
+}
+
+// One block after the other, because the next one can be anywhere
+static bool read_disk(void *context, uint64_t first, uint32_t blocks, uint8_t *page)
+{
+    const struct MdrDisk *d = context;
+    for (uint32_t i = 0; i < blocks; ++i) {
+        const uint64_t block = d->start + first + i;
+        const struct MdrExtent *e = &d->extents[find(d, block)];
+        if (!mdr_queue_read(d->queue, &d->unit, e->first + (block - e->start), 1, page + i * d->unit.block_bytes))
+            return false;
+    }
+    return true;
+}
+
+enum MdrTableFault mdr_disk_table(const struct MdrDisk *d, uint8_t *page, struct MdrPartitionTable *table)
+{
+    if (table) table->count = 0;
+    if (!mdr_disk_present(d)) return MDR_TABLE_READ;
+    // Without a generation this is no unit, and mdr_disk_partition refuses it.
+    const struct MdrStorageUnit unit = {0, d->blocks, d->unit.block_bytes, d->unit.number};
+    return mdr_table_read_from(read_disk, (void *)d, &unit, page, table);
+}
+
+bool mdr_disk_part(struct MdrDisk *part, const struct MdrDisk *d, const struct MdrPartitionTable *table,
+                   const struct MdrPartition *p)
+{
+    if (!part || !mdr_disk_present(d) || !listed(table, p) || table->unit.generation || table->unit.blocks != d->blocks ||
+        table->unit.number != d->unit.number || table->unit.block_bytes != d->unit.block_bytes) return false;
+    *part = *d;
+    part->start += p->first;
+    part->blocks = p->blocks;
+    part->writable = false;
+    return true;
 }
 
 static uint64_t least(uint64_t a, uint64_t b) { return a < b ? a : b; }
@@ -67,6 +106,7 @@ static enum MdrDiskResult move(const struct MdrDisk *d, uint64_t first, uint64_t
     if (w->source && !d->writable) return MDR_DISK_LOCKED;
     if (!w->page || (!w->sink && !w->source) || !done || !blocks || first >= d->blocks || blocks > d->blocks - first)
         return MDR_DISK_OUTSIDE;
+    first += d->start;
     for (uint32_t at = find(d, first); blocks; ++at) {
         const struct MdrExtent *e = &d->extents[at];
         const uint64_t end = e->start + least(e->blocks, first + blocks - e->start);
