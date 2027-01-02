@@ -182,17 +182,19 @@ evidence = [
 
 [[area]]
 id = "display"
-status = "planned"
+status = "host-verified"
 components = ["GopFramebuffer"]
-paths = ["package/display/**"]
+paths = ["package/display/**", "tests/test_display.py", "docs/display.md"]
 inputs = ["A main screen with 1208 by 2624 pixels and a rear screen with 596 by 976 pixels, both on DSI, and the framebuffer of the boot loader."]
-configuration = ["GopFramebuffer is selected. The supplies of both panels are blocks of package/power/Supply.c."]
-procedure = ["Follow tasks D1 to D4 in docs/roadmap.md."]
-findings = ["The supply table ends with both panels in reset. Their start sequence and DSI are missing.", "The vendor's display driver also sets GPIO 9 of PMIC 3, which supplies the rear touch controller. Both must not change it against each other."]
+configuration = ["GopFramebuffer is selected. The supplies of both panels are blocks of package/power/Supply.c. MDR_PANELS in package/board/BoardData.inc has the link, the timing and the rates of both, from the panel nodes of the stock tree."]
+procedure = ["Run python3 tools/check.py display board.", "Follow tasks D1 to D4 in docs/roadmap.md."]
+findings = ["The supply table ends with both panels in reset. Their start sequence and DSI are missing.", "The vendor's display driver also sets GPIO 9 of PMIC 3, which supplies the rear touch controller. Both must not change it against each other.", "The five modes of each panel differ only in their rate, so a change of the rate never resizes a frame. The sixth mode of the main panel has a variable frame time and is not in the table.", "Both panels keep the picture themselves and take compressed frames of one byte for each pixel. At 120 Hz the main panel needs 5.3 of the 7.3 ms that the stock tree allows for a frame, and the rear one 3.7 ms.", "The stock tree has no driver that programs the DPU, DSI, their PHY or the display clocks from the application processor. All of them are behind the firmware of the display coprocessor."]
 completion = ["The framebuffer of the boot loader shows the kernel log, then both panels start without it at every refresh rate."]
-limits = ["Only the supplies exist."]
-next_action = ["Keep the framebuffer of the boot loader for the first boot, then write the DSI host in the SoC repository."]
-evidence = []
+limits = ["The modes and the frames are checked in simulation. Nothing sends a frame to hardware, and no display service of iOS uses this code yet."]
+next_action = ["Keep the framebuffer of the boot loader for the first boot, then drive the panels through the display coprocessor with the kit of the SoC repository (D1.2)."]
+evidence = [
+  { kind = "host", reference = "tests/test_display.py", result = "The modes agree with the device tree. Two simulated panels read whole frames from one memory at their own times. Frames with a wrong size, line length or range, memory of the other screen and tickets of the other screen are refused, and a screen that stops answering changes nothing on the other one.", command = "python3 tools/check.py display board", revision = "0b074550302d8cf9ff10a38b63d92d7b0e975ddd" },
+]
 
 [[area]]
 id = "input"
@@ -290,12 +292,12 @@ paths = ["package/board/**", "package/power/**", "package/iokit/Peripherals.*", 
 inputs = ["The regulators, clocks, power domains, resets and pins of the stock device tree of OS4.0.37.0.XEOCNXM."]
 configuration = ["package/power/Supply.c holds the steps of 39 blocks. package/board/BoardData.inc is generated from dts/madrid.dts and limits every voltage."]
 procedure = ["Run python3 tools/board.py and python3 tools/check.py supply board stock_diff. See docs/stock-diff.md to compare merged device trees."]
-findings = ["All 2,074 selected properties of OS4.0.37.0.XEOCNXM match the public subset. Comparing referenced paths and arguments avoids false changes when phandles are renumbered.", "The hardware keeps only the last vote of the kernel for a resource, so one owner sends all votes.", "Until mdr_supply_release shared levels stay at their highest vote, because nobody here knows what the firmware and the CPU depend on.", "Every supply, clock, reset, domain, path and pin of a used node has a step or a written reason."]
+findings = ["All 2,268 selected properties of OS4.0.37.0.XEOCNXM match the public subset. Comparing referenced paths and arguments avoids false changes when phandles are renumbered.", "The hardware keeps only the last vote of the kernel for a resource, so one owner sends all votes.", "Until mdr_supply_release shared levels stay at their highest vote, because nobody here knows what the firmware and the CPU depend on.", "Every supply, clock, reset, domain, path and pin of a used node has a step or a written reason."]
 completion = ["Each block turns on and off on a phone, and sleep lowers the votes."]
 limits = ["Cross-release changes were simulated. MdrPeripherals linked into XNU, but no vote has been sent to hardware. Sleep and frequency changes are missing."]
 next_action = ["Compare the initial state of the supplies and of DMA with readings from a phone (H3)."]
 evidence = [
-  { kind = "host", reference = "docs/stock-diff.md", result = "The pinned OS4.0.37.0.XEOCNXM tree matched the 2,074 selected properties. Synthetic changes, missing entries and duplicates were reported by peripheral.", command = "python3 tools/stock_diff.py /path/to/merged-0.dtb && python3 tools/check.py stock_diff", revision = "5b561463c58ea93336bf92761183a0bd390f277d" },
+  { kind = "host", reference = "docs/stock-diff.md", result = "The pinned OS4.0.37.0.XEOCNXM tree matched the 2,268 selected properties. Synthetic changes, missing entries and duplicates were reported by peripheral.", command = "python3 tools/stock_diff.py /path/to/merged-0.dtb && python3 tools/check.py stock_diff", revision = "0b074550302d8cf9ff10a38b63d92d7b0e975ddd" },
   { kind = "host", reference = "tests/test_supply.py", result = "The steps agree with the device tree, and every order and every fault ends with the recorded state.", command = "python3 tools/check.py supply board", revision = "9c6316e5d2933686c5f87cfa28cf4a84efc39e10" },
 ]
 
