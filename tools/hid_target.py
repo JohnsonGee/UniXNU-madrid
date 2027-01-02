@@ -168,27 +168,29 @@ def slots():
 
 
 class Family:
-    """The code and the signed pointers of IOHIDFamily in a fileset."""
+    """The code and the signed pointers of IOHIDFamily in a fileset. tools/framebuffer_target.py reads another one."""
+    component = FAMILY
 
     def __init__(self, data):
         data = bytes(data)
         cache = image_at(data, 0, MH_FILESET)
-        require(FAMILY in cache.entries, f"missing fileset entry {FAMILY}")
-        va, at = cache.entries[FAMILY]
-        require(at and sum(off == at for _, off in cache.entries.values()) == 1, "ambiguous IOHIDFamily file offset")
+        name = self.component.rpartition(".")[2]
+        require(self.component in cache.entries, f"missing fileset entry {self.component}")
+        va, at = cache.entries[self.component]
+        require(at and sum(off == at for _, off in cache.entries.values()) == 1, f"ambiguous {name} file offset")
         self.base, self.image = cache.base, image_at(data, at, MH_KEXT_BUNDLE)
         require(any(s["va"] == va and s["fileoff"] == at and s["filesize"] >= 32 for s in self.image.segments),
-                "IOHIDFamily header address mismatch")
+                f"{name} header address mismatch")
         try:
             self.pointers = cache.fixups()
             self.text, self.code = self.section("__TEXT_EXEC", "__text")
             self.const, _ = self.section("__DATA_CONST", "__const")
         except (ValueError, IndexError, StopIteration, struct.error):
-            raise Refused("invalid sections or pointer chains in IOHIDFamily") from None
+            raise Refused(f"invalid sections or pointer chains in {name}") from None
         segment = next(s for s in self.image.segments if s["name"] == "__TEXT_EXEC")
         maximum, initial = struct.unpack_from("<II", data, segment["command_offset"] + 56)
         require(maximum & initial & VM_PROT_EXECUTE and self.text["flags"] & INSTRUCTIONS
-                and not self.text["va"] % 4 and not self.text["size"] % 4, "IOHIDFamily has no executable code")
+                and not self.text["va"] % 4 and not self.text["size"] % 4, f"{name} has no executable code")
         self.words = struct.unpack(f"<{len(self.code) // 4}I", self.code)
         self.slots = slots()
 
@@ -288,7 +290,7 @@ def judge(expected, found):
         yield state, name, actual, evidence
 
 
-def linked(work):
+def linked(work, prefix=hid.PREFIX):
     """The kernel of K2, whose link address is the base of the prelinked collection."""
     try:
         data = hid.native_kernel(work)
@@ -296,7 +298,7 @@ def linked(work):
         raise Refused("K2: missing or invalid arm64e native-only kernel or staging record (size/SHA-256)") from None
     try:
         image = hid.load_image(data)
-        symbols = hid.linked_symbols(image)
+        symbols = hid.linked_symbols(image, prefix)
     except (ValueError, LookupError, StopIteration, struct.error):
         raise Refused("K2: malformed kernel or missing or ambiguous linked symbols") from None
     require(image.base == LINK, f"K2: the kernel is not linked at {LINK:#x}")

@@ -1,0 +1,30 @@
+Define the function of IOService that AppleARMPlatform of V57AP calls for a platform function of a driver extension.
+Both callers ask first whether the service has the property AppleARMFunctionDextTarget, which a driver extension sets.
+Without one they never come here. docs/prelink-check.md has the callers.
+
+diff --git a/iokit/Kernel/IOUserServer.cpp b/iokit/Kernel/IOUserServer.cpp
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -8046,3 +8046,22 @@
+ {
+ 	return kIOReturnUnsupported;
+ }
++
++/*
++ * A message of Darwin 26 to a driver extension that only AppleARMPlatform sends, for a platform function of a service
++ * that a driver extension serves. No public source has it, so this name is not that of Apple, and no driver extension
++ * that we start knows it. The caller takes the error and then ignores the answer.
++ */
++extern "C" kern_return_t madrid_platform_function_of_dext(OSMetaClassBase * service, const OSSymbol * function, bool wait,
++    OSObject * argument, OSObject ** answer, OSDispatchMethod invoke);
++
++__attribute__((used)) kern_return_t
++madrid_platform_function_of_dext(OSMetaClassBase * service __unused, const OSSymbol * function, bool wait __unused,
++    OSObject * argument __unused, OSObject ** answer, OSDispatchMethod invoke __unused)
++{
++	if (answer) {
++		*answer = NULL;
++	}
++	IOLog("platform function %s: no driver extension can answer\n", function ? function->getCStringNoCopy() : "?");
++	return kIOReturnUnsupported;
++}

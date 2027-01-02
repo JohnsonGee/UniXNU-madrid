@@ -37,6 +37,7 @@ work=$UNIXNU_OUT/madrid/ios-27.0.1-24A446-v57ap/madrid
 
 python3 tools/link_kernel.py                                          # K2
 python3 tools/hid_target.py --apple /path/to/extracted-ipsw --work $work   # K3，要在 K4 之前
+python3 tools/framebuffer_target.py --apple /path/to/extracted-ipsw --work $work
 python3 tools/prelink.py ~/madrid-linux/k4                            # K4
 python3 tools/kernel_boot.py $work/kernel/kernel.macho \
   --report ~/madrid-linux/k4/report.json --firmware /path/to/MADRID_QEMU.fd   # K5

@@ -1,0 +1,19 @@
+Start the display of the virtual board on the node virtual-display. Only the
+device tree of QEMU has one.
+
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -64,6 +64,12 @@ const char * gIOKernelConfigTables =
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
+     "   {"
++    "     'IOClass'         = MdrVirtualDisplay;"
++    "     'IOProviderClass' = IOPlatformDevice;"
++    "     'IONameMatch'     = 'virtual-display';"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++    "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"
+     "     'IOProbeScore'    = 0:32;"

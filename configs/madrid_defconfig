@@ -9,7 +9,7 @@ CONFIG_XNU_ARMVIRT_PLATFORM=n
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/madrid/libmdr.a -Wl,-force_load,{tree}/build/madrid/libmdr-charging.a {tree}/build/madrid/MdrPeripherals.o {tree}/build/madrid/MdrBattery.o {tree}/build/madrid/MdrDigitizer.o {tree}/build/madrid/MdrBlockDevice.o {tree}/build/madrid/MdrVirtualStorage.o {tree}/build/madrid/MdrDataTest.o {tree}/build/madrid/IOHIDBindings.o -Wl,-map,{tree}/build/madrid/kernel.map"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/madrid/libmdr.a -Wl,-force_load,{tree}/build/madrid/libmdr-charging.a {tree}/build/madrid/MdrPeripherals.o {tree}/build/madrid/MdrBattery.o {tree}/build/madrid/MdrDigitizer.o {tree}/build/madrid/MdrBlockDevice.o {tree}/build/madrid/MdrVirtualStorage.o {tree}/build/madrid/MdrDataTest.o {tree}/build/madrid/IOHIDBindings.o {tree}/build/madrid/MdrFramebuffer.o {tree}/build/madrid/MdrVirtualDisplay.o {tree}/build/madrid/FramebufferBindings.o -Wl,-map,{tree}/build/madrid/kernel.map"
 # XNU takes a volume as its root, and starts programs from it, only if package/iokit/MdrBlockDevice.cpp says that all
 # of it is compared with a tree of digests. SOURCE_STORAGE says that this check is in the sources linked above.
 CONFIG_XNU_SOURCE_STORAGE=y

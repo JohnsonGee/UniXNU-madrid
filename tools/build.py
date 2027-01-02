@@ -51,7 +51,7 @@ BOARD = [PACKAGE / f"{name}.c" for name in (
     "links/PartitionTable", "links/StorageDisk", "links/VirtualUfs", "links/HashTree", "links/FileMap",
     "links/BootRecord", "links/Sha256", "links/CameraCapture", "links/DataTest", "links/Haptic",
     "touch/Goodix", "touch/TouchStream", "touch/TouchDma", "touch/TouchPower", "touch/TouchService",
-    "display/Frames", "charging/ChargerBus", "charging/SoccpLink", "remote/AdspService",
+    "display/Frames", "display/Swap", "charging/ChargerBus", "charging/SoccpLink", "remote/AdspService",
     "remote/AudioService", "remote/SensorFiles", "remote/SensorReports", "remote/SensorService")]
 # What the board code calls in the SoC kits
 ART = [KITS / f"{name}.c" for name in (

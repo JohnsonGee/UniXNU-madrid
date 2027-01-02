@@ -14,6 +14,7 @@ import tempfile
 import tomllib
 
 from build import INCLUDE, PACKAGE, ROOT, SOC, TRIPLE, UNIXNU, unixnu_options
+import framebuffer_bindings as framebuffer
 import hid_bindings as hid
 import host
 from setup import UNIXNU as CORE_PIN, git
@@ -40,12 +41,16 @@ def pins():
     return sources
 
 
-CLASSES = ("MdrPeripherals", "MdrBattery", "MdrDigitizer", "MdrBlockDevice", "MdrVirtualStorage")
+CLASSES = ("MdrPeripherals", "MdrBattery", "MdrDigitizer", "MdrBlockDevice", "MdrVirtualStorage",
+           "MdrFramebuffer", "MdrVirtualDisplay")
 BLOCK_CONSTRUCTOR = "__GLOBAL__sub_I_MdrBlockDevice.cpp"
-# These classes have a superclass in an extension, so they are registered once that is loaded. The digitizer also
-# calls the methods of its superclass there. The superclass of the block device is compiled in.
-LATE = {"MdrDigitizer.cpp": hid.late_object,
+# These classes have a superclass in an extension, so they are registered once that is loaded. The digitizer and the
+# framebuffer also call the methods of it there. The superclass of the block device is compiled in.
+LATE = {"MdrDigitizer.cpp": hid.late_object, "MdrFramebuffer.cpp": framebuffer.late_object,
         "MdrBlockDevice.cpp": lambda text, tree: hid.late_class(text, tree, BLOCK_CONSTRUCTOR)}
+# The names in package/iokit that do not start with Mdr
+PLAIN = ("Peripherals", "Battery", "VirtualStorage", "VirtualDisplay", "DataTest")
+THUNKS = {path.stem: path for path in (hid.PATH, framebuffer.PATH)}
 
 
 def stopped_at_link(log, filelist):
@@ -111,6 +116,11 @@ def audit(symbols):
             {s for s in imports if s.startswith(hid.PREFIX)} == thunks == set(symbols["IOHIDBindings"]["defined"]),
             "late HID initializer or thunks")
     require(not any("11IOHIDDevice" in s for s in imports - thunks), "direct IOHIDDevice import")
+    panel, used = (set(symbols["MdrFramebuffer"][kind]) for kind in ("defined", "undefined"))
+    wanted = {s for s in used if s.startswith(framebuffer.PREFIX)}
+    require(framebuffer.CONSTRUCTOR in panel and not any(framebuffer.BASE in s for s in used | panel)
+            and wanted <= framebuffer.thunks().keys() == set(symbols["FramebufferBindings"]["defined"]),
+            "late framebuffer initializer or thunks")
     block = symbols["MdrBlockDevice"]
     require({BLOCK_CONSTRUCTOR, "__ZTV20IOBlockStorageDevice"} <= set(block["defined"]) and
             not any("20IOBlockStorageDevice" in s for s in block["undefined"]), "superclass of the block device")
@@ -141,16 +151,14 @@ def build(tree):
         shutil.copyfile(sdk / "usr/include/TargetConditionals.h", include / "TargetConditionals.h")
         (include / "IOKit/storage").symlink_to(tree / "refer/IOStorageFamily")
         host.hid_headers(tree, include)
-        for filename in ("Peripherals.cpp", "Battery.cpp", "VirtualStorage.cpp", "DataTest.cpp", *LATE, hid.PATH.name):
+        for filename in (*(name + ".cpp" for name in PLAIN), *LATE, *THUNKS):
             source = PACKAGE / "iokit" / filename
-            name = source.stem
-            if name in ("Peripherals", "Battery", "VirtualStorage", "DataTest"):
-                name = "Mdr" + name
+            name = "Mdr" + source.stem if source.stem in PLAIN else source.stem
             obj = out / (name + ".o")
             obj.unlink(missing_ok=True)
             asm = None
-            if name == "IOHIDBindings":
-                asm = hid.PATH
+            if name in THUNKS:
+                asm = THUNKS[name]
             else:
                 flags = ["-I", str(tree / ".cache/xnu-work/osfmk")]
                 if filename in LATE:

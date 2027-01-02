@@ -109,20 +109,20 @@ def load_image(data):
     return Image(data)
 
 
-def linked_symbols(image):
+def linked_symbols(image, prefix=PREFIX):
     """Only the Madrid thunks and the kernel slide have to be unique."""
     symbols = {}
     for address, names in image.symbols().items():
         for name in names:
-            if name.startswith(PREFIX) or name == "_vm_kernel_slide":
+            if name.startswith(prefix) or name == "_vm_kernel_slide":
                 require(symbols.setdefault(name, address) == address, f"ambiguous kernel symbol {name}")
     require("_vm_kernel_slide" in symbols, "no kernel slide symbol")
     return symbols
 
 
-def check_methods(image, symbols, methods):
+def check_methods(image, symbols, methods, prefix=PREFIX):
     """Check the linked instructions and relocations against a method table."""
-    installed = {name.removeprefix(PREFIX): address for name, address in symbols.items() if name.startswith(PREFIX)}
+    installed = {name.removeprefix(prefix): address for name, address in symbols.items() if name.startswith(prefix)}
     require(installed and installed.keys() == methods.keys() and METACLASS not in installed, "HID thunks in the kernel")
     for name, start in installed.items():
         raw = image.read(start, 36)

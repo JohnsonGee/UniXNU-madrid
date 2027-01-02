@@ -78,6 +78,14 @@
         unixnu,adt-name = "virtual-storage";
     };
 
+    // The screen of QEMU. The firmware says where its memory is, so there is nothing to map here. A phone has no such
+    // node. IOMobileFramebuffer of iOS counts the nodes of this type and looks for no display at all if there are none.
+    display {
+        compatible = "unixnu,madrid-virtual-display";
+        device_type = "display-subsystem";
+        unixnu,adt-name = "virtual-display";
+    };
+
     // The same node as in dts/madrid.dts, but enabled. It has no registers of its own.
     peripherals {
         compatible = "xiaomi,madrid-peripherals";

@@ -15,7 +15,9 @@ python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
   --root com.apple.iokit.IOHIDFamily --root com.apple.iokit.IOStorageFamily --root com.apple.filesystems.apfs \
   --root com.apple.AppleFSCompression.AppleFSCompressionTypeZlib \
   --root com.apple.driver.AppleMobileFileIntegrity --root com.apple.security.sandbox \
+  --root com.apple.iokit.IOSurface --root com.apple.iokit.IOMobileGraphicsFamily \
   --root '!com.apple.driver.ApplePMGR' --root '!com.apple.driver.AppleARMWatchdogTimer' \
+  --root '!com.apple.iokit.IOAVFamily' --root '!com.apple.driver.AppleM2ScalerCSCDriver' \
   --pairs scripts/prelink_pairs.json \
   --max-span 503234560 "QEMU 虚拟板，512 MiB 窗口，没有其他随附文件" \
   --kernelcache-sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3 \
@@ -133,7 +135,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ## 组件选择
 
-`roots` 写 `IOHIDFamily`、`IOStorageFamily`、`apfs`、`AppleFSCompressionTypeZlib`、`AppleMobileFileIntegrity` 和 `sandbox`，并用 `!` 去掉 `ApplePMGR` 和 `AppleARMWatchdogTimer`。发射器按 `OSBundleLibraries` 带入其余依赖，共 21 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 14 个有代码的组件。
+`roots` 写 `IOHIDFamily`、`IOStorageFamily`、`apfs`、`AppleFSCompressionTypeZlib`、`AppleMobileFileIntegrity`、`sandbox`、`IOSurface` 和 `IOMobileGraphicsFamily`，并用 `!` 去掉 `ApplePMGR`、`AppleARMWatchdogTimer`、`IOAVFamily` 和 `AppleM2ScalerCSCDriver`。发射器按 `OSBundleLibraries` 带入其余依赖，共 26 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 19 个有代码的组件。
 
 | 组件（省略 `com.apple.`） | 为什么在内 |
 | --- | --- |
@@ -148,8 +150,13 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `kext.CoreTrust`、`security.AppleImage4`、`security.Image4` | AMFI 的依赖。它们在模块入口登记接口，不需要匹配条件 |
 | `kec.corecrypto` | 上述组件的依赖。集合里有它时，`source-corecrypto14-bootstrap.patch` 只启动这一份，不启动源码版本 |
 | `iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | AMFI 的直接或间接依赖，只提供类和符号 |
-| 去掉：`driver.ApplePMGR`，以及只由它带入的 `driver.AppleARMPlatform`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | [本板用不到](#为什么可以去掉-applepmgr) |
-| 去掉：`driver.AppleARMWatchdogTimer` | 驱动 Apple 的看门狗硬件，还会带入 `AppleARMPlatform`。[APFS 只有两处引用它](#apfs-指向看门狗的指针) |
+| `iokit.IOMobileGraphicsFamily` | [虚拟板的显示屏](virtual-display.md)的父类在里面，`MdrFramebuffer` 也在启动时按名称加载它 |
+| `iokit.IOSurface` | 每帧画面都放在它的对象里。写进 `roots` 是为了保留匹配条件：程序要打开它的服务 `IOSurfaceRoot` |
+| `driver.AppleARMPlatform` | `IOMobileGraphicsFamily` 启动时调用它的一个函数。它自己的驱动没有匹配条件，不会启动 |
+| `iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | `AppleARMPlatform` 的依赖，只提供类和符号 |
+| 去掉：`driver.ApplePMGR` | [本板用不到](#为什么可以去掉-applepmgr) |
+| 去掉：`driver.AppleARMWatchdogTimer` | 驱动 Apple 的看门狗硬件。[APFS 只有两处引用它](#apfs-指向看门狗的指针) |
+| 去掉：`iokit.IOAVFamily`、`driver.AppleM2ScalerCSCDriver` | 外接显示器和 Apple 的缩放硬件，还会带入另外 7 个组件。[显示组件有 8 处引用它们](#显示组件指向外接显示器的指针) |
 
 **依赖组件的匹配条件会被发射器删除**，只有 `roots` 中的组件保留。
 
@@ -158,13 +165,14 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | 候选项（省略 `com.apple.`） | 额外带入的依赖 | 处理 |
 | --- | --- | --- |
 | `kext.CoreTrust`、`security.AppleImage4`、`kec.corecrypto`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | 无 | 已作为依赖带入，不需要匹配条件 |
-| `iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | 无 | 不选，留下的组件不需要 |
-| `driver.AppleARMPlatform`、`driver.ApplePMGR` | 无 | 不选，驱动 Apple 硬件 |
+| `driver.AppleARMPlatform`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | 无 | 已作为显示组件的依赖带入，没有匹配条件 |
+| `driver.ApplePMGR` | `AppleARMPlatform` | 不选，驱动 Apple 硬件 |
 | `driver.AppleARMWatchdogTimer`、`driver.AppleIISController`、`driver.IODARTFamily`、`driver.AppleM2ScalerCSCDriver` | 前三项无；最后一项需要 `IODARTFamily`、`IOSurface` | 不选，Apple 硬件的驱动 |
 | `iokit.IOHIDEventDriver` | 无，本身没有代码，只有匹配条件 | 不选。触控事件上报时再加 |
 | `driver.AppleMobileFileIntegrity`、`security.sandbox`、`kext.AppleMatch`、`AppleFSCompression.AppleFSCompressionTypeZlib` | `sandbox` 需要 `AppleMatch` | 已选，用于[启动 `launchd`](system-volume.md#认证系统卷s4) |
 | `iokit.IOStorageFamily`、`filesystems.apfs`、`driver.AppleEffaceableStorage` | `apfs` 需要 `AppleARMWatchdogTimer`、`AppleEffaceableStorage` | 已选，用于[挂载系统卷](system-volume.md) |
-| `iokit.IOSurface`、`iokit.IOGPUFamily`、`iokit.IOMobileGraphicsFamily`、`iokit.IOAVFamily`、`iokit.IOAudio2Family`、`iokit.IOCECFamily`、`iokit.IOHDCPFamily`、`driver.AppleAudioClockLibs`、`kec.Libm` | `IOGPUFamily` 需要 `IOSurface`；`IOAVFamily` 需要本行的音频、CEC、HDCP 和 `Libm` 各项以及 `AppleIISController`；`IOMobileGraphicsFamily` 需要 `IOAVFamily` 的全部依赖，再加 `IOAVFamily`、`IOSurface`、`IODARTFamily`、`AppleM2ScalerCSCDriver` | 不选，显示、音频和 GPU 各自的任务再加 |
+| `iokit.IOSurface`、`iokit.IOMobileGraphicsFamily` | `IOMobileGraphicsFamily` 需要 `IOAVFamily` 和它的全部依赖，再加 `IOSurface`、`AppleARMPlatform` 和 `AppleM2ScalerCSCDriver` | 已选，用于[虚拟板的显示屏](virtual-display.md)，去掉了 `IOAVFamily` 和 `AppleM2ScalerCSCDriver` |
+| `iokit.IOGPUFamily`、`iokit.IOAVFamily`、`iokit.IOAudio2Family`、`iokit.IOCECFamily`、`iokit.IOHDCPFamily`、`driver.AppleAudioClockLibs`、`kec.Libm` | `IOGPUFamily` 需要 `IOSurface`；`IOAVFamily` 需要本行的音频、CEC、HDCP 和 `Libm` 各项以及 `AppleIISController` | 不选，音频和 GPU 各自的任务再加 |
 
 这组组件是否足够让 XNU 进入 IOKit 并匹配 `madrid-peripherals`，要由 K5 运行确认。
 
@@ -218,7 +226,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
 
-表里有 202 项，其中 198 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+表里有 291 项，其中 286 个符号来自公开源码和 UniXNU 的补丁，5 个来自本仓库的补丁（[四个 TXM 接口](#四个-txm-接口)和[一个驱动扩展接口](#加入显示组件之后)）。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
 
 ### 证据
 
@@ -230,7 +238,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `Body` | 去掉 `bti`、`nop` 和指针校验序列后，与参考内核逐条相同的指令数。同一段代码有几个函数时会写明 |
 | `Calls`、`Data`、`Strings` | 两边都引用的函数、变量和字符串 |
 | `Signatures` | 调用虚函数时使用的签名区分值相同。区分值由函数的完整类型名算出 |
-| `Vtable` | 组件自己的子类在哪个槽位继承了它，槽位的区分值与公开的类声明一致 |
+| `Vtable` | 它在类的虚表的哪个槽位，区分值是多少。早先的项看组件自己的子类，槽位与公开的类声明一致。写着 `registers itself as` 的项看内核自己的类：每个类启动时用名字向 `OSMetaClass` 登记，按名字找到两个内核的同一张虚表，全部槽位的区分值相同时，同一槽位就是同一个函数 |
 | `Place` | 在内核中位于哪两个已知函数之间 |
 | `Imports` | 每个组件的导入表按符号名排序，前后的已知名字限定了它的名字范围。这一条不依赖代码比对 |
 
@@ -327,6 +335,19 @@ UniXNU 的 `darwin26-launch-constraint-kpi.patch` 现在不需要。它没有改
 
 新组件多出 4 个没有对应项的地址，都由沙盒引用。核对沙盒的导入表时，又发现两项自动配对不符合符号名的次序，连同被占用的一项一起改正。加入后配对表多了 7 项，镜像的文件大小和加载跨度仍是 93,192,192 字节。
 
+### 加入显示组件之后
+
+2027-01-02 为[虚拟显示](virtual-display.md)加入 `IOMobileGraphicsFamily`，连同它依赖的 `IOSurface`、`AppleARMPlatform`、`IOReportFamily` 和 `IOSlowAdaptiveClockingFamily`。自动配对多出 89 个地址没有对应项，共 94 处引用，其中 79 处来自 `AppleARMPlatform`。逐个核对后都加进了配对表：
+
+| 怎样确定 | 地址 |
+| --- | ---: |
+| 内核类的虚表，两边按登记的名字对应，全部槽位的区分值相同 | 46 |
+| 读过原厂函数，再与参考内核对照 | 35 |
+| 数据：4 张虚表和 3 个类对象，按登记的名字确认 | 7 |
+| 没有公开实现的函数 | 1 |
+
+最后一个是 `0xfffffe000b2c66cc`。它给提供服务的驱动扩展（DriverKit）发一条消息，请它执行一个平台函数。消息编号 `0xbf66f4287c60ef85` 在原厂 `IOService` 的分发函数里也有，公开源码没有。[platform-function-without-dext.patch](../patches/xnu/platform-function-without-dext.patch) 定义了代替它的函数，记一条日志并返回 `kIOReturnUnsupported`。**函数名是本仓库取的，做法也不是原厂行为。** 只有 `AppleARMPlatform` 的两处调用它，`0xfffffe000865cf74` 和 `0xfffffe000865d99c`，之前都先查服务有没有属性 `AppleARMFunctionDextTarget`。这个属性只由驱动扩展写入，镜像里没有驱动扩展，所以现在走不到这里。
+
 ### APFS 指向看门狗的指针
 
 `apfs` 依赖 `AppleARMWatchdogTimer`。去掉后者，留下两个指针：
@@ -340,9 +361,20 @@ UniXNU 的 `darwin26-launch-constraint-kpi.patch` 现在不需要。它没有改
 
 **真机会用到。** 手机不是虚拟机，数据卷需要更换密钥时会等待看门狗服务，再读到没有映射的内容。这要在 [S6](roadmap.md#m3-存储与系统启动) 使用数据卷之前解决。
 
+### 显示组件指向外接显示器的指针
+
+`IOMobileGraphicsFamily` 依赖 `IOAVFamily` 和 `AppleM2ScalerCSCDriver`。前者处理外接显示器，连同音频、CEC 和 HDCP 的组件；后者驱动 Apple 的缩放硬件，连同它的 IOMMU。去掉这两项，留下 8 个指针：
+
+| 谁使用 | 指针 | 什么时候会执行 |
+| --- | --- | --- |
+| `IOAVHandler` 和 `IOAVHandlerInternalDisplay` 两个类的方法 | 6 个 | 先要有这样的对象。没有匹配条件写这两个类，也没有代码调用创建它们的 3 个函数 |
+| 一个把两个矩阵相乘的函数，两个取 `IOAVFamily` 对象的函数 | 3 个，其中 1 个上一行也用 | 只给别的组件调用。镜像里没有组件调用它们 |
+
+逐个地址和依据在[配对表](../scripts/prelink_pairs.json)的 `left_out` 里。以后加入新的组件时，要重新查它是否调用这些函数。
+
 ### 为什么可以去掉 `ApplePMGR`
 
-IOHIDFamily 依赖 AMFI，AMFI 依赖 `ApplePMGR`，后者再带入 `AppleARMPlatform`、`IOStorageFamily`、`IOReportFamily` 和 `IOSlowAdaptiveClockingFamily`。除了另外选中的 `IOStorageFamily`，留下的组件里只有 3 个指针指向它们，都在 AMFI，都只由 `0xfffffe000922bfd0` 一个函数使用。代码里没有直接跳转或取址指向它们：
+IOHIDFamily 依赖 AMFI，AMFI 依赖 `ApplePMGR`。留下的组件里只有 3 个指针指向它，都在 AMFI，都只由 `0xfffffe000922bfd0` 一个函数使用。代码里没有直接跳转或取址指向它：
 
 | 指针的位置 | 目标 | 何时使用 |
 | --- | --- | --- |

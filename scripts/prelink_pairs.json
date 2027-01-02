@@ -1,5 +1,5 @@
 {
-  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. \"left_out\" has the pointers that components in the image have into ApplePMGR and AppleARMWatchdogTimer, which are not in it. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
+  "about": "Reviewed pairs for scripts/prelink_pairs.py, in the form that the prelink kit of UniXNU has for its own. An address of the kernel in the decompressed V57AP kernelcache and the symbol of the native kernel that takes its place. \"automatic\" is the wrong symbol that the kit may find by itself. \"left_out\" has the pointers that components in the image have into others that are not in it. docs/prelink-check.md says how each kind of evidence was found. Addresses in the evidence lack their first digits, 0xfffffe000.",
   "inputs": {
     "kernelcache_sha256": "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3",
     "entry": "com.apple.kernel"
@@ -105,11 +105,46 @@
       "evidence": "Read: passes zone_or_view and flags on to zalloc_ext after loading the statistics of the zone. Calls: _zalloc_ext. Place: between _zalloc_noblock and _zalloc_ro. Imports, sorted by name: in 3 of 3 components after _vsnprintf and before _zalloc_ro."
     },
     {
+      "original": "0xfffffe000ac4b65c",
+      "original_size": 40,
+      "original_sha256": "0c5b8f8bc8b5ccf28642b06122839e990757985759e7c489f7137cf2b2d43845",
+      "native_symbol": "_get_task_map",
+      "evidence": "Read: returns the map of the task in x0. Body: 9 of 9 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x5ef8. Place: between _check_actforsig and _swap_task_map. Imports, sorted by name: in 1 of 2 components after _get_bsdtask_info and before _kalloc_data."
+    },
+    {
+      "original": "0xfffffe000ad030cc",
+      "original_size": 32,
+      "original_sha256": "b6b2ae9dfe91f2a5a1b1ba85ca95dcfa14b1b3aaf6c6e9fe228695ed82661709",
+      "native_symbol": "_mach_vm_region",
+      "evidence": "Read: continues in vm_region_64 with the map, the address, the size and the flavor. Body: 6 of 7 instructions are those of the reference build of the same source. Imports, sorted by name: in 1 of 2 components after _mach_absolute_time and before _mach_vm_wire_level_monitor."
+    },
+    {
       "original": "0xfffffe000ad12c70",
       "original_size": 96,
       "original_sha256": "f6ccc88eded4f6ed253717fb648f6872e86b9999797cee8916122e595331f726",
       "native_symbol": "_strncasecmp",
       "evidence": "Read: compares up to x2 characters of two strings with A to Z made small. _strcasecmp before it has no count, and _strncmp does not change the case. Place: after _strcasecmp. Imports, sorted by name: in 7 of 7 components after _strlen and before _strncmp."
+    },
+    {
+      "original": "0xfffffe000ad577f8",
+      "original_size": 24,
+      "original_sha256": "a7543740c94166bc88ccc6b6b61f1227187394dafff33f27760b62b4a173b1f2",
+      "native_symbol": "_ml_get_interrupts_enabled",
+      "evidence": "Read: returns the mask bit of DAIF, inverted. Body: 5 of 5 instructions are those of the reference build of the same source. Place: between _OSSynchronizeIO and _set_invalidate_hmac_function. Imports, sorted by name: in 3 of 34 components after _memcpy and before _panic."
+    },
+    {
+      "original": "0xfffffe000ad58d30",
+      "original_size": 16,
+      "original_sha256": "94fc7e1c122858ae85d24e6e01940f9ea0df227632d1f71f6d42a80e7fc2f3a2",
+      "native_symbol": "_ml_get_cpu_count",
+      "evidence": "Read: returns the word before the one that _ml_get_max_cpu_number returns. Body: 3 of 3 instructions are those of the reference build of the same source. Place: between _ml_io_map and _ml_get_boot_cpu_number. Imports, sorted by name: in 1 of 2 components after _ml_get_cluster_number and before _ml_get_cpu_number."
+    },
+    {
+      "original": "0xfffffe000ad58d40",
+      "original_size": 20,
+      "original_sha256": "c6d128983c9e6ce93b496319d0dc3e43684aedd31e96595603865540ccc473c8",
+      "native_symbol": "_ml_get_boot_cpu_number",
+      "evidence": "Read: returns the first word of the entry of the boot CPU, from the same topology as _ml_get_cpu_count. Body: 4 of 4 instructions are those of the reference build of the same source. Place: between _ml_get_cpu_count and _ml_get_cpu_number. Imports, sorted by name: in 1 of 1 components after _ml_cpu_signal and before _ml_get_cluster_number."
     },
     {
       "original": "0xfffffe000ad58f08",
@@ -587,6 +622,13 @@
       "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN6OSData10gMetaClassE. Signatures: the same discriminators in its calls, 0xd405. Place: between __ZN6OSDataC2Ev and __ZN6OSData9withBytesEPKvj. Imports, sorted by name: in 37 of 37 components after __ZN5OSSetD2Ev and before __ZN6OSData15withBytesNoCopyEPvj."
     },
     {
+      "original": "0xfffffe000b26ed58",
+      "original_size": 156,
+      "original_sha256": "f50e5d90d1fe5244e0b6072f2ffdf60d4efa42126b67acd7d7a69ce33d6dad00",
+      "native_symbol": "__ZN6OSData8withDataEPKS_",
+      "evidence": "Read: makes an OSData from the object in x0. Body: 36 of 38 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1601, 0x519, 0x3a87. Place: between __ZN6OSData15withBytesNoCopyEPvj and __ZN6OSData14clipForCopyoutEv. Imports, sorted by name: in 4 of 20 components after __ZN6OSData12withCapacityEj and before __ZN6OSData9withBytesEPKvj."
+    },
+    {
       "original": "0xfffffe000b271c64",
       "original_size": 156,
       "original_sha256": "fbeae5144fc4dfd3c59c3bc1589843ebf5c8273d962d9a393ec050f4860ed478",
@@ -671,6 +713,13 @@
       "evidence": "Body: 43 of 43 instructions are those of the reference build of the same source. Data: __ZN5OSSet10gMetaClassE. Signatures: the same discriminators in its calls, 0xb327. Place: between __ZN5OSSet12withCapacityEj and __ZNK8OSString9isEqualToEPK6OSData. Imports, sorted by name: in 9 of 9 components after __ZN25IOGeneralMemoryDescriptor12setOwnershipEP4taskij and before __ZN5OSSetC2EPK11OSMetaClass."
     },
     {
+      "original": "0xfffffe000b2a1e98",
+      "original_size": 48,
+      "original_sha256": "6801942780ffd33694dab507f7db36df50341d9aa18b9c1294f96a0b400e53d6",
+      "native_symbol": "__ZN5OSSet9setObjectERK11OSSharedPtrIK15OSMetaClassBaseE",
+      "evidence": "Read: loads the pointer that x1 points to and continues in slot 30. Signatures: the same discriminators in its calls, 0x5467. Place: between __ZN5OSSet7withSetEPKS_j and __ZNK8OSString9isEqualToEPK6OSData. Imports, sorted by name: in 3 of 9 components after __ZN5OSSet12withCapacityEj and before __ZN7OSArray12withCapacityEj."
+    },
+    {
       "original": "0xfffffe000b2a311c",
       "original_size": 156,
       "original_sha256": "1308bba65ef31ff934440567b3106d14aa7a563bd14364f6ba1988207d0d00ac",
@@ -741,6 +790,20 @@
       "evidence": "Body: 59 of 68 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE. Place: between __ZN9IOService21SearchProperty_InvokeE5IORPCP15OSMetaClassBasePFiS2_PKcS4_yPP8OSObjectE and __ZN9IOService20SetPowerState_InvokeE5IORPCP15OSMetaClassBasePFiS2_jE. Imports, sorted by name: in 2 of 2 components after __ZN9IOService19powerOverrideOnPrivEv and before __ZN9IOService20powerOverrideOffPrivEv."
     },
     {
+      "original": "0xfffffe000b2c66cc",
+      "original_size": 480,
+      "original_sha256": "830925cf73ce371842fbd3e3c01157a4730719902ade1ee51e9bd3addd3f4f2c",
+      "native_symbol": "_madrid_platform_function_of_dext",
+      "evidence": "Read: sends a message with the id 0xbf66f4287c60ef85 to the driver extension of a service: the name of a function, a flag and an object, and a place for the answer. The dispatch of IOService knows this id, and no public source has it. Its only callers are two places of AppleARMPlatform, 865cf74 and 865d99c. Both ask first whether the service has the property AppleARMFunctionDextTarget. patches/xnu/platform-function-without-dext.patch defines what takes its place, under a name of this repository. Place: between __ZN9IOService25StateNotificationItemCopyEP8OSStringPP12OSDictionaryPFiP15OSMetaClassBase5IORPCE and __ZN9IOService10Stop_asyncEPS_PFiP15OSMetaClassBase5IORPCE. Imports, sorted by name: in 1 of 1 components after __ZN9IOService19getMatchingServicesEP12OSDictionary and before __ZN9IOService21temporaryPowerClampOnEv."
+    },
+    {
+      "original": "0xfffffe000b2d9c90",
+      "original_size": 140,
+      "original_sha256": "56b62dc70c322920610c5b0d1cc79aef8b356c0c72d1197eb4f03ccd1a572f9d",
+      "native_symbol": "__Z20IODTMatchNubWithKeysP15IORegistryEntryPKc",
+      "evidence": "Read: makes an object from the string in x1 and compares the entry in x0 with it. Body: 29 of 34 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xcbcc, 0x3a87. Place: between __Z18IODTCompareNubNamePK15IORegistryEntryP8OSStringR11OSSharedPtrIS2_E and __Z23IODTFindMatchingEntriesP15IORegistryEntryjPKc. Imports, sorted by name: in 1 of 1 components after __Z18IODTCompareNubNamePK15IORegistryEntryP8OSStringPS3_ and before __Z21IODTResolveAddressingP15IORegistryEntryPKcP14IODeviceMemory."
+    },
+    {
       "original": "0xfffffe000b2e03a8",
       "original_size": 296,
       "original_sha256": "2613ade45158536b0b3c0414ae917cf2f8e900b07fb163d6d9ce0031c88ad5e9",
@@ -768,6 +831,13 @@
       "original_sha256": "120da452f81eb5de6d918c9ab7f4697dd91d2699448e47f97b2a0dd7aba12922",
       "native_symbol": "__ZN15IORegistryEntry16propertyHasValueEPKcPK8OSObject",
       "evidence": "Read: calls copyProperty(const char *) and compares the objects. The variants for OSSymbol and OSString call functions with the discriminators 0xb3b6 and 0x6bcb. Body: 41 of 46 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x3a87, 0x5a20, 0xfc74. Imports, sorted by name: in 7 of 7 components after __ZN15IORegistryEntry14propertyExistsEPKc and before __ZN15IORegistryEntry18getRegistryEntryIDEv."
+    },
+    {
+      "original": "0xfffffe000b2e480c",
+      "original_size": 64,
+      "original_sha256": "5df665ea742219757deb052bcb8761f1b418c349d9d1d51c8806c9dfaeb1fbe6",
+      "native_symbol": "__ZNK15IORegistryEntry14propertyExistsEPKcPK15IORegistryPlanej",
+      "evidence": "Read: calls getProperty for a C string, a plane and options, slot 38 with the discriminator 0xa20f, and returns whether there is a result. Body: 10 of 15 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xa20f. Place: between __ZN15IORegistryEntry16propertyHasValueEPKcPK8OSObject and __ZNK15IORegistryEntry16propertyHasValueEPK8OSSymbolPK8OSObjectPK15IORegistryPlanej. Imports, sorted by name: in 1 of 1 components after __ZNK11OSMetaClass19instanceConstructedEv and before ___stack_chk_fail."
     },
     {
       "original": "0xfffffe000b2f08f8",
@@ -799,11 +869,25 @@
       "evidence": "Body: 9 of 10 instructions are those of the reference build of the same source. Place: between __ZNK9IOService10isInactiveEv and __ZN9IOService10initializeEv. Imports, sorted by name: in 1 of 1 components after _IOMallocTypeImpl and before _OSObject_typed_operator_delete."
     },
     {
+      "original": "0xfffffe000b301044",
+      "original_size": 16,
+      "original_sha256": "85f5386be24063739176b34f43dce8a593a905a3a151048c6d0324a2957e01b1",
+      "native_symbol": "__ZN9IOService14getServiceRootEv",
+      "evidence": "Read: returns the service root. Body: 3 of 3 instructions are those of the reference build of the same source. Place: between __ZN9IOService15terminateThreadEPvi and __ZN9IOService20startDeferredMatchesEv. Imports, sorted by name: in 3 of 7 components after __ZN9IOService12nameMatchingEPKcP12OSDictionary and before __ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec."
+    },
+    {
       "original": "0xfffffe000b30181c",
       "original_size": 16,
       "original_sha256": "c057c9856358a9c12385c922742da5e07bdbf4310609a3a805a93beeba63ef8b",
       "native_symbol": "__ZN9IOService11getPlatformEv",
       "evidence": "Read: returns one variable, and that variable is the one which IOService::setPlatform writes. Imports, sorted by name: in 21 of 21 components after __ZN9IOService11Stop_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E and before __ZN9IOService12Start_InvokeE5IORPCP15OSMetaClassBasePFiS2_PS_E."
+    },
+    {
+      "original": "0xfffffe000b30182c",
+      "original_size": 16,
+      "original_sha256": "2f1bc7626dfbf7955b83191aac4c5cf4515cf2ae4c199002c1216f5dc5c422a5",
+      "native_symbol": "__ZN9IOService15getPMRootDomainEv",
+      "evidence": "Read: returns the root domain of power management. Body: 3 of 3 instructions are those of the reference build of the same source. Place: between __ZN9IOService11getPlatformEv and __ZN9IOService18getResourceServiceEv. Imports, sorted by name: in 6 of 62 components after __ZN9IOService12nameMatchingEPKcP12OSDictionary and before __ZN9IOService15serviceMatchingEPKcP12OSDictionary."
     },
     {
       "original": "0xfffffe000b30183c",
@@ -848,6 +932,27 @@
       "evidence": "Body: 86 of 86 instructions are those of the reference build of the same source. Data: __ZN12OSDictionary10gMetaClassE, __ZN8OSNumber10gMetaClassE. Signatures: the same discriminators in its calls, 0xe9cb, 0x8d9e, 0x9c02. Place: between __ZN9IOService16propertyMatchingEPK8OSSymbolPK8OSObjectP12OSDictionary and __ZN9IOService12passiveMatchEP12OSDictionaryb. Imports, sorted by name: in 18 of 18 components after __ZN9IOService23addMatchingNotificationEPK8OSSymbolP12OSDictionaryPFbPvS5_PS_P10IONotifierES5_S5_i and before __ZN9IOService24acknowledgeSetPowerStateEv."
     },
     {
+      "original": "0xfffffe000b31faa8",
+      "original_size": 184,
+      "original_sha256": "69515ed09f55960e2a0a5742ae2b956fef1e031e126af51f165cda77f2be5a80",
+      "native_symbol": "__ZN9IOService10makeUsableEv",
+      "evidence": "Read: asks the power client of the driver for its highest state. Body: 39 of 44 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x3f32. Place: between __ZN9IOService17requestPowerStateEPK8OSSymbolmj and __ZN9IOService17currentCapabilityEv. Imports, sorted by name: in 3 of 15 components after __ZN9IOCommandD2Ev and before __ZN9IOService12nameMatchingEPKcP12OSDictionary."
+    },
+    {
+      "original": "0xfffffe000b31fb80",
+      "original_size": 184,
+      "original_sha256": "db2ef055e9eb426383f34b12caf04dd99d0116675012d66d1a7381d48db15b51",
+      "native_symbol": "__ZN9IOService18changePowerStateToEm",
+      "evidence": "Read: gIOPMPowerClientDriver asks for the state in x1, request 0x15. Body: 40 of 45 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x3f32. Place: between __ZN9IOService17currentCapabilityEv and __ZN9IOService22changePowerStateToPrivEm. Imports, sorted by name: in 3 of 35 components after __ZN9IOService16resourceMatchingEPKcP12OSDictionary and before __ZN9IOService19copyMatchingServiceEP12OSDictionary."
+    },
+    {
+      "original": "0xfffffe000b31fc38",
+      "original_size": 184,
+      "original_sha256": "382959133187e31e7d895c22f4792bfb7702f1f6036056cfbf82f17a70087636",
+      "native_symbol": "__ZN9IOService22changePowerStateToPrivEm",
+      "evidence": "Read: like b31fb80, with the request 0x16. Body: 40 of 45 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x3f32. Place: between __ZN9IOService18changePowerStateToEm and __ZN9IOService30changePowerStateWithOverrideToEmj. Imports, sorted by name: in 9 of 36 components after __ZN9IOService20powerOverrideOffPrivEv and before __ZN9IOService22waitForMatchingServiceEP12OSDictionaryy."
+    },
+    {
       "original": "0xfffffe000b32f230",
       "original_size": 304,
       "original_sha256": "bb62e0429583663c2ed801c50db9d931540a36dcbef4c9023dedfca68867380d",
@@ -883,6 +988,20 @@
       "evidence": "Body: 8 of 11 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x3946. Imports, sorted by name: in 23 of 23 components after __ZN13IOCommandPoolD2Ev and before __ZN13IOEventSourceC2EPK11OSMetaClass."
     },
     {
+      "original": "0xfffffe000b32ff28",
+      "original_size": 48,
+      "original_sha256": "63a687427b58980f7eb4d726f7bee81852c72c9d08a06a8dfc72dfec1975ae77",
+      "native_symbol": "__ZN13IOEventSource9sleepGateEPvj",
+      "evidence": "Read: continues in sleepGate of the work loop, slot 30 with the discriminator 0xa662. Signatures: the same discriminators in its calls, 0xa662. Place: between __ZN13IOEventSource9closeGateEv and __ZN13IOEventSource10wakeupGateEPvb. Imports, sorted by name: in 2 of 3 components after __ZN13IOEventSource19signalWorkAvailableEv and before __ZN13IOEventSourceC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b32ff90",
+      "original_size": 48,
+      "original_sha256": "5e9145707080690ccdb14890a8049a31621db020ee8b6e8c2903ade11dfaf03d",
+      "native_symbol": "__ZN13IOEventSource10wakeupGateEPvb",
+      "evidence": "Read: continues in wakeupGate of the work loop, slot 31 with the discriminator 0xdec. Signatures: the same discriminators in its calls, 0xdec. Imports, sorted by name: in 1 of 4 components after __ZN13IOCommandPool12withWorkLoopEP10IOWorkLoop and before __ZN13IOEventSource19signalWorkAvailableEv."
+    },
+    {
       "original": "0xfffffe000b33132c",
       "original_size": 196,
       "original_sha256": "7b460e692f69f964fab8d801822a773169ff3cfbbcaf51ed00da5ec3b965c50e",
@@ -916,6 +1035,13 @@
       "original_sha256": "c707b635d0f664779ecce4c6d265262de6e0eaee4f04b9e97aec9b40a0e5e5fb",
       "native_symbol": "__ZN13IOCommandPool12withWorkLoopEP10IOWorkLoop",
       "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN13IOCommandPool10gMetaClassE. Signatures: the same discriminators in its calls, 0x93e9. Place: between __ZN13IOCommandPoolnwEm and __ZN16IODMAEventSource4initEP8OSObjectP9IOServicePFvS1_PS_P12IODMACommandiyyES8_j. Imports, sorted by name: in 24 of 24 components after __ZN13IOCommandGateC2EPK11OSMetaClass and before __ZN13IOCommandPoolC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b335ec4",
+      "original_size": 212,
+      "original_sha256": "100ce73077f5d0756e26c6260b9c0fbf2251739d21f03f88eb1df8ed18073906",
+      "native_symbol": "__ZN28IOFilterInterruptEventSource26filterInterruptEventSourceEP8OSObjectPFvS1_P22IOInterruptEventSourceiEPFbS1_PS_EP9IOServicei",
+      "evidence": "Read: allocates an object and calls init with the owner, two functions, the provider and the index. The function for blocks, b335f98, follows it. Body: 45 of 52 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1601, 0xe956, 0x3a87. Place: between __ZN28IOFilterInterruptEventSource20interruptEventSourceEP8OSObjectPFvS1_P22IOInterruptEventSourceiEP9IOServicei and __ZN28IOFilterInterruptEventSource26filterInterruptEventSourceEP8OSObjectP9IOServiceiU13block_pointerFvP22IOInterruptEventSourceiEU13block_pointerFbPS_E. Imports, sorted by name: in 2 of 27 components after __ZN24IOBufferMemoryDescriptor11withOptionsEjmm and before __ZN7OSArray12withCapacityEj."
     },
     {
       "original": "0xfffffe000b337780",
@@ -974,11 +1100,25 @@
       "evidence": "Body: 52 of 52 instructions are those of the reference build of the same source. Data: __ZN25IOGeneralMemoryDescriptor10gMetaClassE. Signatures: the same discriminators in its calls, 0xfe46. Place: between __ZN18IOMemoryDescriptor11withAddressEPvyj and __ZN18IOMemoryDescriptor9withVNodeEP5vnodeyyj. Imports, sorted by name: in 38 of 38 components after __ZN18IOMemoryDescriptor15getDescriptorIDEv and before __ZN18IOMemoryDescriptor19createMappingInTaskEP4taskyjyy."
     },
     {
+      "original": "0xfffffe000b34dbc8",
+      "original_size": 212,
+      "original_sha256": "180fdda4685708e79b96e03f1f6172f0ee646be63f995e4b50c53faca2d5ede2",
+      "native_symbol": "__ZN18IOMemoryDescriptor17withAddressRangesEP14IOVirtualRangejjP4task",
+      "evidence": "Read: allocates an IOGeneralMemoryDescriptor and calls initWithOptions with a list of ranges. The type is 0x20 without a task and 0x10 with one. Body: 50 of 52 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1601, 0xfe46, 0x3a87. Place: between __ZN18IOMemoryDescriptor16withAddressRangeEyyjP4task and __ZN18IOMemoryDescriptor9withVNodeEP5vnodeyyj. Imports, sorted by name: in 2 of 4 components after __ZN18IOMemoryDescriptor16withAddressRangeEyyjP4task and before __ZN18IOMemoryDescriptor19createMappingInTaskEP4taskyjyy."
+    },
+    {
       "original": "0xfffffe000b34dd8c",
       "original_size": 220,
       "original_sha256": "bb4ecc624361a2c95afdf5081397d8aea2e8a6397768dacff77c54c867ac08fa",
       "native_symbol": "__ZN18IOMemoryDescriptor11withOptionsEPvjjP4taskjP8IOMapper",
       "evidence": "Body: 53 of 53 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0x1601, 0x3a87, 0xfe46. Place: between __ZN18IOMemoryDescriptor9withVNodeEP5vnodeyyj and __ZN18IOMemoryDescriptor30withPersistentMemoryDescriptorEPS_. Imports, sorted by name: in 5 of 5 components after __ZN18IOMemoryDescriptor11withAddressEPvyj and before __ZN18IOMemoryDescriptor12setOwnershipEP4taskij."
+    },
+    {
+      "original": "0xfffffe000b34f1b4",
+      "original_size": 56,
+      "original_sha256": "23bcb7a402a0bd77385da410e16b0c00f7ce46c32018873d604c481a9efeec24",
+      "native_symbol": "__ZN11IOMemoryMap18getPhysicalAddressEv",
+      "evidence": "Read: continues in getPhysicalSegment for offset 0 and no length, slot 16 with the discriminator 0xacfe. Signatures: the same discriminators in its calls, 0xacfe. Place: between __ZN11IOMemoryMapnwEm and __ZN11IOMemoryMap9wireRangeEjyy. Imports, sorted by name: in 14 of 34 components after __ZN10IOWorkLoop8workLoopEv and before __ZN11OSMetaClassC2EPKcPKS_j."
     },
     {
       "original": "0xfffffe000b34f4ac",
@@ -1000,6 +1140,363 @@
       "original_sha256": "bcb800b9ff3b167d75cc60a9b98c1a3bca39595b83ea44dfea8af99374139e7b",
       "native_symbol": "__ZN18IOMemoryDescriptor18getPhysicalAddressEv",
       "evidence": "Body: 10 of 13 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x649a. Place: between __ZN18IOMemoryDescriptor10initializeEv and __ZN23IOMultiMemoryDescriptor5doMapEP7_vm_mapPyjyy. Imports, sorted by name: in 27 of 27 components after __ZN18IOMemoryDescriptor15getDescriptorIDEv and before __ZN18IOMemoryDescriptor19createMappingInTaskEP4taskyjyy."
+    },
+    {
+      "original": "0xfffffe000b350780",
+      "original_size": 308,
+      "original_sha256": "db27896dbac5841c7eb454a0f38ecaf0af4e23d52643bf67f1f23e6c13118735",
+      "native_symbol": "__ZN23IOMultiMemoryDescriptor15withDescriptorsEPP18IOMemoryDescriptorjjb",
+      "evidence": "Read: allocates an IOMultiMemoryDescriptor and calls initWithDescriptors with the same four arguments. Body: 63 of 76 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1415, 0x3a87. Place: between __ZN23IOMultiMemoryDescriptorC2Ev and __ZN23IOMultiMemoryDescriptor12setOwnershipEP4taskij. Imports, sorted by name: in 3 of 7 components after __ZN22IOInterruptEventSource20interruptEventSourceEP8OSObjectPFvS1_PS_iEP9IOServicei and before __ZN24IOBufferMemoryDescriptor11withOptionsEjmm."
+    },
+    {
+      "original": "0xfffffe000b353e30",
+      "original_size": 184,
+      "original_sha256": "9daf5e2b2344f7f5418744fd1e536f9fb5c6398071dd2819395967b77a87c7f9",
+      "native_symbol": "__ZN16IOPlatformExpert29deregisterInterruptControllerEP8OSSymbol",
+      "evidence": "Vtable: slot 203 of the class that registers itself as IOPlatformExpert, discriminator 0xb4df. All 208 slots of its table have the discriminators of the native table. Body: 37 of 45 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x9a44."
+    },
+    {
+      "original": "0xfffffe000b353f00",
+      "original_size": 12,
+      "original_sha256": "61b6982b7463283ad077fde03fe3eca62f3922c4f4c17ddf345adc82cac9435b",
+      "native_symbol": "__ZN16IOPlatformExpert21numBatteriesSupportedEv",
+      "evidence": "Vtable: slot 200 of the class that registers itself as IOPlatformExpert, discriminator 0xf046. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert29deregisterInterruptControllerEP8OSSymbol and __ZN16IOPlatformExpert16hasPrivPMFeatureEm."
+    },
+    {
+      "original": "0xfffffe000b353f0c",
+      "original_size": 20,
+      "original_sha256": "028cb22d9509b36c2fc98a19de77fe072182f7cd09c68f645bb3db8a01289dec",
+      "native_symbol": "__ZN16IOPlatformExpert16hasPrivPMFeatureEm",
+      "evidence": "Vtable: slot 199 of the class that registers itself as IOPlatformExpert, discriminator 0x9c35. All 208 slots of its table have the discriminators of the native table. Body: 4 of 4 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert21numBatteriesSupportedEv and __ZN16IOPlatformExpert12hasPMFeatureEm."
+    },
+    {
+      "original": "0xfffffe000b353f20",
+      "original_size": 20,
+      "original_sha256": "0d5feac54bf06601e61ac924310881efd76a8a7650dce873ce2ddcfee2afbe9b",
+      "native_symbol": "__ZN16IOPlatformExpert12hasPMFeatureEm",
+      "evidence": "Vtable: slot 198 of the class that registers itself as IOPlatformExpert, discriminator 0x1a72. All 208 slots of its table have the discriminators of the native table. Body: 4 of 4 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert16hasPrivPMFeatureEm and __ZN16IOPlatformExpert5PMLogEPKcmmm."
+    },
+    {
+      "original": "0xfffffe000b353f34",
+      "original_size": 460,
+      "original_sha256": "ca631ef546bc3215b328c296cc304dfb781c8b5e1065b8818236162db0d5ecb4",
+      "native_symbol": "__ZN16IOPlatformExpert5PMLogEPKcmmm",
+      "evidence": "Vtable: slot 197 of the class that registers itself as IOPlatformExpert, discriminator 0x3f32. All 208 slots of its table have the discriminators of the native table. Place: between __ZN16IOPlatformExpert12hasPMFeatureEm and __ZN16IOPlatformExpert25getPhysicalRangeAllocatorEv."
+    },
+    {
+      "original": "0xfffffe000b354148",
+      "original_size": 140,
+      "original_sha256": "693409f7654a12a6c141e32263edcf43b2cdf8be6b2a29d99cb480bdb447fad4",
+      "native_symbol": "__ZN16IOPlatformExpert25getPhysicalRangeAllocatorEv",
+      "evidence": "Vtable: slot 194 of the class that registers itself as IOPlatformExpert, discriminator 0x72e1. All 208 slots of its table have the discriminators of the native table. Body: 29 of 34 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x37a5, 0xfffc. Place: between __ZN16IOPlatformExpert5PMLogEPKcmmm and __ZN16IOPlatformExpert16atInterruptLevelEv."
+    },
+    {
+      "original": "0xfffffe000b3541d4",
+      "original_size": 52,
+      "original_sha256": "392c95f5d1bfc12d57b6fbd680d3630e803ff30d70dcc69e9ea12f0be46fb53b",
+      "native_symbol": "__ZN16IOPlatformExpert16atInterruptLevelEv",
+      "evidence": "Vtable: slot 193 of the class that registers itself as IOPlatformExpert, discriminator 0xa6d3. All 208 slots of its table have the discriminators of the native table. Body: 11 of 12 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert25getPhysicalRangeAllocatorEv and __ZN16IOPlatformExpert25setCPUInterruptPropertiesEP9IOService."
+    },
+    {
+      "original": "0xfffffe000b354208",
+      "original_size": 296,
+      "original_sha256": "e7da32de2186e10e496835b522978dac391d15bf169ce4c6f17752115fb6a629",
+      "native_symbol": "__ZN16IOPlatformExpert25setCPUInterruptPropertiesEP9IOService",
+      "evidence": "Vtable: slot 192 of the class that registers itself as IOPlatformExpert, discriminator 0x13b8. All 208 slots of its table have the discriminators of the native table. Body: 65 of 73 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x3a87, 0xfffc, 0xb7bb. Place: between __ZN16IOPlatformExpert16atInterruptLevelEv and __ZN16IOPlatformExpert25lookUpInterruptControllerEP8OSSymbol."
+    },
+    {
+      "original": "0xfffffe000b354330",
+      "original_size": 328,
+      "original_sha256": "ec81fa87f3a492d1004d19951671425552edf9ab929e7a3b371282ba2840f04c",
+      "native_symbol": "__ZN16IOPlatformExpert25lookUpInterruptControllerEP8OSSymbol",
+      "evidence": "Vtable: slot 191 of the class that registers itself as IOPlatformExpert, discriminator 0xe047. All 208 slots of its table have the discriminators of the native table. Body: 58 of 81 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x5837, 0xfffc. Place: between __ZN16IOPlatformExpert25setCPUInterruptPropertiesEP9IOService and __ZN16IOPlatformExpert27registerInterruptControllerEP8OSSymbolP21IOInterruptController."
+    },
+    {
+      "original": "0xfffffe000b354478",
+      "original_size": 228,
+      "original_sha256": "d9b8c44f844850c7c9ff32b252ddc1413635e906d138c41787011f894ca47db5",
+      "native_symbol": "__ZN16IOPlatformExpert27registerInterruptControllerEP8OSSymbolP21IOInterruptController",
+      "evidence": "Vtable: slot 190 of the class that registers itself as IOPlatformExpert, discriminator 0xd428. All 208 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0x8d9e. Place: between __ZN16IOPlatformExpert25lookUpInterruptControllerEP8OSSymbol and __ZN16IOPlatformExpert14setConsoleInfoEP8PE_Videoj."
+    },
+    {
+      "original": "0xfffffe000b354594",
+      "original_size": 60,
+      "original_sha256": "22c7292061c85e588df9e05440666f295a9e16d1f6b3c3d43f55c4e05f9230eb",
+      "native_symbol": "__ZN16IOPlatformExpert14getConsoleInfoEP8PE_Video",
+      "evidence": "Vtable: slot 187 of the class that registers itself as IOPlatformExpert, discriminator 0x1cbd. All 208 slots of its table have the discriminators of the native table. Place: between __ZN16IOPlatformExpert14setConsoleInfoEP8PE_Videoj and _panic_display_hibb."
+    },
+    {
+      "original": "0xfffffe000b3545e4",
+      "original_size": 8,
+      "original_sha256": "f9b40090d5eba1ccfb2f57374208f7b4c93226327230e6ab47d12682efff936b",
+      "native_symbol": "__ZN16IOPlatformExpert11sleepKernelEv",
+      "evidence": "Vtable: slot 184 of the class that registers itself as IOPlatformExpert, discriminator 0xeb92. All 208 slots of its table have the discriminators of the native table. Body: 1 of 1 instructions are those of the reference build of the same source."
+    },
+    {
+      "original": "0xfffffe000b354648",
+      "original_size": 12,
+      "original_sha256": "f1580c9e50484b63fbe819055db26037ca3206311f5bc89a7e39c5206a814cc5",
+      "native_symbol": "__ZN16IOPlatformExpert14getMachineTypeEv",
+      "evidence": "Vtable: slot 180 of the class that registers itself as IOPlatformExpert, discriminator 0xe6d. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source."
+    },
+    {
+      "original": "0xfffffe000b354654",
+      "original_size": 12,
+      "original_sha256": "20208acbcb3107e3c43ca7ff4653970c2ea708690b5cbbecd499a92a1304eef1",
+      "native_symbol": "__ZN16IOPlatformExpert14getChipSetTypeEv",
+      "evidence": "Vtable: slot 179 of the class that registers itself as IOPlatformExpert, discriminator 0x9e97. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert14getMachineTypeEv and __ZN16IOPlatformExpert14getBootROMTypeEv."
+    },
+    {
+      "original": "0xfffffe000b354660",
+      "original_size": 12,
+      "original_sha256": "da7e370e67423a4cf1d966508772366c573f116fc6cf3a7279d8b3ed0fc72a60",
+      "native_symbol": "__ZN16IOPlatformExpert14getBootROMTypeEv",
+      "evidence": "Vtable: slot 178 of the class that registers itself as IOPlatformExpert, discriminator 0x8fa7. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert14getChipSetTypeEv and __ZN16IOPlatformExpert9createNubEP12OSDictionary."
+    },
+    {
+      "original": "0xfffffe000b35468c",
+      "original_size": 264,
+      "original_sha256": "052c2a7490ca34c29ba8e16b2e965fd1ffe46d6dcb92da089ae9c5d319b3d9d4",
+      "native_symbol": "__ZN16IOPlatformExpert9createNubEP12OSDictionary",
+      "evidence": "Vtable: slot 175 of the class that registers itself as IOPlatformExpert, discriminator 0x1fe7. All 208 slots of its table have the discriminators of the native table. Body: 57 of 65 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x43aa, 0x3a87."
+    },
+    {
+      "original": "0xfffffe000b3552e0",
+      "original_size": 12,
+      "original_sha256": "c370eb8967d9b178625d8da50c32e066b2f9c4c2cf7b078d2230ce1c78de7b58",
+      "native_symbol": "__ZN16IOPlatformExpert14setMachineTypeEl",
+      "evidence": "Vtable: slot 170 of the class that registers itself as IOPlatformExpert, discriminator 0x86b1. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert12CheckSubTreeEP7OSArrayP9IOServiceS3_P12OSDictionary and __ZN16IOPlatformExpert14setChipSetTypeEl."
+    },
+    {
+      "original": "0xfffffe000b3552ec",
+      "original_size": 12,
+      "original_sha256": "24f2407dda469d3121fc76c00e8c808615f44ae1058273d9dba6650ae78e9477",
+      "native_symbol": "__ZN16IOPlatformExpert14setChipSetTypeEl",
+      "evidence": "Vtable: slot 169 of the class that registers itself as IOPlatformExpert, discriminator 0xee67. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert14setMachineTypeEl and __ZN16IOPlatformExpert14setBootROMTypeEl."
+    },
+    {
+      "original": "0xfffffe000b3552f8",
+      "original_size": 12,
+      "original_sha256": "74ad53b16f0184671672e78fd9cce98ff2b7621434b468da324416322f29c506",
+      "native_symbol": "__ZN16IOPlatformExpert14setBootROMTypeEl",
+      "evidence": "Vtable: slot 168 of the class that registers itself as IOPlatformExpert, discriminator 0xde80. All 208 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert14setChipSetTypeEl and __ZN16IOPlatformExpert20callPlatformFunctionEPK8OSSymbolbPvS3_S3_S3_."
+    },
+    {
+      "original": "0xfffffe000b35555c",
+      "original_size": 8,
+      "original_sha256": "422839e4bc82ee1eefad6be3413b50ce4fbdf0f326fd75ba69ad5ed1ce01fad7",
+      "native_symbol": "__ZN16IOPlatformExpert6attachEP9IOService",
+      "evidence": "Vtable: slot 108 of the class that registers itself as IOPlatformExpert, discriminator 0x9be9. All 208 slots of its table have the discriminators of the native table. Body: 1 of 1 instructions are those of the reference build of the same source. Place: between __ZN16IOPlatformExpert20callPlatformFunctionEPK8OSSymbolbPvS3_S3_S3_ and __ZN16IOPlatformExpert5startEP9IOService."
+    },
+    {
+      "original": "0xfffffe000b356498",
+      "original_size": 72,
+      "original_sha256": "b4612665d69708ccff1c5a76aae6063c7539312944ad8b79d5bb888ed3b5c82c",
+      "native_symbol": "__ZN18IODTPlatformExpert18writeNVRAMPropertyEP15IORegistryEntryPK8OSSymbolP6OSData",
+      "evidence": "Vtable: slot 214 of the class that registers itself as IODTPlatformExpert, discriminator 0x592a. All 215 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0xa3bc. Place: between __ZN16IOPlatformExpert9MetaClassD0Ev and __ZN18IODTPlatformExpert17readNVRAMPropertyEP15IORegistryEntryPPK8OSSymbolPP6OSData."
+    },
+    {
+      "original": "0xfffffe000b3564e0",
+      "original_size": 72,
+      "original_sha256": "00536444b9e55d2e97516038ac5358f9153433c13fdbc9d63f61bb92aaa7452c",
+      "native_symbol": "__ZN18IODTPlatformExpert17readNVRAMPropertyEP15IORegistryEntryPPK8OSSymbolPP6OSData",
+      "evidence": "Vtable: slot 213 of the class that registers itself as IODTPlatformExpert, discriminator 0x6141. All 215 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0xd4c7. Place: between __ZN18IODTPlatformExpert18writeNVRAMPropertyEP15IORegistryEntryPK8OSSymbolP6OSData and __ZN18IODTPlatformExpert10createNubsEP9IOServiceP10OSIterator."
+    },
+    {
+      "original": "0xfffffe000b35687c",
+      "original_size": 280,
+      "original_sha256": "08d98e1cde0bb0b22038adf0b8d92985722c211f0f4b552b3d50b82d461714bd",
+      "native_symbol": "__ZN18IODTPlatformExpert9createNubEP15IORegistryEntry",
+      "evidence": "Vtable: slot 211 of the class that registers itself as IODTPlatformExpert, discriminator 0x8145. All 215 slots of its table have the discriminators of the native table. Body: 56 of 69 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x550c, 0xedc5. Place: between __ZN18IODTPlatformExpert10createNubsEP9IOServiceP10OSIterator and __ZN18IODTPlatformExpert15processTopLevelEP15IORegistryEntry."
+    },
+    {
+      "original": "0xfffffe000b356994",
+      "original_size": 512,
+      "original_sha256": "c85560f861a541bfa17d55bbac926343b00f86840d8bb499adfe9bb646c72554",
+      "native_symbol": "__ZN18IODTPlatformExpert15processTopLevelEP15IORegistryEntry",
+      "evidence": "Vtable: slot 208 of the class that registers itself as IODTPlatformExpert, discriminator 0xaaf0. All 215 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0x3ccd, 0x1ac8, 0x80d9, 0x3a87, 0x6cc3, 0xe3a2. Place: between __ZN18IODTPlatformExpert9createNubEP15IORegistryEntry and __ZN18IODTPlatformExpert14getProductNameEPci."
+    },
+    {
+      "original": "0xfffffe000b356eec",
+      "original_size": 52,
+      "original_sha256": "2aa9fff290d234d1c1592ab1f42b482b578662730678ff75e1906f444b74ed71",
+      "native_symbol": "__ZN18IODTPlatformExpert14getProductNameEPci",
+      "evidence": "Vtable: slot 207 of the class that registers itself as IODTPlatformExpert, discriminator 0xc0ab. All 215 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0x69ff. Place: between __ZN18IODTPlatformExpert15processTopLevelEP15IORegistryEntry and __ZN18IODTPlatformExpert13getTargetNameEPci."
+    },
+    {
+      "original": "0xfffffe000b356f20",
+      "original_size": 52,
+      "original_sha256": "9f064f3de39329f37da78c71f5b9517336e83b6601b385381d81f84cb76061d7",
+      "native_symbol": "__ZN18IODTPlatformExpert13getTargetNameEPci",
+      "evidence": "Vtable: slot 206 of the class that registers itself as IODTPlatformExpert, discriminator 0xc0fa. All 215 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0xb584. Place: between __ZN18IODTPlatformExpert14getProductNameEPci and __ZN18IODTPlatformExpert13savePanicInfoEPhy."
+    },
+    {
+      "original": "0xfffffe000b3570f4",
+      "original_size": 84,
+      "original_sha256": "61d9448cff5a304966ecbeba8dff99c1c55472c9f041224bd1ae3102c1b7c264",
+      "native_symbol": "__ZN18IODTPlatformExpert13savePanicInfoEPhy",
+      "evidence": "Vtable: slot 201 of the class that registers itself as IODTPlatformExpert, discriminator 0x7bf8. All 215 slots of its table have the discriminators of the native table. Body: 14 of 19 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xb06d. Place: between __ZN18IODTPlatformExpert13getTargetNameEPci and __ZN18IODTPlatformExpert23registerNVRAMControllerEP17IONVRAMController."
+    },
+    {
+      "original": "0xfffffe000b357148",
+      "original_size": 84,
+      "original_sha256": "8d8bbf34acce3d3015fd963aa5d1f8b79d767d6965ea9535498ed9d64b294928",
+      "native_symbol": "__ZN18IODTPlatformExpert23registerNVRAMControllerEP17IONVRAMController",
+      "evidence": "Vtable: slot 189 of the class that registers itself as IODTPlatformExpert, discriminator 0xe91a. All 215 slots of its table have the discriminators of the native table. Body: 14 of 19 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x110c. Place: between __ZN18IODTPlatformExpert13savePanicInfoEPhy and __ZN18IODTPlatformExpert11haltRestartEj."
+    },
+    {
+      "original": "0xfffffe000b35719c",
+      "original_size": 68,
+      "original_sha256": "1b9a8ff0ca9a185de02b17fbc833834a5d8aabfa8686c131a288b7c3dc819a8e",
+      "native_symbol": "__ZN18IODTPlatformExpert11haltRestartEj",
+      "evidence": "Vtable: slot 183 of the class that registers itself as IODTPlatformExpert, discriminator 0x8e46. All 215 slots of its table have the discriminators of the native table. Body: 12 of 16 instructions are those of the reference build of the same source. Place: between __ZN18IODTPlatformExpert23registerNVRAMControllerEP17IONVRAMController and __ZN18IODTPlatformExpert14getMachineNameEPci."
+    },
+    {
+      "original": "0xfffffe000b3571e0",
+      "original_size": 192,
+      "original_sha256": "9e7601007e6a37a4f5201be17cb0495810eb747e2e5d37d91690c74a2b7af340",
+      "native_symbol": "__ZN18IODTPlatformExpert14getMachineNameEPci",
+      "evidence": "Vtable: slot 182 of the class that registers itself as IODTPlatformExpert, discriminator 0x69ff. All 215 slots of its table have the discriminators of the native table. Body: 37 of 47 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x93b7, 0x82eb, 0xd240. Place: between __ZN18IODTPlatformExpert11haltRestartEj and __ZN18IODTPlatformExpert12getModelNameEPci."
+    },
+    {
+      "original": "0xfffffe000b3573dc",
+      "original_size": 100,
+      "original_sha256": "87187c1e30b34ba3747544fd20869a111d31deb365b9350140a9be5e22384b47",
+      "native_symbol": "__ZN18IODTPlatformExpert15getNubResourcesEP9IOService",
+      "evidence": "Vtable: slot 177 of the class that registers itself as IODTPlatformExpert, discriminator 0xfc4a. All 215 slots of its table have the discriminators of the native table. Body: 19 of 24 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xe213. Place: between __ZN18IODTPlatformExpert12getModelNameEPci and __ZNK18IODTPlatformExpert14compareNubNameEPK9IOServiceP8OSStringPS4_."
+    },
+    {
+      "original": "0xfffffe000b3574a8",
+      "original_size": 88,
+      "original_sha256": "c01e0f6f9ab83a585f0faa2f487830e6c16abf193ab1ece0686d457adb26daaa",
+      "native_symbol": "__ZN18IODTPlatformExpert9configureEP9IOService",
+      "evidence": "Vtable: slot 174 of the class that registers itself as IODTPlatformExpert, discriminator 0x3567. All 215 slots of its table have the discriminators of the native table. Body: 16 of 21 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xaaf0. Place: between __ZNK18IODTPlatformExpert14compareNubNameEPK9IOServiceP8OSStringPS4_ and __ZN18IODTPlatformExpert5probeEP9IOServicePi."
+    },
+    {
+      "original": "0xfffffe000b357500",
+      "original_size": 148,
+      "original_sha256": "1b51f8708378252befcaf206eef7f955bf449e38980c331a00ef486a5dfc2333",
+      "native_symbol": "__ZN18IODTPlatformExpert5probeEP9IOServicePi",
+      "evidence": "Vtable: slot 85 of the class that registers itself as IODTPlatformExpert, discriminator 0x4897. All 215 slots of its table have the discriminators of the native table. Body: 25 of 35 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x82eb, 0xcbcc."
+    },
+    {
+      "original": "0xfffffe000b3597a8",
+      "original_size": 84,
+      "original_sha256": "b3f29790402bb351559e7a78a130f5c8e20a8eb748c7be3259b1edf8466edc7c",
+      "native_symbol": "_PEGetModelName",
+      "evidence": "Read: calls slot 181 of the platform expert, getModelName, with the discriminator 0xb584. Body: 14 of 19 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xb584. Imports, sorted by name: in 2 of 4 components after _OSObject_typed_operator_new and before _PE_i_can_has_debugger."
+    },
+    {
+      "original": "0xfffffe000b35a4d4",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN18IODTPlatformExpertD2Ev",
+      "evidence": "Read: does what OSObject does at its end. The destructors of AppleARMPlatform at 86687dc, 86687e4 and 86687ec call it. Place: between __ZN18IODTPlatformExpertC2EPK11OSMetaClass and __ZN18IODTPlatformExpert9MetaClassC2Ev. Imports, sorted by name: in 1 of 1 components after __ZN18IODTPlatformExpertC2EPK11OSMetaClass and before __ZN18IOMemoryDescriptor11withAddressEPvyj."
+    },
+    {
+      "original": "0xfffffe000b35af04",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN12IOPlatformIOD2Ev",
+      "evidence": "Read: does what OSObject does at its end. The destructors of AppleARMPlatform at 866309c, 86630a4 and 86630ac call it. Place: between __ZN12IOPlatformIOC2EPK11OSMetaClass and __ZN12IOPlatformIOnwEm. Imports, sorted by name: in 1 of 1 components after __ZN12IOPlatformIOC2EPK11OSMetaClass and before __ZN12IOUserClient17sendAsyncResult64EPyiS0_j."
+    },
+    {
+      "original": "0xfffffe000b35aff8",
+      "original_size": 12,
+      "original_sha256": "ad3e8a99d11d381d70c1bf4f2bd52bc8c53ef10ed2406915b1deec6f429ff664",
+      "native_symbol": "__ZN5IOCPU16getMachProcessorEv",
+      "evidence": "Vtable: slot 182 of the class that registers itself as IOCPU, discriminator 0x37ef. All 184 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN12IOPlatformIOdlEPvm and __ZN5IOCPU15getCPUGroupSizeEv."
+    },
+    {
+      "original": "0xfffffe000b35b004",
+      "original_size": 48,
+      "original_sha256": "a8764bff4d9e4127d47cec20c1f7a4da34e3cf1d7434a4352bad6e8f3ca91b62",
+      "native_symbol": "__ZN5IOCPU15getCPUGroupSizeEv",
+      "evidence": "Vtable: slot 181 of the class that registers itself as IOCPU, discriminator 0x20ac. All 184 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0x29e8. Place: between __ZN5IOCPU16getMachProcessorEv and __ZN5IOCPU11getCPUGroupEv."
+    },
+    {
+      "original": "0xfffffe000b35b034",
+      "original_size": 12,
+      "original_sha256": "da7e370e67423a4cf1d966508772366c573f116fc6cf3a7279d8b3ed0fc72a60",
+      "native_symbol": "__ZN5IOCPU11getCPUGroupEv",
+      "evidence": "Vtable: slot 180 of the class that registers itself as IOCPU, discriminator 0x8ca3. All 184 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN5IOCPU15getCPUGroupSizeEv and __ZN5IOCPU11getCPUStateEv."
+    },
+    {
+      "original": "0xfffffe000b35b040",
+      "original_size": 12,
+      "original_sha256": "6d902b6b8cdc8b441c23f230e1b075615363250848b7b40191efd530ee2d9846",
+      "native_symbol": "__ZN5IOCPU11getCPUStateEv",
+      "evidence": "Vtable: slot 179 of the class that registers itself as IOCPU, discriminator 0xa525. All 184 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN5IOCPU11getCPUGroupEv and __ZN5IOCPU12getCPUNumberEv."
+    },
+    {
+      "original": "0xfffffe000b35b04c",
+      "original_size": 12,
+      "original_sha256": "4985f88a97bddc1fe1316d0217fc56077ffa99185f73a2fab6936ee2cc6c3d3f",
+      "native_symbol": "__ZN5IOCPU12getCPUNumberEv",
+      "evidence": "Vtable: slot 178 of the class that registers itself as IOCPU, discriminator 0xa1ea. All 184 slots of its table have the discriminators of the native table. Body: 2 of 2 instructions are those of the reference build of the same source. Place: between __ZN5IOCPU11getCPUStateEv and _exclaves_register_xrt_hosted_callbacks."
+    },
+    {
+      "original": "0xfffffe000b35b0a4",
+      "original_size": 20,
+      "original_sha256": "a55a94ac5781e99091cb42cb47dc0ce911d01b12891240d823de08232a1d5141",
+      "native_symbol": "__ZN5IOCPU11setCPUStateEj",
+      "evidence": "Vtable: slot 169 of the class that registers itself as IOCPU, discriminator 0xf83b. All 184 slots of its table have the discriminators of the native table. Body: 4 of 4 instructions are those of the reference build of the same source."
+    },
+    {
+      "original": "0xfffffe000b35b0e8",
+      "original_size": 304,
+      "original_sha256": "0f90bad95962f238a1bbe0cf4ae2395c6a3f681e43429a45ea36ee787e15f7ba",
+      "native_symbol": "__ZN5IOCPU13setPropertiesEP8OSObject",
+      "evidence": "Vtable: slot 44 of the class that registers itself as IOCPU, discriminator 0x7c85. All 184 slots of its table have the discriminators of the native table. Body: 53 of 75 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xfffc, 0x5837, 0x4578. Place: between ___hw_lck_ticket_sleep_with_inheritor_block_invoke and __ZNK5IOCPU19serializePropertiesEP11OSSerialize."
+    },
+    {
+      "original": "0xfffffe000b36df7c",
+      "original_size": 176,
+      "original_sha256": "0abdb74caabf81a168316feab61bcd77229e92d75923fd347eaead68dc3a9370",
+      "native_symbol": "__ZN21IOInterruptController14causeInterruptEP9IOServicei",
+      "evidence": "Vtable: slot 173 of the class that registers itself as IOSharedInterruptController, discriminator 0x8b9f. All 186 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0xd240, 0x4435. Place: between _convert_port_to_map_inspect and __ZN21IOInterruptController16disableInterruptEP9IOServicei."
+    },
+    {
+      "original": "0xfffffe000b36e02c",
+      "original_size": 204,
+      "original_sha256": "fc68539398bacecf27ce56784f508da13750e6d9ebff274b8d55631235ba1d0f",
+      "native_symbol": "__ZN21IOInterruptController16disableInterruptEP9IOServicei",
+      "evidence": "Vtable: slot 172 of the class that registers itself as IOInterruptController, discriminator 0x74c0. All 185 slots of its table have the discriminators of the native table. Body: 35 of 50 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xd240, 0xa6d3. Place: between __ZN21IOInterruptController14causeInterruptEP9IOServicei and __ZN21IOInterruptController15enableInterruptEP9IOServicei."
+    },
+    {
+      "original": "0xfffffe000b36e210",
+      "original_size": 212,
+      "original_sha256": "c46803301a5a3435a5627b2ce13368c2f51faef4d95c4ffda4a71bb877ca34ba",
+      "native_symbol": "__ZN21IOInterruptController16getInterruptTypeEP9IOServiceiPi",
+      "evidence": "Vtable: slot 170 of the class that registers itself as IOInterruptController, discriminator 0xfc8a. All 185 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0xd240, 0x978. Place: between __ZN21IOInterruptController15enableInterruptEP9IOServicei and __ZN21IOInterruptController19unregisterInterruptEP9IOServicei."
+    },
+    {
+      "original": "0xfffffe000b36e2e4",
+      "original_size": 392,
+      "original_sha256": "f1854c35bec163d8a2267dd60092f102bb6241bb971c71f7f67952a5a5a043ed",
+      "native_symbol": "__ZN21IOInterruptController19unregisterInterruptEP9IOServicei",
+      "evidence": "Vtable: slot 169 of the class that registers itself as IOCPUInterruptController, discriminator 0x9eaf. All 189 slots of its table have the discriminators of the native table. Body: 72 of 97 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xd240, 0x74c0, 0x4d4e. Place: between __ZN21IOInterruptController16getInterruptTypeEP9IOServiceiPi and __ZN21IOInterruptController17registerInterruptEP9IOServiceiPvPFvS2_S2_S2_iES2_."
+    },
+    {
+      "original": "0xfffffe000b36e46c",
+      "original_size": 1316,
+      "original_sha256": "852a5c29f17a3099bfc0937c1587270b457bbe9541d63fcd0ee7b70713f670ca",
+      "native_symbol": "__ZN21IOInterruptController17registerInterruptEP9IOServiceiPvPFvS2_S2_S2_iES2_",
+      "evidence": "Vtable: slot 168 of the class that registers itself as IOInterruptController, discriminator 0xa199. All 185 slots of its table have the discriminators of the native table. Body: 225 of 328 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xd240, 0x4ab8, 0xa199, 0x4461, 0x4d4e, 0x7f7e. Place: between __ZN21IOInterruptController19unregisterInterruptEP9IOServicei and __ZN27IOSharedInterruptController23initInterruptControllerEP21IOInterruptControllerP6OSData."
+    },
+    {
+      "original": "0xfffffe000b3702f0",
+      "original_size": 44,
+      "original_sha256": "2ce3bcf6914abc51889b3bbe9855733691686d3d2cd0e1c39248e8c7122b7f89",
+      "native_symbol": "__ZN21IOInterruptControllerC2EPK11OSMetaClass",
+      "evidence": "Read: sets the reference count to 1 and the class table 7ec49b8. Place: between __ZN21IOInterruptController9MetaClassC1Ev and __ZN21IOInterruptControllerD2Ev. Imports, sorted by name: in 3 of 8 components after __ZN20OSCollectionIterator14withCollectionEPK12OSCollection and before __ZN21IOInterruptControllerD2Ev."
+    },
+    {
+      "original": "0xfffffe000b370348",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN21IOInterruptControllerD2Ev",
+      "evidence": "Read: does what OSObject does at its end. The destructor of AppleARMPlatform at 8678bb4 calls it. Place: between __ZN21IOInterruptControllerC2EPK11OSMetaClass and __ZN21IOInterruptControllerdlEPvm. Imports, sorted by name: in 2 of 8 components after __ZN21IOInterruptControllerC2EPK11OSMetaClass and before __ZN22IOInterruptEventSource20interruptEventSourceEP8OSObjectPFvS1_PS_iEP9IOServicei."
     },
     {
       "original": "0xfffffe000b374354",
@@ -1079,11 +1576,25 @@
       "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOUserClient. Place: between __ZN12IOUserClientC1EPK11OSMetaClass and __ZN12IOUserClientdlEPvm. Imports, sorted by name: in 87 of 87 components after __ZN12IOUserClientC2EPK11OSMetaClass and before __ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE."
     },
     {
+      "original": "0xfffffe000b379320",
+      "original_size": 68,
+      "original_sha256": "406433c4e7e240a19c77a6f5b3ac6d9ea45a9f2bba00ab66caee6b7781f0e3c4",
+      "native_symbol": "__ZN12IOUserClient19setAsyncReference64EPyP8ipc_portyyP4task",
+      "evidence": "Read: writes the port, the function and the reference, and sets bit 0 if the map of the task has 64-bit addresses. Body: 15 of 16 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x5ef8. Place: between __ZN12IOUserClient19setAsyncReference64EPyP8ipc_portyy and __ZN12IOUserClient22clientHasAuthorizationEP4taskP9IOService. Imports, sorted by name: in 1 of 3 components after __ZN12IOUserClient17setAsyncReferenceEPjP8ipc_portPvS3_ and before __ZN12IOUserClient21copyClientEntitlementEP4taskPKc."
+    },
+    {
       "original": "0xfffffe000b37a848",
       "original_size": 16,
       "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
       "native_symbol": "__ZN16IOUserClient2022D2Ev",
       "evidence": "Read: only ends the life of the vtable pointer (writes -1) and returns, like the empty destructor of the source; the component calls it at the end of the destructor of a class derived from IOUserClient2022. Place: between __ZN16IOUserClient2022C2EPK11OSMetaClass and __ZN16IOUserClient20229MetaClassC2Ev. Imports, sorted by name: in 35 of 35 components after __ZN16IOUserClient2022C2EPK11OSMetaClass and before __ZN17IONVRAMControllerC2EPK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b37ab80",
+      "original_size": 136,
+      "original_sha256": "aa99d360c7809436b73063b7f867fb87ab280f1a4458ea903a9409117d7ca260",
+      "native_symbol": "__ZN12IOUserClient27copyObjectForPortNameInTaskEP4taskjR11OSSharedPtrI8OSObjectE",
+      "evidence": "Read: looks up the object of a port name and releases the object that was at x2 before. The function for a plain pointer, b37ac08, does not release anything. Body: 31 of 33 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x8280, 0x3a87. Place: between __ZN12IOUserClient27copyPortNameForObjectInTaskEP4taskP8OSObjectPj and __ZN12IOUserClient23releaseAsyncReference64EPy. Imports, sorted by name: in 1 of 2 components after __ZN12IOUserClient21copyClientEntitlementEP4taskPKc and before __ZN12IOUserClient27copyPortNameForObjectInTaskEP4taskP8OSObjectPj."
     },
     {
       "original": "0xfffffe000b38519c",
@@ -1142,6 +1653,13 @@
       "evidence": "Body: 39 of 39 instructions are those of the reference build of the same source. Data: __ZN17IOSharedDataQueue10gMetaClassE. Signatures: the same discriminators in its calls, 0xa44d. Place: between __ZN17IOSharedDataQueueC2Ev and __ZN17IOSharedDataQueue12setQueueSizeEj. Imports, sorted by name: in 11 of 11 components after __ZN16IOUserClient2022C2EPK11OSMetaClass and before __ZN18IOMemoryDescriptor11withAddressEPvyj."
     },
     {
+      "original": "0xfffffe000b386e00",
+      "original_size": 172,
+      "original_sha256": "d6ef2a1e5ebec33f0b3c30deb610458c56e4dacbedcf2074733994125c4d76bb",
+      "native_symbol": "__ZN17IOSharedDataQueue11withEntriesEjj",
+      "evidence": "Read: allocates an IOSharedDataQueue and calls initWithEntries, slot 17 with the discriminator 0x9436. Body: 40 of 42 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1601, 0x9436, 0x3a87. Place: between __ZN17IOSharedDataQueue12withCapacityEj and __ZN17IOSharedDataQueue12setQueueSizeEj. Imports, sorted by name: in 1 of 6 components after __ZN17IONVRAMControllerD2Ev and before __ZN18IODTPlatformExpertC2EPK11OSMetaClass."
+    },
+    {
       "original": "0xfffffe000b3872ac",
       "original_size": 164,
       "original_sha256": "f1e14c3720e3466e46fce0d263866696530232b3418a38b361499656f21251a7",
@@ -1168,6 +1686,41 @@
       "original_sha256": "f53ee1edddc930569f6629657650459562c7e6598cffd81344fff57ebe78e505",
       "native_symbol": "__ZN16IOSimpleReporter14incrementValueEyx",
       "evidence": "Read: the 62 instructions are those of incrementValue; setValue stores another field and has 60. Body: 62 of 62 instructions are those of the reference build of the same source, as are those of __ZN16IOSimpleReporter8setValueEyx. Calls: __ZN10IOReporter12lockReporterEv, _hw_lock_unlock, _ml_set_interrupts_enabled_with_debug. Signatures: the same discriminators in its calls, 0x55fd, 0x735d, 0xea10. Place: between __ZN16IOSimpleReporter8setValueEyx and __ZN16IOSimpleReporter8getValueEy. Imports, sorted by name: in 19 of 19 components after __ZN16IORangeAllocator9withRangeEyyjj and before __ZN16IOSimpleReporter8getValueEy."
+    },
+    {
+      "original": "0xfffffe000b38e39c",
+      "original_size": 212,
+      "original_sha256": "b696241a48ce1b2074968fd1fefd1297bbf121f72cbbbf394729252763dee973",
+      "native_symbol": "__ZN15IOStateReporter4withEP9IOServicetiy",
+      "evidence": "Read: refuses 0x8000 states or more, allocates an IOStateReporter and calls initWith. Body: 47 of 51 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1601, 0x6746, 0x3a87. Place: between __ZN15IOStateReporterC2Ev and __ZN15IOStateReporter15setChannelStateEyy. Imports, sorted by name: in 3 of 12 components after __ZN15IOStateReporter21incrementChannelStateEyyyyy and before __ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b38ea5c",
+      "original_size": 244,
+      "original_sha256": "d71505fa754e330870a8cf4243352e869035e9266ecff8b859075c506a6740be",
+      "native_symbol": "__ZN15IOStateReporter8setStateEy",
+      "evidence": "Read: sets the state for the id in x1. The function with two times has the same body. The callers in AppleARMPlatform set no more than x1. Body: 55 of 60 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x8b74, 0xefd4. Place: between __ZN15IOStateReporter21incrementChannelStateEyyyyy and __ZN15IOStateReporter10setStateIDEyiy. Imports, sorted by name: in 3 of 3 components after __ZN15IOStateReporter4withEP9IOServicetiy and before __ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass."
+    },
+    {
+      "original": "0xfffffe000b38ecc8",
+      "original_size": 132,
+      "original_sha256": "e715f90896360a24df35e3c1049aa9ef997aed38cbd5b11737bb61cb0a0bd3bb",
+      "native_symbol": "__ZN15IOStateReporter17setStateByIndicesEii",
+      "evidence": "Read: sets the state for two indices, with 0 for both times. The function with two times has the same body. The callers set no more than w1 and w2. Body: 32 of 32 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xefd4. Place: between __ZN15IOStateReporter10setStateIDEyiy and __ZN15IOStateReporter21getStateInTransitionsEyy. Imports, sorted by name: in 2 of 5 components after __ZN15IOStateReporter15setChannelStateEyy and before __ZN15IOStateReporter4withEP9IOServicetiy."
+    },
+    {
+      "original": "0xfffffe000b3901e4",
+      "original_size": 284,
+      "original_sha256": "d8f51cbeda71c7a2f0ef420783eb92044e50c69dd2a713dea2bc75383ad58ea7",
+      "native_symbol": "__ZN19IOHistogramReporter4withEP9IOServicetyPKcyiP24IOHistogramSegmentConfig",
+      "evidence": "Read: allocates an IOHistogramReporter, makes a symbol from the name in x3 and calls initWith. Body: 68 of 70 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x1601, 0x9ebf, 0x3a87. Place: between __ZN19IOHistogramReporterC2Ev and __ZN19IOHistogramReporter20overrideBucketValuesEjyxxx. Imports, sorted by name: in 4 of 12 components after __ZN19IOHistogramReporter10tallyValueEx and before __ZN20OSCollectionIterator14withCollectionEPK12OSCollection."
+    },
+    {
+      "original": "0xfffffe000b3903c4",
+      "original_size": 344,
+      "original_sha256": "8b1a5e7a2b178d6a7f01d92970a44c07df4c3663a06f47260cf9dc0a5fb8a3ce",
+      "native_symbol": "__ZN19IOHistogramReporter10tallyValueEx",
+      "evidence": "Read: finds the bucket of a value and changes its count, least, greatest and sum. Body: 84 of 85 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x735d, 0xea10. Place: between __ZN19IOHistogramReporter20overrideBucketValuesEjyxxx and __ZN19IOHistogramReporter12createLegendEyPKciP24IOHistogramSegmentConfigty. Imports, sorted by name: in 3 of 10 components after __ZN18IOTimerEventSource16timerEventSourceEP8OSObjectPFvS1_PS_E and before __ZN19IOHistogramReporter4withEP9IOServicetyPKcyiP24IOHistogramSegmentConfig."
     },
     {
       "original": "0xfffffe000b391378",
@@ -1219,6 +1772,20 @@
       "evidence": "Read: makes an object of IOPerfControlWorkContext and returns it only if its init succeeded. Body: 43 of 60 instructions are those of the reference build of the same source. Calls: _kalloc_ext, _kalloc_type_impl. Signatures: the same discriminators in its calls and pointers, 0x4a6a, 0xedc5. Place: between __ZN19IOPerfControlClient10copyClientEP9IOServicey and __ZN19IOPerfControlClient29workSubmitAndBeginWithContextEP9IOServiceP8OSObjectPNS_14WorkSubmitArgsEPNS_13WorkBeginArgsE. Imports, sorted by name: in 3 of 3 components after __ZN19IOPerfControlClient10copyClientEP9IOServicey and before __ZN19IOPerfControlClient18workEndWithContextEP9IOServiceP8OSObjectPNS_11WorkEndArgsEb."
     },
     {
+      "original": "0xfffffe000b3c2af8",
+      "original_size": 96,
+      "original_sha256": "0bbd1ac7166057dfa36fd4d5eaca8e747722f56d15e40dc51de3e7b03e933d95",
+      "native_symbol": "__ZN17IONVRAMController15registerServiceEj",
+      "evidence": "Vtable: slot 84 of the class that registers itself as IONVRAMController, discriminator 0x7d59. All 173 slots of its table have the discriminators of the native table. Signatures: the same discriminators in its calls, 0xe91a. Place: between __ZN12IOUserClient24getNotificationSemaphoreEjPP9semaphore and __ZN17IONVRAMController9MetaClassD1Ev."
+    },
+    {
+      "original": "0xfffffe000b3c3064",
+      "original_size": 16,
+      "original_sha256": "36c614153927e889ba546ff5d63d9e12d41556108c9ba5f965a537c849f64fef",
+      "native_symbol": "__ZN17IONVRAMControllerD2Ev",
+      "evidence": "Read: does what OSObject does at its end. The destructors of AppleARMPlatform at 869e768, 869e770 and 869e778 call it. Place: between __ZN17IONVRAMControllerC2EPK11OSMetaClass and __ZN17IONVRAMController9MetaClassC2Ev. Imports, sorted by name: in 1 of 2 components after __ZN17IONVRAMControllerC2EPK11OSMetaClass and before __ZN17IOSharedDataQueue11withEntriesEjj."
+    },
+    {
       "original": "0xfffffe000b3cf508",
       "original_size": 200,
       "original_sha256": "5ae813cf307f1a412cbccd360e882848fe5d91f5cf30b94ae46f46136cc3d9f2",
@@ -1240,6 +1807,13 @@
       "original_sha256": "34f7049887705be8a6f5f65e5edbf5872b04aeea157be954cc6b24a8111a6093",
       "native_symbol": "_IOPMRootDomainGetWillShutdown",
       "evidence": "Read: tells if one word of the kernel is set. In the reference that is gWillShutdown. Body: 3 of 4 instructions are those of the reference build of the same source. Imports, sorted by name: in 3 of 3 components after _IOMappedWrite32 and before _IOSimpleLockAlloc."
+    },
+    {
+      "original": "0xfffffe000b3debc0",
+      "original_size": 80,
+      "original_sha256": "775df06dfe805bdc768c415af0435987e0b9b2ec3d2f5c7b4a4cedcd03af9504",
+      "native_symbol": "_registerPrioritySleepWakeInterest",
+      "evidence": "Read: registers for gIOPriorityPowerStateInterest at the root domain. The function _registerSleepWakeInterest takes gIOGeneralInterest. Signatures: the same discriminators in its calls, 0x800f. Imports, sorted by name: in 15 of 34 components after _panic and before _snprintf."
     },
     {
       "original": "0xfffffe000b3ecff0",
@@ -1302,6 +1876,21 @@
       "evidence": "Read: constant that holds the address of the metaclass registered as \"IOCommand\", followed by that of its superclass OSObject. Imports, sorted by name: in 2 of 2 components after __ZN9IOCommand10gMetaClassE and before __ZN9IOService10gMetaClassE."
     },
     {
+      "original": "0xfffffe0007ebe2a8",
+      "native_symbol": "__ZTV18IODTPlatformExpert",
+      "evidence": "Read: class table of the class that registers itself as IODTPlatformExpert, with 215 slots whose discriminators are those of the native table. Imports, sorted by name: in 1 of 1 components after __ZTV17IONVRAMController and before __ZTV21IOInterruptController."
+    },
+    {
+      "original": "0xfffffe0007ebfd18",
+      "native_symbol": "__ZTV12IOPlatformIO",
+      "evidence": "Read: class table of the class that registers itself as IOPlatformIO, with 169 slots whose discriminators are those of the native table. Imports, sorted by name: in 1 of 1 components after __ZN9OSBoolean9metaClassE and before __ZTV12IOUserClient."
+    },
+    {
+      "original": "0xfffffe0007ec49b8",
+      "native_symbol": "__ZTV21IOInterruptController",
+      "evidence": "Read: class table of the class that registers itself as IOInterruptController, with 185 slots whose discriminators are those of the native table. Imports, sorted by name: in 1 of 8 components after __ZTV18IODTPlatformExpert and before __ZTV5IOCPU."
+    },
+    {
       "original": "0xfffffe0007ec5218",
       "native_symbol": "__ZN15IORegistryEntry9metaClassE",
       "evidence": "Read: constant that holds the address of the metaclass that the constructor of IORegistryEntry uses. Imports, sorted by name: in 27 of 27 components after __ZN15IODMAController10gMetaClassE and before __ZN16IOSimpleReporter10gMetaClassE."
@@ -1320,6 +1909,16 @@
       "original": "0xfffffe0007ef2f28",
       "native_symbol": "__ZTV16IOUserClient2022",
       "evidence": "Read: vtable with 187 slots whose discriminators are those of IOUserClient2022; the constructor of that class writes it. Imports, sorted by name: in 34 of 34 components after __ZTV13IOEventSource and before __ZTV17IOSharedDataQueue."
+    },
+    {
+      "original": "0xfffffe0007ef54f0",
+      "native_symbol": "__ZTV17IONVRAMController",
+      "evidence": "Read: class table of the class that registers itself as IONVRAMController, with 173 slots whose discriminators are those of the native table. Imports, sorted by name: in 1 of 2 components after __ZTV16IOUserClient2022 and before __ZTV18IODTPlatformExpert."
+    },
+    {
+      "original": "0xfffffe0007ef5f38",
+      "native_symbol": "__ZN14IOPMrootDomain9metaClassE",
+      "evidence": "Read: points to the object that registers itself with OSMetaClass as IOPMrootDomain. Imports, sorted by name: in 1 of 2 components after __ZN13IOEventSource10gMetaClassE and before __ZN16IOUserClient202210gMetaClassE."
     },
     {
       "original": "0xfffffe0007ef6d00",
@@ -1369,6 +1968,11 @@
       "evidence": "Read: number of a device. _bsd_init and _vfs_mountroot use it where the source has rootdev, and APFS writes the device of the root volume there. Imports, sorted by name: in 2 of 2 components after _kernproc and before _rootvp."
     },
     {
+      "original": "0xfffffe000b7b1810",
+      "native_symbol": "__ZN18IODTPlatformExpert10gMetaClassE",
+      "evidence": "Read: object that registers itself with OSMetaClass as IODTPlatformExpert. Imports, sorted by name: in 1 of 1 components after __ZN17IONVRAMController10gMetaClassE and before __ZN18IOTimerEventSource9metaClassE."
+    },
+    {
       "original": "0xfffffe000b7b2448",
       "native_symbol": "_gIOPublishNotification",
       "evidence": "Read: IOService::initialize stores the OSSymbol \"IOServicePublish\" here. Imports, sorted by name: in 34 of 34 components after _gIOProviderClassKey and before _gIOServicePlane."
@@ -1382,6 +1986,11 @@
       "original": "0xfffffe000b7b2458",
       "native_symbol": "_gIOFirstMatchNotification",
       "evidence": "Read: IOService::initialize stores the OSSymbol \"IOServiceFirstMatch\" here. Imports, sorted by name: in 40 of 40 components after _gIODTPlane and before _gIOGeneralInterest."
+    },
+    {
+      "original": "0xfffffe000b7b2be0",
+      "native_symbol": "__ZN17IONVRAMController10gMetaClassE",
+      "evidence": "Read: object that registers itself with OSMetaClass as IONVRAMController. Imports, sorted by name: in 1 of 2 components after __ZN16IOUserClient202210gMetaClassE and before __ZN18IODTPlatformExpert10gMetaClassE."
     },
     {
       "original": "0xfffffe000b7b33a0",
@@ -1409,6 +2018,46 @@
       "site": "0xfffffe000812db78",
       "target": "0xfffffe0008142cc8",
       "evidence": "AppleMobileFileIntegrity uses it in 922bfd0 only, after it waited for the service ApplePMGRNub. 922c174 reads the class to cast to from there before the cast, also if there is no service. Without ApplePMGR that reads something else or faults."
+    },
+    {
+      "site": "0xfffffe0008336140",
+      "target": "0xfffffe0009e45128",
+      "evidence": "IOMobileGraphicsFamily uses it in a182a8c, slot 15 of IOAVHandler, and in a194504. Only IOAVHandlerInternalDisplay makes an IOAVHandler, and nothing in the image makes one of those: no matching rule names it and nothing calls its factories a176644, a1766a0 and a176760. The other function is for other components. Nothing in the image calls it."
+    },
+    {
+      "site": "0xfffffe0008336148",
+      "target": "0xfffffe0009e44ec4",
+      "evidence": "IOMobileGraphicsFamily uses it in a194490 only. That function is for other components. Nothing in the image calls it."
+    },
+    {
+      "site": "0xfffffe0008336318",
+      "target": "0xfffffe000914fab0",
+      "evidence": "IOMobileGraphicsFamily uses it in a17693c, slot 16 of IOAVHandlerInternalDisplay, and in a182c3c, which only slot 15 of IOAVHandler hands on. Only IOAVHandlerInternalDisplay makes an IOAVHandler, and nothing in the image makes one of those: no matching rule names it and nothing calls its factories a176644, a1766a0 and a176760."
+    },
+    {
+      "site": "0xfffffe0008336320",
+      "target": "0xfffffe000914f5cc",
+      "evidence": "IOMobileGraphicsFamily uses it in a182a8c only, slot 15 of IOAVHandler. Only IOAVHandlerInternalDisplay makes an IOAVHandler, and nothing in the image makes one of those: no matching rule names it and nothing calls its factories a176644, a1766a0 and a176760."
+    },
+    {
+      "site": "0xfffffe0008336468",
+      "target": "0xfffffe000908c3cc",
+      "evidence": "IOMobileGraphicsFamily uses it in a177828 only, which multiplies two matrices. That function is for other components. Nothing in the image calls it."
+    },
+    {
+      "site": "0xfffffe0008336658",
+      "target": "0xfffffe00082931e8",
+      "evidence": "IOMobileGraphicsFamily uses it in a182c3c and a183420, which only slot 15 of IOAVHandler hands on. Only IOAVHandlerInternalDisplay makes an IOAVHandler, and nothing in the image makes one of those: no matching rule names it and nothing calls its factories a176644, a1766a0 and a176760."
+    },
+    {
+      "site": "0xfffffe0008336660",
+      "target": "0xfffffe00082994f0",
+      "evidence": "IOMobileGraphicsFamily uses it in a17693c only, slot 16 of IOAVHandlerInternalDisplay. Only IOAVHandlerInternalDisplay makes an IOAVHandler, and nothing in the image makes one of those: no matching rule names it and nothing calls its factories a176644, a1766a0 and a176760."
+    },
+    {
+      "site": "0xfffffe0008336668",
+      "target": "0xfffffe00082996b0",
+      "evidence": "IOMobileGraphicsFamily uses it in a17693c only, slot 16 of IOAVHandlerInternalDisplay. Only IOAVHandlerInternalDisplay makes an IOAVHandler, and nothing in the image makes one of those: no matching rule names it and nothing calls its factories a176644, a1766a0 and a176760."
     },
     {
       "site": "0xfffffe00084377d0",

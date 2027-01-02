@@ -807,7 +807,9 @@ class Board(unittest.TestCase):
             "--root", "com.apple.filesystems.apfs",
             "--root", "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
             "--root", "com.apple.driver.AppleMobileFileIntegrity", "--root", "com.apple.security.sandbox",
+            "--root", "com.apple.iokit.IOSurface", "--root", "com.apple.iokit.IOMobileGraphicsFamily",
             "--root", "!com.apple.driver.ApplePMGR", "--root", "!com.apple.driver.AppleARMWatchdogTimer",
+            "--root", "!com.apple.iokit.IOAVFamily", "--root", "!com.apple.driver.AppleM2ScalerCSCDriver",
             "--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf",
             "--page-size", str(tool.PAGE)])
         # The reviewed pairs of the pinned kit are for the same collection.

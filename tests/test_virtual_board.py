@@ -44,7 +44,8 @@ STORAGE = [(0x4010008000, 0x1000), (0x10000000, 0x4000)]
 DEVICES = (0x8000000, 0xa004000)
 # Everything that may be in the tree. Any other name is a device that this board does not have.
 KNOWN = {"xiaomi,madrid", "unixnu,madrid-virtual", "arm,armv8", "arm,psci-1.0", "arm,armv8-timer", "fixed-clock",
-         "arm,gic-v3", "arm,pl011", "arm,primecell", "xiaomi,madrid-peripherals", "unixnu,madrid-virtual-storage"}
+         "arm,gic-v3", "arm,pl011", "arm,primecell", "xiaomi,madrid-peripherals", "unixnu,madrid-virtual-storage",
+         "unixnu,madrid-virtual-display"}
 HEADERS = ("IOKit/IOBufferMemoryDescriptor.h", "IOKit/IODeviceTreeSupport.h", "IOKit/IOLib.h", "IOKit/IOService.h",
            "IOKit/IOTimerEventSource.h", "IOKit/IOWorkLoop.h", "kern/clock.h", "libkern/c++/OSData.h")
 # "./unixnu fetch" puts the source here. It is only read.
@@ -123,7 +124,8 @@ def check(tree, phone):
             require(hit is None, f"{path}: {base:#x} belongs to the phone, {hit}")
     exported = {node.strings("unixnu,adt-name")[0]: node for node in tree.nodes.values()
                 if "unixnu,adt-name" in node.properties}
-    require(exported.keys() == {"intc", "uart0", "virtual-storage", "madrid-peripherals"}, f"exports {sorted(exported)}")
+    require(exported.keys() == {"intc", "uart0", "virtual-storage", "virtual-display", "madrid-peripherals"},
+            f"exports {sorted(exported)}")
     require(registers(exported["virtual-storage"]) == STORAGE, "the storage of QEMU")
     here, there = tree["/peripherals"], phone["/peripherals"]
     require(here.enabled() and {**here.properties, "status": b"disabled\0"} == there.properties,
@@ -291,10 +293,13 @@ class VirtualBoard(unittest.TestCase):
         self.assertEqual(nodes["/defaults"]["vmm-present"], struct.pack("<I", 1))
         self.assertEqual(nodes["/chosen"]["darwinboot-memory-size"], struct.pack("<Q", WINDOW))
         self.assertEqual({path for path in nodes if path.startswith("/arm-io/")},
-                         {"/arm-io/intc", "/arm-io/uart0", "/arm-io/virtual-storage", "/arm-io/madrid-peripherals"})
+                         {"/arm-io/intc", "/arm-io/uart0", "/arm-io/virtual-storage", "/arm-io/virtual-display",
+                          "/arm-io/madrid-peripherals"})
         self.assertEqual(map_gic(nodes), MACHINE["gic registers"])
         self.assertEqual(nodes["/arm-io/madrid-peripherals"],
                          {"name": b"madrid-peripherals\0", "compatible": b"xiaomi,madrid-peripherals\0"})
+        # IOMobileFramebuffer of iOS counts these nodes
+        self.assertEqual(nodes["/arm-io/virtual-display"]["device_type"], b"display-subsystem\0")
         self.assertIn(b"xiaomi,madrid", nodes["/"]["compatible"].split(b"\0"))
         self.assertLessEqual({"/cpus/cpu0", "/defaults", "/options"}, nodes.keys())
         self.assertNotIn("/cpus/cpu1", nodes)
@@ -362,11 +367,12 @@ class VirtualBoard(unittest.TestCase):
         for row in mine:
             # Without a name the battery would start on any node and read registers.
             name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger",
-                    "MdrVirtualStorage": "virtual-storage"}[row["IOClass"]]
+                    "MdrVirtualStorage": "virtual-storage", "MdrVirtualDisplay": "virtual-display"}[row["IOClass"]]
             self.assertEqual((row["IOProviderClass"], row.get("IONameMatch")), ("IOPlatformDevice", name))
-        self.assertEqual([row["IOClass"] for row in mine], ["MdrPeripherals", "MdrVirtualStorage"])
-        self.assertEqual(matches(virtual(), "virtual-storage"), ["/arm-io/virtual-storage"])
-        self.assertEqual(matches(self.published(charger="okay", peripherals="okay"), "virtual-storage"), [])
+        self.assertEqual([row["IOClass"] for row in mine], ["MdrPeripherals", "MdrVirtualStorage", "MdrVirtualDisplay"])
+        for node in ("virtual-storage", "virtual-display"):
+            self.assertEqual(matches(virtual(), node), ["/arm-io/" + node])
+            self.assertEqual(matches(self.published(charger="okay", peripherals="okay"), node), [])
         name = mine[0]["IONameMatch"]
         self.assertEqual(matches(virtual(), name), ["/arm-io/madrid-peripherals"])
         self.assertEqual(matches(self.published(), name), [])
@@ -378,8 +384,9 @@ class VirtualBoard(unittest.TestCase):
         rows = patches()
         mine = [path for path in rows if not path.is_relative_to(UNIXNU)]
         self.assertEqual([path.name for path in mine], [
-            "madrid-peripherals-personality.patch", "virtual-storage-personality.patch", "pl011-serial-console.patch",
-            "kernel-stack-shift.patch", "image4-without-monitor.patch", "lockdown-mode-public-state.patch",
+            "madrid-peripherals-personality.patch", "virtual-storage-personality.patch",
+            "virtual-display-personality.patch", "pl011-serial-console.patch", "kernel-stack-shift.patch",
+            "image4-without-monitor.patch", "platform-function-without-dext.patch", "lockdown-mode-public-state.patch",
             "spawn-attributes-of-ios-27.patch", "ram-log.patch"])
         self.assertEqual(rows[-len(mine):], mine)
         before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
@@ -509,8 +516,9 @@ class Xnu(unittest.TestCase):
     def test_kernel_table(self):
         table = (self.tree / "iokit/KernelConfigTables.cpp").read_text("utf8")
         rows = personalities(re.sub("^", " ", table, flags=re.M))
-        self.assertEqual([row["IOClass"] for row in rows][:6], [
-            "ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "MdrVirtualStorage", "IOPanicPlatform"])
+        self.assertEqual([row["IOClass"] for row in rows][:7], [
+            "ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "MdrVirtualStorage", "MdrVirtualDisplay",
+            "IOPanicPlatform"])
 
     def test_start(self):
         """What the command relies on: the names of a boot argument and a property, and the wait for a disk."""

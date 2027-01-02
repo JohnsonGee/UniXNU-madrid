@@ -215,8 +215,8 @@ class Target(unittest.TestCase):
     def test_workflow(self):
         """The prelink follows the check of the native kernel and comes before the start, and nothing leaves the machine."""
         text = (ROOT / ".github/workflows/iokit.yml").read_text("utf8")
-        order = [text.index(part) for part in ("tools/link_kernel.py", "tools/hid_target.py", "tools/prelink.py",
-                                               "tools/kernel_boot.py", "if: always()")]
+        order = [text.index(part) for part in ("tools/link_kernel.py", "tools/hid_target.py", "tools/framebuffer_target.py",
+                                               "tools/prelink.py", "tools/kernel_boot.py", "if: always()")]
         self.assertEqual(order, sorted(order))
         self.assertFalse(re.findall(r"upload-artifact|--allow-missing", text))
 
