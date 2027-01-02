@@ -141,7 +141,8 @@ def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False):
     in IODTGetICellCounts. The log goes to the serial port that /defaults/serial-device names. And AMFI waits for
     ApplePMGRNub, which only hardware of Apple has. It panics after about 30 seconds unless this is a virtual machine.
     """
-    nodes = boot_layout.read_adt(generate(source, MEMORY, window))
+    memory = MEMORY[0], machine_memory(window) * MIB
+    nodes = boot_layout.read_adt(generate(source, memory, window))
     for properties in nodes.values():
         if "phandle" in properties:
             properties["AAPL,phandle"] = properties["phandle"]
@@ -215,9 +216,19 @@ def private():
     return [row for row in rows if MEMORY[0] <= row.base < sum(MEMORY)]
 
 
-def check_window(base, size):
-    require(size == WINDOW, f"XNU got {size:#x} bytes")
-    disjoint([Region("the memory of XNU", "window", base, size), Region("the log in memory", "log", *LOG), *private()])
+def reserved():
+    """Where no memory of XNU may be"""
+    return [Region("the log in memory", "log", *LOG), *private()]
+
+
+def machine_memory(window):
+    """MiB for the machine. A window above the usual size does not fit below reserved(), so it starts behind them."""
+    return MEMORY_MIB + (window // MIB if window > WINDOW else 0)
+
+
+def check_window(base, size, window=WINDOW):
+    require(size == window, f"XNU got {size:#x} bytes")
+    disjoint([Region("the memory of XNU", "window", base, size), *reserved()])
 
 
 def mebibytes(size):
@@ -242,7 +253,7 @@ def absent(lines, steps, **known):
     return None
 
 
-def judge(lines, base, root=None, data=None):
+def judge(lines, base, root=None, data=None, window=WINDOW):
     """The exit status and its reason. Before the time is over, LATE means that nothing is decided yet.
 
     root is the UUID of the volume that has to become the root. data is the one of the volume for data. With both,
@@ -266,7 +277,7 @@ def judge(lines, base, root=None, data=None):
         va, pa, size = (int(value, 16) for value in place.groups())
         try:
             require(va == base, f"DarwinBoot loaded a kernel for {va:#x}")
-            check_window(pa, size)
+            check_window(pa, size, window)
         except ValueError as error:
             return FAILED, str(error)
     if driver and missing:
@@ -295,7 +306,7 @@ def rest(machine, quiet=3, longest=30):
     return clean(machine.serial.read_bytes()[:LARGEST])
 
 
-def watch(machine, base, seconds, settle, root=None, data=None, until=None):
+def watch(machine, base, seconds, settle, root=None, data=None, until=None, window=WINDOW):
     """Collect the log until the boot failed, the time is over, or nothing went wrong for a while after it passed. A line
     that matches until is enough to pass."""
     start, passed = time.monotonic(), None
@@ -308,7 +319,7 @@ def watch(machine, base, seconds, settle, root=None, data=None, until=None):
         found = next((number for number, line in enumerate(lines) if re.search(until, line)), None) if until else None
         if found is not None:               # what comes after it does not matter
             del lines[found + 1:]
-        status, reason = judge(lines, base, root, data)
+        status, reason = judge(lines, base, root, data, window)
         if found is not None and status == LATE:
             return lines, (PASSED, lines[found])
         now = time.monotonic()
@@ -326,8 +337,9 @@ def watch(machine, base, seconds, settle, root=None, data=None, until=None):
         time.sleep(0.5)
 
 
-def payload(folder, kernel, tree, args, trust=b""):
-    """The volume from which the firmware starts this kernel."""
+def payload(folder, kernel, tree, args, trust=b"", window=WINDOW):
+    """The volume from which the firmware starts this kernel. DarwinBoot looks for the first free place that is large
+    enough, so for a large window the volume is filled up until it ends behind reserved()."""
     esp = folder / "payload/EFI/UniXNU"
     (esp / "Payloads").mkdir(parents=True)
     (esp / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
@@ -335,22 +347,38 @@ def payload(folder, kernel, tree, args, trust=b""):
     (esp / "Payloads/kernel.macho.adt").write_bytes(tree)
     if trust:
         (esp / "Payloads/kernel.macho.trustcache").write_bytes(trust)
-    return volume(folder / "payload", folder / "payload.img", mebibytes(len(kernel) + len(tree) + len(trust)))
+    size = mebibytes(len(kernel) + len(tree) + len(trust))
+    if window > WINDOW:
+        size = max(size, -(-(max(row.base + row.size for row in reserved()) - INITRD) // MIB))
+    return volume(folder / "payload", folder / "payload.img", size)
 
 
-def start(kernel, tree, firmware, base, args, seconds, settle, root=None, data=None, trust=b"", until=None, **drives):
+def start(kernel, tree, firmware, base, args, seconds, settle, root=None, data=None, trust=b"", until=None,
+          picture=None, window=WINDOW, **drives):
     """Run the kernel and return its log and the verdict. The drives are those of qemu.command."""
     with tempfile.TemporaryDirectory(prefix="k5.") as scratch:
         folder = Path(scratch)
-        disk = payload(folder, kernel, tree, args, trust)
-        check_window(latest(disk.stat().st_size, base), WINDOW)
-        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, **drives) as machine:
+        disk = payload(folder, kernel, tree, args, trust, window)
+        check_window(latest(disk.stat().st_size, base), window, window)
+        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, memory=machine_memory(window), **drives) as machine:
             check_clock(machine, tree)
             release = machine.ask("query-version")["qemu"]
             print(f"K5: QEMU {release['major']}.{release['minor']}.{release['micro']}, firmware",
                   sha256(firmware.read_bytes()).hexdigest(), flush=True)
             print(f"K5: kernel {sha256(kernel).hexdigest()}, {len(kernel)} bytes, arguments {args}", flush=True)
-            return watch(machine, base, seconds, settle, root, data, until)
+            result = watch(machine, base, seconds, settle, root, data, until, window)
+            if picture:
+                keep(machine, picture)
+            return result
+
+
+def keep(machine, path):
+    """Save what is on the screen. The log decides, so a machine that has ended changes nothing."""
+    try:
+        machine.save(path)
+        print(f"K5: the screen is in {path}", flush=True)
+    except Stopped as error:
+        print(f"K5: no picture of the screen: {error}", flush=True)
 
 
 def options(description, words=(), test=False):
@@ -366,12 +394,17 @@ def options(description, words=(), test=False):
     parser.add_argument("--roots", type=Path, help="what tools/system_disk.py --roots wrote, to authenticate the disk")
     parser.add_argument("--trust-cache", type=Path, help="the trust caches for the programs on the disk")
     parser.add_argument("--data", type=Path, help="a disk of tools/data_volume.py. The machine writes to it.")
+    parser.add_argument("--picture", type=Path, help="a new PNG file for the screen at the end")
+    parser.add_argument("--memory", type=int, default=WINDOW // MIB, help="MiB for XNU, by default "
+                                                                          "%(default)s. SpringBoard needs 4096.")
     parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
     for name, rest in words:
         parser.add_argument(name, **rest)
     found = parser.parse_args()
     if found.seconds <= 0 or found.settle < 0:
         parser.error("--seconds and --settle need a time")
+    if not WINDOW // MIB <= found.memory <= 16384 or found.memory % 32:
+        parser.error(f"--memory takes {WINDOW // MIB} to 16384, in steps of 32")
     if (found.disk is None) != (found.root is None):
         parser.error("--disk and --root need each other")
     if found.disk is None and (found.roots or found.trust_cache):
@@ -394,18 +427,20 @@ def inputs(found):
     trees = json.loads(found.roots.read_text("utf8")) if found.roots else {}
     kernel = found.kernel.read_bytes()
     trust = found.trust_cache.read_bytes() if found.trust_cache else b""
-    tree = adt(volume=found.root, trees={name: bytes.fromhex(value) for name, value in trees.items()},
+    window = found.memory * MIB
+    tree = adt(window=window, volume=found.root, trees={name: bytes.fromhex(value) for name, value in trees.items()},
                trust=bool(trust))
     base = check_kernel(kernel, json.loads(found.report.read_text("utf8")), tree)
     return {"kernel": kernel, "tree": tree, "firmware": found.firmware, "base": base, "root": found.root,
-            "trust": trust, "disk": found.disk}
+            "trust": trust, "disk": found.disk, "window": window}
 
 
 def main():
     found = options(__doc__)
     try:
+        disk = {"data": identity(), "writable": found.data} if found.data else {}
         lines, verdict = start(**inputs(found), args=found.args, seconds=found.seconds, settle=found.settle,
-                               **({"data": identity(), "writable": found.data} if found.data else {}))
+                               picture=found.picture, **disk)
     except (OSError, ValueError, Error, Stopped, subprocess.CalledProcessError) as error:
         print(f"K5: not started: {error}\n{getattr(error, 'stderr', None) or ''}".strip())
         return NOT_STARTED

@@ -34,12 +34,13 @@ python3 tools/check.py virtual_board kernel_boot
 
 | 资源 | 值 | 谁使用 |
 | --- | --- | --- |
-| 内存 | `0x40000000`，2 GiB | 固件的内存盘驱动要读 `0xa70ff000`，所以不能减小 |
+| 内存 | `0x40000000`，2 GiB | 固件的内存盘驱动要读 `0xa70ff000`，所以不能减小。给 XNU 更多内存时[相应增加](#给-ios-更多内存) |
 | CPU | 一个 `cortex-a710`，PSCI 走 `hvc` | 支持 16 KiB 页和指针校验。[不能用 `max`](#cpu-型号) |
 | 时基 | 19.2 MHz（`CNTFRQ_EL0`） | `/cpus/timebase-frequency`，与手机相同。QEMU 自己的值是 1 GHz，[不能用](#时基) |
 | GICv3 | `0x8000000` 起 64 KiB，`0x80a0000` 起 `0xf60000` | ArmCpu 读取 `/arm-io/intc` |
 | 虚拟计时器 | PPI 11，即 INTID 27 | ArmCpu 只启用这一个计时器中断 |
 | 串口 | PL011，`0x9000000`，SPI 1，24 MHz | 节点导出为 `uart0`，是 [XNU 的日志出口](#日志出口) |
+| 画面 | `ramfb`，1024 × 768，内存由固件分配 | 内核的文字，再由[显示驱动](virtual-display.md)换成 iOS 的画面。没有寄存器 |
 | UFS | PCI 功能 00:01.0，配置空间 `0x4010008000`，寄存器放在 `0x10000000` | 只在给出 `--disk` 时存在。第 0 个逻辑单元是系统盘，只读；第 1 个是 `--data` 的数据盘。由 [MdrVirtualStorage](system-volume.md#内核里的改动) 使用 |
 
 **K5 必须用 GICv3。** 固定版本的 ArmCpu 只接受 `compatible` 为 `arm,gic-v3` 的控制器，并使用虚拟计时器。B1 的记录是 GICv2 和物理计时器 PPI 30，不能说明这条路径。[交接客体](../tests/handoff/Mmu.c)因此会识别 GICv3，并在上面用虚拟计时器等到 INTID 27，成功时写 `B1: TIMER IRQ 27 GICV3 OK`。GICv2 的用例和输出不变。
@@ -116,6 +117,15 @@ DarwinBoot 取能放下窗口的最低空闲地址，载荷卷越大，窗口越
 文件到 256 MiB 上限时，窗口仍在 `0x81c60000` 之前结束。命令在启动前按最坏情况计算一次，启动后再按日志里的实际地址核对一次。
 
 `prelink_check.py` 的 `--max-span` 取 **503234560**：512 MiB 减去 32 MiB 尾部、16 KiB 启动参数和留给设备树的 64 KiB。现在的设备树约 11 KiB。DarwinBoot 自己的 254 MiB 上限更小，所以这个值不会先起作用。它只适用于虚拟板，不能用于手机。
+
+### 给 iOS 更多内存
+
+512 MiB 够启动到系统服务，不够运行它们。2027-01-02 在 `SpringBoard` 启动后用调试接口读内核的计数：32,768 页里空闲 334 页，低于内核自己的目标 401 页，145 MB 的数据在压缩器里。40 次取样全部停在 `backboardd` 的内核代码里，也就是一直在换页。
+
+`--memory 4096` 给 XNU 4 GiB，单位是 MiB，可以取 512 到 16384 之间 32 的倍数。大于 512 时还有两处改变：
+
+- **虚拟机的内存**是 2 GiB 加上窗口的大小。
+- **载荷卷**用空闲空间填到 `0x83000000` 以后，窗口因此从 `0x85004000` 开始，在日志和上面两段内存之后。窗口比它们前面的空位大，不这样做会把它们包进去。
 
 ## 日志出口
 
@@ -197,7 +207,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
 2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
-3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过，再给 `--roots` 和[数据盘](data-volume.md) `--data` 时，还要让 `launchd` 走完开机任务并启动服务。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过，再给 `--roots` 和[数据盘](data-volume.md) `--data` 时，还要让 `launchd` 走完开机任务并启动服务。加上 `--picture 文件.png` 时，结束前把屏幕存成图片，不影响判定。图片里可能有 Apple 的界面，只留在本机。
 4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
 | 退出码 | 含义 |
@@ -242,7 +252,7 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 - **不缺程序。** `tests/test_boot_tools.py` 从代码里读出每一步会启动或查找的程序，包括它导入的模块，再与该步 `PATH` 里的目录比较，少一个就失败。本机装了同名程序也能发现。
 - **失败就停。** 缺工具、摘要不符、编译失败或版本不对时，这一步报错，后面的步骤不再运行，也不会留下半成品。
 - **缓存。** 只缓存 `$RUNNER_TEMP/boot-tools` 这一个目录，在编译内核和下载 Apple 文件之前就存好。脚本改动后缓存自动失效。取回的缓存会逐个文件核对，不符就重新编译。另一个分支第一次运行时可能要重新编译，因为 GitHub 只让分支读取自己和默认分支的缓存。
-- **限制。** 这个 QEMU 没有窗口，也不能截图，只够 K5 用。固件菜单的测试仍在 Linux 上运行。
+- **限制。** 这个 QEMU 没有窗口，也不能截图，所以 `--picture` 在这里只写一行说明。固件菜单的测试仍在 Linux 上运行。
 
 在自己的 Mac 上也可以用：`python3 tools/boot_tools.py 目录`，需要 Xcode、ninja 和 pkg-config。
 

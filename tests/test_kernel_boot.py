@@ -304,6 +304,24 @@ class Inputs(unittest.TestCase):
         self.assertEqual(top, tool.WINDOW - boot_layout.BLOCK)
         self.assertLess(len(self.tree), tool.TREE // 2)
 
+    def test_memory(self):
+        """A larger window starts behind what it must not have, because the volume ends there."""
+        behind = max(row.base + row.size for row in tool.reserved())
+        for mebibytes in (544, 4096, 16384):
+            window = mebibytes * tool.MIB
+            with self.subTest(mebibytes), patch.object(tool, "volume", lambda folder, image, size: size), \
+                    tempfile.TemporaryDirectory() as folder:
+                size = tool.payload(Path(folder), b"", self.tree, "", window=window) * tool.MIB
+                self.assertGreaterEqual(tool.INITRD + size, behind)
+                start = tool.latest(size, CACHE)
+                tool.check_window(start, window, window)
+                self.assertLess(start + window, tool.MEMORY[0] + (tool.machine_memory(window) - 512) * tool.MIB)
+                with self.assertRaisesRegex(ValueError, "XNU got"):
+                    tool.check_window(start, tool.WINDOW, window)
+            chosen = boot_layout.read_adt(tool.adt(window=window))["/chosen"]
+            self.assertEqual(int.from_bytes(chosen["darwinboot-memory-size"], "little"), window)
+        self.assertEqual(tool.machine_memory(tool.WINDOW), tool.MEMORY_MIB)
+
     def test_phone(self):
         tool.check_phone()
         source = self.enterContext(tempfile.TemporaryDirectory())
@@ -320,6 +338,7 @@ class Inputs(unittest.TestCase):
     def test_arguments(self):
         for options in ([], ["--report", "r", "--seconds", "0"], ["--report", "r", "--args", "-v"],
                         ["--report", "r", "--args", 'serial=3 "'], ["--report", "r", "--settle", "-1"],
+                        ["--report", "r", "--memory", "256"], ["--report", "r", "--memory", "4100"],
                         ["--report", "r", "--disk", "d"], ["--report", "r", "--root", ROOT_ID],
                         ["--report", "r", "--disk", "d", "--root", "x"], ["--report", "r", "--roots", "f"],
                         ["--report", "r", "--trust-cache", "f"], ["--report", "r", "--data", "f"],
@@ -384,7 +403,9 @@ class Boot(unittest.TestCase):
         return done.returncode, done.stdout
 
     def test_passed(self):
-        status, out = self.boot(f"{XNU}\r\nserialno=MADEUP12345\r\n::error::made up\r\n{DRIVER}\r\n")
+        picture = self.folder / "screen.png"
+        status, out = self.boot(f"{XNU}\r\nserialno=MADEUP12345\r\n::error::made up\r\n{DRIVER}\r\n",
+                                "--picture", picture)
         self.assertEqual(status, tool.PASSED, out)
         self.assertIn(f"| {DRIVER}\n", out)
         self.assertIn('"stage": "board"', out)
@@ -393,6 +414,9 @@ class Boot(unittest.TestCase):
         # What the evidence has to name
         self.assertRegex(out, r"(?m)^K5: QEMU \d+\.\d+\.\d+, firmware [0-9a-f]{64}$")
         self.assertRegex(out, rf"(?m)^K5: kernel [0-9a-f]{{64}}, \d+ bytes, arguments {re.escape(tool.ARGUMENTS)}$")
+        # The QEMU of tools/boot_tools.py cannot write pictures, and that is no failure
+        self.assertRegex(out, r"(?m)^K5: (the screen is in |no picture of the screen: )")
+        self.assertEqual(picture.is_file() and picture.read_bytes()[:4] == b"\x89PNG", "K5: the screen is in" in out)
         # Nothing that identifies a phone, and no line that the runner of a workflow would obey
         self.assertNotIn("MADEUP12345", out)
         self.assertNotRegex(out, r"(?m)^::")
