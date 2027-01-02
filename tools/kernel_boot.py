@@ -140,6 +140,7 @@ def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False):
     XNU finds a node only by AAPL,phandle. Without it an interrupt has no controller, which ends in a null pointer
     in IODTGetICellCounts. The log goes to the serial port that /defaults/serial-device names. And AMFI waits for
     ApplePMGRNub, which only hardware of Apple has. It panics after about 30 seconds unless this is a virtual machine.
+    UniXNU writes /psci only for more than one CPU, and package/iokit/Restart.cpp needs it to restart the machine.
     """
     nodes = boot_layout.read_adt(generate(source, MEMORY, window))
     for properties in nodes.values():
@@ -147,6 +148,8 @@ def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False):
             properties["AAPL,phandle"] = properties["phandle"]
     nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
     nodes["/defaults"]["vmm-present"] = (1).to_bytes(4, "little")
+    method, = re.findall(r'psci \{[^}]*method = ("\w+")', Path(source).read_text("utf8"))
+    nodes["/psci"] = {"name": b"psci\0", "compatible": b"arm,psci-1.0\0", "method": method.strip('"').encode() + b"\0"}
     nodes = boot_layout.with_log(nodes, *LOG)
     if volume:
         nodes["/chosen"]["root-matching"] = MATCHING.format(str(volume).upper()).encode()

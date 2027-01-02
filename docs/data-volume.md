@@ -116,5 +116,5 @@ python3 tools/check.py data_volume storage_queue storage_disk block_device links
 
 - **数据没有加密。** 手机上的数据卷需要自己的加密方案。
 - **真实的 UFS 芯片没有测过。** 这里的断电规则来自 UFS 和 SCSI 的规范。芯片如果不遵守，只有在测试机上才能发现。
-- **数据卷还没有放进 Android 的文件里。** 安装工具已经能把它[写进去](install.md#android-一侧的工具i16)，按[范围表](storage.md#文件里的磁盘s51)写入的代码也在[虚拟机的磁盘](install.md#测试)上测过。XNU 还没有从这样的文件启动过。
+- **放在 Android 文件里的数据卷还没有做过断电测试。** XNU 已经[从这样的文件启动并写入](install.md#unixnu-接收切换凭据i18)，没有一次写到文件外面。断电测试只在独立的盘上做过。
 - **不支持 TRIM。** 删除文件后，芯片不知道那些块空了。

@@ -26,6 +26,8 @@ on:
       - 'scripts/**'
       # The board and the made-up kernel of the start in QEMU.
       - 'dts/**'
+      - 'tests/phone_board.py'
+      - 'tests/storage_fixture.py'
       - 'tests/test_data_volume.py'
       - 'tests/test_kernel_boot.py'
       - 'tests/test_virtual_board.py'
@@ -177,6 +179,15 @@ jobs:
           python3 tools/data_test.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
             --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd" \
             --made-up --folder "$RUNNER_TEMP/s5" --starts 3
+      # The same, but the disk is in a file of Android, and the machine has the addresses and the firmware of the phone.
+      # Without a valid permission of Android nothing may be written, and XNU has to restart.
+      - name: Start from a file of Android in QEMU, and refuse a wrong permission (I1.8)
+        timeout-minutes: 30
+        run: |
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+          python3 tools/switch_test.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+            --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_PHONE.fd" \
+            --folder "$RUNNER_TEMP/switch"
       # The volume of S4.1 with a tree of digests. XNU takes it as its root and then misses SystemOS, which this disk does
       # not have. The second disk has one wrong byte in the first block of the volume.
       - name: Authenticate the made-up volume in QEMU, and refuse a changed block (S4)

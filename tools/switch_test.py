@@ -168,6 +168,16 @@ class File:
         return number if magic == data_test.MARK else None
 
 
+def copy(source, target):
+    """A copy that leaves out what is zero, as most of the disk is"""
+    with open(source, "rb") as data, open(target, "xb") as out:
+        while part := data.read(MIB):
+            if part.count(0) < len(part):
+                out.seek(data.tell() - len(part))
+                out.write(part)
+        out.truncate(data.tell())
+
+
 class Board(phone.Phone):
     """The made-up phone with this storage. The kernel has a serial port, and the firmware only its log in memory."""
 
@@ -221,7 +231,7 @@ def start(found, where, ready, name, case):
     """Start the machine once. Returns what it said and what was written."""
     record, handed, change, _ = case
     disk, log = found.folder / f"{name}.img", found.folder / f"{name}.writes"
-    subprocess.run(["cp", "--sparse=always", where.data, disk], check=True)
+    copy(where.data, disk)
     if change:
         with open(disk, "r+b") as out:
             out.seek(change[0])
@@ -287,6 +297,8 @@ def run(found):
     with ThreadPoolExecutor(found.jobs) as pool:
         for name, done in zip(chosen, pool.map(one, chosen, chosen.values())):
             bad += isinstance(done, Exception)
+            if not isinstance(done, Exception):
+                (folder / f"{name}.img").unlink()
             print(f"I1.8: {name}: {'failed: ' if isinstance(done, Exception) else ''}{done}", flush=True)
     return bad
 

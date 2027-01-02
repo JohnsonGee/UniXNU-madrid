@@ -319,4 +319,4 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 - **改到代码的推送会取消同一分支上还在跑的内核工作流。** 一轮约 40 分钟，等它结束再推送下一次。只改文档不受影响。先在 [Linux](linux-kernel.md) 上找问题，一轮约 8 分钟。
 - **手机还要另想办法处理 `ApplePMGRNub`。** 虚拟板靠 `vmm-present` 跳过，这一项不能写进发布的设备树。
 
-不要使用启动参数 `platform-stage` 和 `platform-panic`。`ArmDTPlatform` 会用 `smc` 复位，这台虚拟机的 PSCI 只接受 `hvc`。测试结束时直接停止 QEMU。
+不要使用启动参数 `platform-stage` 和 `platform-panic`。`ArmDTPlatform` 会用 `smc` 复位，这台虚拟机的 PSCI 只接受 `hvc`。XNU 自己要求的重启和关机由 [MdrRestart](../package/iokit/Restart.cpp) 完成，按设备树选用 `hvc` 或 `smc`。测试结束时直接停止 QEMU。

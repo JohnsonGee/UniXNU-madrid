@@ -49,6 +49,7 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 | `[kernel]` | `source`、物理 `base`、`virtual_base`、`size`、`window_size`。`size` 是加载后最低至最高虚拟地址的跨度，含零填充和段间空隙；实际值待 K4。物理基址与虚拟基址在 32 MiB 块内的偏移须相同 |
 | `[framebuffer]` | `source`、`base`、完整容量 `size`、`width`、`height`、字节步幅 `stride`、`format = "BGRX8888"`。按 `BootVideo.h` 检查每行像素、步幅和整帧容量 |
 | `[[firmware]]`、`[log]` | 每段提供 `source`、`base`、`size`。至少一段固件，一段日志。与帧缓冲一样，需按 16 KiB 整页提供；禁止与原有保留区重复认领。两个例外：帧缓冲可以在 `/reserved-memory/splash_region` 里，引导程序把画面的位置写在那里；日志可以在 `ramoops` 区里 |
+| `[record]` | 可以没有。给出 `source`、`base`、`size`，大小固定为 13 MiB，也就是 Android 留下[切换凭据和范围表](install.md#unixnu-接收切换凭据i18)的地方。手机上必须正好在设备树的位置前面。有了它，XNU 只从 Android 的文件启动 |
 | `[[dynamic]]` | 每项给出 B2.1 的完整 `request` 来源键、`source`、`base`、`size`、`alignment`。请求必须逐一对应，长度一致，对齐不得弱于已知要求，整段须落在允许窗口之一。没有请求时顶层写 `dynamic = []` |
 | `[[bank]]` | 可选。每段提供 `source`、`base`、`size`，填补原厂树里唯一的空占位。每一项都照抄：长度为零的跳过，起点或终点在页中间的只用完整的 16 KiB 页，但内核窗口所在的段必须两端对齐。树里已经写明内存时拒绝，避免改写它 |
 | `[sidecars]` | 本次随附的 `RAMDisk`（展开后长度）、`TrustCache`、`GpuAddon`、`RootPolicies` 字节数；没有时保留空表。这里只核对布局，未验证文件内容 |
@@ -73,7 +74,7 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 `clocks` 和 `iommus` 不在检查范围内，XNU 的设备树代码不解析它们。
 
-同一步还把 `[log]` 的起点和长度写进 `/chosen/ram-log`，XNU 由此知道[日志写在哪里](boot-log.md#日志放在哪里)。
+同一步还把 `[log]` 的起点和长度写进 `/chosen/ram-log`，XNU 由此知道[日志写在哪里](boot-log.md#日志放在哪里)。 `[record]` 同样写进 `/chosen/mdr-record`。
 
 `generate_adt()` 仍返回 UniXNU 的原始输出。其他代码要得到 XNU 可用的树，依次调用 `read_adt()`、`add_handles()` 和 `encode_adt()`。UniXNU 自己的打包步骤也会生成 `kernel.macho.adt`，那一份没有 `AAPL,phandle`，[打包手机镜像](phone-image.md)时只接受本工具的产物。
 

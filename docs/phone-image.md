@@ -41,7 +41,7 @@ boot.img
    └─ 公开的 madrid 设备树，只用来说明镜像属于哪台手机
 ```
 
-`MDRPHONE` 记录的格式在 [PhoneBoot.h](../package/uefi/MadridPkg/Include/PhoneBoot.h)：载荷的位置、长度和 CRC32，屏幕的宽、高和步幅，XNU 所在内存段的起点和长度。
+`MDRPHONE` 记录的格式（第 2 版）在 [PhoneBoot.h](../package/uefi/MadridPkg/Include/PhoneBoot.h)：载荷的位置、长度和 CRC32，屏幕的宽、高和步幅，XNU 所在内存段的起点和长度，以及 Android 把[切换凭据](install.md#unixnu-接收切换凭据i18)放在哪里。最后一项只在布局有 `[record]` 时才有，否则是零。
 
 ## 引导程序怎样对待它
 
@@ -67,7 +67,7 @@ QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `Arm
 - **[ScreenDxe](../package/uefi/MadridPkg/ScreenDxe)**：沿用引导程序留下的画面，不碰显示控制器。
 - **[PayloadDxe](../package/uefi/MadridPkg/PayloadDxe)**：核对 CRC32，再把载荷当作只读磁盘。
 
-停止时，日志最后一行是 `MADRID: stopped:` 加原因。
+停止时，日志最后一行是 `MADRID: stopped:` 加原因。由引导程序启动时就停在那里；[从 Android 启动](install.md#启动入口i17)时重启，回到 Android。
 
 ## 什么时候拒绝生成
 
@@ -75,7 +75,7 @@ QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `Arm
 - 内核没有通过 `prelink_check.py`，或报告属于另一个内核。
 - 给的是 QEMU 的固件，或者固件被截断、改动过。
 - 镜像超过分区；解压后会碰到 ramdisk；镜像或固件的 64 MiB 内存不在布局的同一个 `[[firmware]]` 范围里。
-- Apple 设备树没有告诉 XNU [日志写在哪里](boot-log.md#日志放在哪里)，或者位置与手机不符。
+- Apple 设备树没有告诉 XNU [日志写在哪里](boot-log.md#日志放在哪里)，或者位置与手机不符。切换凭据的位置也一样。
 - 布局带有 RAM 盘、信任缓存等随附文件。现在只支持内核和设备树。
 
 ## 从手机读取什么
