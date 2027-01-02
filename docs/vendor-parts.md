@@ -100,7 +100,7 @@ ADSP 固件里有功放厂家的保护模块 `capi_tfadsp_rx`，而 `tfa98xx.cnt
 | 参数 | 位置 | 能不能直接用 |
 | --- | --- | --- |
 | Wi-Fi、蓝牙的板级参数 | 与固件在一起 | 能，原样交给芯片 |
-| 传感器配置，六十多个 JSON | `odm:/etc/sensors/config`，`vendor:/etc/sensors/config` | 能，由 ADSP 自己读取，系统只提供文件服务 |
+| 传感器配置，六十多个 JSON | `odm:/etc/sensors/config`，`vendor:/etc/sensors/config` | 能，由 ADSP 自己读取，系统只提供文件服务。[还要从里面查什么](sensors.md#还缺什么) |
 | 马达波形 | `odm:/firmware` | 能，原样送给芯片 |
 | 功放设置 | `odm:/firmware/tfa98xx.cnt` | 能，要写一个读取容器格式的小工具 |
 | 面板指令和时序 | 设备树 | 能，[显示模式](display.md)已经从这里生成 |

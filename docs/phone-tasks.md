@@ -162,6 +162,7 @@ for d in audio bluetooth camera display factory haptics sensors touch wlan; do l
 | 15 | 见下方 | 播放、通话和录音时，声卡实际使用的格式 | A2.1、A2.3 | 是 | 可公开 |
 | 16 | `grep -H . /mnt/vendor/persist/haptics/vib_cal_*` | 马达的共振频率 | A2 | 是 | 留在本地 |
 | 17 | 见下方 | 电池电压、电流、电量和各路温度，作为对照 | P1.1 | 是 | 可公开 |
+| 27 | 见下方 | 加速度、陀螺仪、光线和距离的读数，核对单位和方向 | A3 | 是 | 可公开 |
 
 **15. 声音的格式。** 在用扬声器放音乐、用听筒打电话、用录音机录音时，各运行一次：
 
@@ -177,6 +178,16 @@ for f in $(grep -L closed /proc/asound/card*/pcm*/sub*/hw_params); do echo "== $
 grep -H . /sys/class/power_supply/battery/{voltage_now,current_now,capacity,temp,status}
 for z in /sys/class/thermal/thermal_zone*; do echo "$(cat $z/type) $(cat $z/temp)"; done
 ```
+
+**27. 传感器的方向和单位**
+
+先平放、屏幕朝上运行一次，再竖着拿、充电口朝下运行一次：
+
+```sh
+dumpsys sensorservice | sed -n '/^Recent Sensor events/,/^Active sensors/p' | grep -iE -A3 'accel|gyro|light|prox'
+```
+
+打开自动旋转，并让屏幕亮着，否则看到的是旧读数。命令的格式来自 Android 的公开源代码，还没有在这台手机上试过。结果用来核对[传感器](sensors.md#hid-报告)的正负号。
 
 **其余校准不用手工读。** Wi-Fi 地址、传感器、相机和屏幕的校准文件，以后由安装工具直接在手机里复制，不离开手机。
 

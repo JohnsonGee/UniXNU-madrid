@@ -12,7 +12,7 @@ package/links        storage, USB, PCIe, cameras   docs/links.md
 package/touch        both touch screens            docs/touch.md
 package/charging     battery and charger           docs/charging.md
 package/display      modes, frames                 docs/display.md
-package/remote       processor for audio, sensors  docs/adsp.md, docs/audio.md
+package/remote       processor for audio, sensors  docs/adsp.md, docs/audio.md, docs/sensors.md
 package/install      runs under Android            docs/install.md
 package/iokit        thin classes for the kernel
 package/uefi         firmware for QEMU             docs/testing.md
