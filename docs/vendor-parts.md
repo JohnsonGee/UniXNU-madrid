@@ -70,7 +70,7 @@ Linux 主线的 `ath12k` 到 2027-01-02 还不认识 WCN8850（`17cb:1111`），
 - 本仓库的驱动要在上电后明确选择坐标方式，不能假定默认值。
 - Android 里 `getevent` 的坐标来自小米的算法，**不能用来校准控制器**，包括屏幕边缘和背屏方向。
 - 小米的防误触和边缘处理在那个 Android 程序里，用不上。先用芯片自己的坐标，效果不够再考虑移植算法。
-- **版本号要先核对。** 包里的触控固件是 `05 80 ff 46`（主屏）和 `05 80 03 27`（背屏），[madrid.dts](../dts/madrid.dts) 写的是 `05 80 ff 41` 和 `05 80 03 23`，在这个版本的包里没有找到来源。驱动要求完全一致，不一致就不启动。用[手机读数 7](phone-tasks.md#命令) 确认后再改设备树。
+- **版本号已经核对。** 包里的触控固件是 `05 80 ff 46`（主屏）和 `05 80 03 27`（背屏），和[真机读数](phone-tasks.md#读到的结果)一致，[madrid.dts](../dts/madrid.dts) 已经改成这两个值。驱动要求完全一致，不一致就不启动。
 
 ### 功放
 
@@ -91,9 +91,9 @@ ADSP 固件里有功放厂家的保护模块 `capi_tfadsp_rx`，而 `tfa98xx.cnt
 | GPU | `vendor:/firmware`，`odm:/firmware` | `gen81100_sqe.fw`、`gen81100_gmu.bin`、`gen81100_aqe.fw`；`gen81100_zap.mbn` | — |
 | 视频 | `odm:/firmware` | `vpu50_2v.mbn` | vfw-5.0 rel0043 |
 | 相机协处理器 | `odm:/firmware` | `CAMERA_ICP.mbn`、`CAMERA_ICP_1.mbn` | CICP.FW.10.0.0-00002 |
-| 触控 | `odm:/firmware` | 主屏 `goodix9926_firmware_madrid.bin`，背屏 `goodix_firmware_madrid_csot.bin` | `05 80 ff 46`、`05 80 03 27`，[还要核对](#触控) |
+| 触控 | `odm:/firmware` | 主屏 `goodix9926_firmware_madrid.bin`，背屏 `goodix_firmware_madrid_csot.bin` | `05 80 ff 46`、`05 80 03 27`，真机相同 |
 
-`modem:/image/fig` 里文件名带 `20` 的给第 2 版芯片，不带的给第 1 版。用哪一份，以及用哪个板级文件，要看[手机上的读数](phone-tasks.md)。
+`modem:/image/fig` 里文件名带 `20` 的给第 2 版芯片，不带的给第 1 版。用哪一份，以及用哪个板级文件，还不知道：芯片版本和板号不在[内核日志](phone-tasks.md#读到的结果)里，要另找来源。
 
 ## 参数
 
@@ -101,7 +101,7 @@ ADSP 固件里有功放厂家的保护模块 `capi_tfadsp_rx`，而 `tfa98xx.cnt
 | --- | --- | --- |
 | Wi-Fi、蓝牙的板级参数 | 与固件在一起 | 能，原样交给芯片 |
 | 传感器配置，45 个 JSON | `odm:/etc/sensors/config`，入口是 `vendor:/etc/sensors/sns_reg_config` | 能，由 ADSP 自己读取，系统只提供文件服务。[它怎样读](sensor-hardware.md#adsp-要读哪些文件) |
-| 马达波形 | `odm:/firmware` | 能，原样送给芯片 |
+| 马达波形 | `odm:/firmware` | 能，原样送给芯片。[格式、每种点按用哪一段，以及升压和刹车设置](haptic-hardware.md) |
 | 功放设置 | `odm:/firmware/tfa98xx.cnt` | 能，要写一个读取容器格式的小工具 |
 | 面板指令和时序 | 设备树 | 能，[显示模式](display.md)已经从这里生成 |
 | 亮度和色彩表 | `odm:/etc/display`、`odm:/etc/disp0`、`odm:/etc/disp1` | 大部分是 JSON、CSV 和文本，要转换 |
@@ -113,7 +113,7 @@ ADSP 固件里有功放厂家的保护模块 `capi_tfadsp_rx`，而 `tfa98xx.cnt
 | 温控配置 | `odm:/etc/thermal-*.conf` | 不能直接读，内容加密 |
 | 主机触控算法的参数 | `odm:/firmware/*thp_config.cfg` | 不能直接读，也用不上 |
 
-四颗相机对应 9 种模组：主摄 4 种，长焦和前摄各 2 种，超广角 1 种。一台手机装的是其中哪几种，要[在手机上读](phone-tasks.md)。
+四颗相机对应 9 种模组：主摄 4 种，长焦和前摄各 2 种，超广角 1 种。这台手机装的是 `wide_c`、`front_b`、`ultra_a` 和 `tele_a`，见[真机读数](phone-tasks.md#读到的结果)。别的手机可能不同。
 
 ## 包里没有的数据
 
