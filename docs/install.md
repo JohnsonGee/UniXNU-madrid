@@ -1,6 +1,6 @@
 # 双系统安装设计（I1）
 
-**这里只有设计，还没有安装工具，也没有可安装的镜像。** 依据是 Android 17 和 Linux 的源码，以及在虚拟机里对文件系统的测试，没有在手机上验证过。存储驱动目前只读，iOS 还不能写入闪存。
+**这里只有设计，还没有安装工具，也没有可安装的镜像。** 依据是 Android 17、Linux 和高通引导程序的公开源码，以及在虚拟机里对文件系统的测试，没有在手机上验证过。存储驱动目前只读，iOS 还不能写入闪存。
 
 iOS 装在 Android 数据分区的一个大文件里。分区表不变，Android 始终是默认系统，卸载就是删除这个文件。
 
@@ -17,9 +17,10 @@ iOS 装在 Android 数据分区的一个大文件里。分区表不变，Android
 用户只需要选空间大小和点“切换到 iOS”。前提是 BL 已解锁并有 root；解锁 BL 本身会清空手机。
 
 1. **安装。** 工具检查机型、系统版本、容量、剩余空间和是否有未完成的系统更新，不认识的组合一律停止。用户选大小，工具建立文件、写入系统，再逐块读回核对。
-2. **切换。** 工具核对文件没有变化，写下新的切换凭据，然后重启。UniXNU 验证通过才启动 iOS，否则回到 Android 并说明原因。
-3. **切回。** 重启就回到 Android。iOS 启动失败或卡住时，长按电源键也一样。
-4. **卸载。** 删除文件和启动入口，空间还给 Android。
+2. **切换。** 工具核对文件没有变化，装入启动入口，写下新的切换凭据，然后重启。UniXNU 验证通过才启动 iOS，否则回到 Android 并说明原因。
+3. **切回。** 重启就回到 Android，工具随即恢复原厂 recovery。iOS 启动失败或卡住时，长按电源键也一样。
+4. **系统更新。** 照常更新和安装 root，iOS 不需要额外操作。更新全部完成后才能再切换。
+5. **卸载。** 删除文件，空间还给 Android。
 
 ## 文件
 
@@ -48,13 +49,52 @@ iOS 装在 Android 数据分区的一个大文件里。分区表不变，Android
 
 切换时 Android 一侧依次：
 
-1. 核对文件仍然固定、没有被搬动的记录、带有不可修改标志，每一段的位置都与安装时相同。
-2. 对 `/data` 调用 `F2FS_IOC_SHUTDOWN`，参数 `F2FS_GOING_DOWN_FULLSYNC`：写完所有数据，然后停止写入。Android 关机时[卸载 `/data` 失败](https://android.googlesource.com/platform/system/core/+/refs/heads/android17-release/init/reboot.cpp)也用它。
-3. 计算归属凭据，写入切换凭据，重启。这次调用还会在后台改写一次超级块，所以要等分区开头不再变化才能计算。
+1. 核对[系统更新已经全部完成](#双槽位和系统更新)，文件仍然固定、没有被搬动的记录、带有不可修改标志，每一段的位置都与安装时相同。
+2. 备份原厂 recovery，装入[启动入口](#启动入口)，读回核对。
+3. 对 `/data` 调用 `F2FS_IOC_SHUTDOWN`，参数 `F2FS_GOING_DOWN_FULLSYNC`：写完所有数据，然后停止写入。Android 关机时[卸载 `/data` 失败](https://android.googlesource.com/platform/system/core/+/refs/heads/android17-release/init/reboot.cpp)也用它。
+4. 计算归属凭据，写入切换凭据，重启。这次调用还会在后台改写一次超级块，所以要等分区开头不再变化才能计算。
 
 这样就不需要在卸载之后再运行程序。
 
 **位置变了不能重新生成范围表。** 数据分区的加密层按磁盘位置加密，文件被搬动时会解密再重新加密，而 iOS 的内容没有经过这一层，搬动后就损坏了。工具遇到任何差别都要停止，并说明 iOS 的磁盘已经损坏。
+
+## 双槽位和系统更新
+
+**iOS 不占用槽位。** 它的磁盘在数据分区里，两个槽位共用。不能把 iOS 装进“没在用”的那个槽位：系统更新会写入它，而且更新合并完成后，Android 会把它[标为不可启动](https://android.googlesource.com/platform/system/update_engine/+/refs/heads/android17-release/aosp/cleanup_previous_update_action.cc)，它不是一套能用的备用系统。
+
+| 阶段 | 会发生什么 | 能否切换到 iOS |
+| --- | --- | --- |
+| 安装更新 | 写入另一个槽位。`super` 放不下的临时文件建在 `/data/gsi/ota`，与 iOS 争用空间；空间不够时更新失败，iOS 的文件不受影响 | 不能 |
+| 更新后第一次启动 | 数据分区暂时不提交改动，以便回滚 | 不能。此时 `F2FS_IOC_SHUTDOWN` 会失败，直接重启会丢掉更新后写入的全部数据 |
+| 新系统启动失败 | 回到旧槽位，数据分区也回到更新前 | 回滚结束后可以。文件位置不变，凭据要重写 |
+| 合并 | 系统分区有一部分还在数据分区里 | 不能 |
+| 合并完成 | 不能再回滚到旧槽位 | 可以，启动入口装进当前槽位 |
+
+工具在以下条件全部满足时才切换或安装，读不到任何一项都按不满足处理：
+
+- 当前槽位就是下次启动的槽位，并且已标为启动成功。
+- 合并状态为“无”，数据分区的改动已提交（`vold.checkpoint_committed`）。
+- `misc` 分区里没有等待执行的 recovery 命令，例如恢复出厂。
+
+更新后如果丢了 root，工具不能运行，也就不能切换，但 iOS 的文件还在。重新取得 root 后继续使用。
+
+### 启动入口
+
+首选当前槽位的 `recovery` 分区，只在切换期间占用，由 I1.3 在测试机上证明。
+
+| 位置 | 已有的用途 | 结论 |
+| --- | --- | --- |
+| `recovery` | 只在进入 recovery 时使用 | **首选**。Android 的正常启动不经过它，常用 root 工具也不改它 |
+| `boot` | Android 内核；[APatch](https://apatch.dev/install.html) 修改它 | 备选。入口出错时 Android 也启动不了 |
+| `init_boot` | [Magisk](https://topjohnwu.github.io/Magisk/install.html) 和 [KernelSU](https://kernelsu.org/guide/installation.html) 修改它 | 不用 |
+| `vendor_boot` | Android 启动必需的驱动和设备树 | 不用 |
+| 从 Android 直接跳转 | 公共内核没有打开 `CONFIG_KEXEC` | 不用 |
+
+- **用完就恢复。** 回到 Android 后，工具先把原厂 recovery 写回去。增量更新会[核对当前槽位各分区的原始内容](https://android.googlesource.com/platform/system/update_engine/+/refs/heads/android17-release/payload_consumer/partition_writer.cc)，改过的分区会使更新失败；恢复之后，更新不受 iOS 影响，平时的 recovery 也是原厂的。
+- **只进入一次。** 切换时只设置“重启到 recovery”的重启原因，[高通公开的引导程序](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/blob/2359bbec15c56101bb265d424c0efc55f838da30/QcomModulePkg/Application/LinuxLoader/LinuxLoader.c)读取后会清除它，下次启动就是 Android。不能用 `reboot recovery`：它还会把命令写进 `misc`，在命令清除之前，每次启动都进 recovery。
+- **镜像不能出错。** 在同一份引导程序里，[镜像加载失败](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/blob/2359bbec15c56101bb265d424c0efc55f838da30/QcomModulePkg/Library/avb/VerifiedBoot.c)会把当前槽位标为不可启动；另一个槽位也不能启动时，手机停在 fastboot，要用电脑恢复。自带内核的 recovery 如果用第 3 版或更新的镜像头，就会这样失败，因为它不加载 `vendor_boot`。所以镜像格式要先在测试机上证明，每次写入后都要读回核对。
+
+小米 18 Pro Max 的引导程序不一定与公开源码相同。
 
 ## 加密
 
@@ -71,8 +111,9 @@ Android 11 起出厂的设备[必须启用元数据加密](https://source.androi
 | Android 被强制关机 | 文件位置不变，切换凭据失效 | 先进 Android，再自动继续切换 |
 | iOS 被强制关机 | Android 没有运行过，切换凭据仍有效 | 默认回到 Android |
 | 切换途中断电 | 不完整的凭据不会被接受 | 回到 Android，重新切换 |
-| 系统更新未完成 | 可能临时占用数据分区，并改变启动槽 | 完成之前不能切换 |
-| 系统更新之后 | 文件还在，启动入口和 root 可能被覆盖 | 重新检查版本，只在支持的版本上恢复入口 |
+| 系统更新未完成 | 切换可能丢失数据或进入另一个槽位 | [完成之前不能切换](#双槽位和系统更新) |
+| 系统更新之后 | 文件还在，当前槽位变了，root 可能丢失 | 重新检查版本，只在支持的版本上切换 |
+| 写入启动入口时断电 | recovery 暂时不能用，Android 正常启动 | 工具在下次启动后恢复原厂 recovery |
 | **恢复出厂** | [数据分区和 `/metadata` 都被格式化](https://android.googlesource.com/platform/bootable/recovery/+/refs/heads/android17-release/install/wipe_data.cpp)，iOS 一起被清除 | 安装前说明，重置前先备份 iOS |
 | 空间将满 | 文件不动，Android 变慢，更新可能装不下 | 安装时预留，低于预留时提醒 |
 | 清理软件误删 | 不可修改标志使普通删除失败 | 切换前再核对一次 |
@@ -92,6 +133,9 @@ Android 11 起出厂的设备[必须启用元数据加密](https://source.androi
 | 没有固定的文件被 F2FS 整理 | 从 48 段变成 3 段，按新位置读出的 192 块全部错误 |
 | `F2FS_IOC_SHUTDOWN` 之后继续写入、卸载、重启、`fsck.f2fs`、只读挂载 | 分区开头 32 MiB 的摘要不变 |
 | 之后可写挂载再卸载 | 摘要改变，旧凭据会被拒绝 |
+| 以 `checkpoint=disable` 挂载（更新后第一次启动的状态），写入并新建 534 MiB 固定文件，然后断电 | 新写入的内容全部消失，已删除的旧文件恢复；iOS 文件的位置和抽查的 16,384 块不变 |
+| 同一状态下新建超过剩余空间的固定文件 | 被拒绝，iOS 文件不变 |
+| 同一状态下调用 `F2FS_IOC_SHUTDOWN` 再重启 | 调用失败，之前写入的文件丢失；先提交再调用则成功，文件保留 |
 
 还要在手机上用只读方式核实：
 
@@ -99,6 +143,7 @@ Android 11 起出厂的设备[必须启用元数据加密](https://source.androi
 - 加密层是 `dm-default-key`，从数据分区的第 0 块开始。
 - `/metadata` 的文件系统和剩余空间。UniXNU 要能读其中的一个文件。
 - 空闲 section 的数量和 `super` 的大小。
+- 两个槽位都有单独的 `recovery` 分区，大小放得下启动入口；系统更新使用 Virtual A/B，能读出上面的各项更新状态。
 - 小米的清理、备份和系统更新是否会动这个文件。
 
-“始终回到 Android”目前只是设计要求，启动入口由 [I1.3](roadmap.md#m7-安装更新与恢复) 在测试机上证明。
+“始终回到 Android”目前只是设计要求，启动入口由 [I1.3](roadmap.md#m7-安装更新与恢复) 在测试机上证明。写入 `recovery` 是刷写操作，第一次测试要单独取得手机主人的同意。
