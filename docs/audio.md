@@ -3,13 +3,14 @@
 声音由[音频处理器 ADSP](adsp.md) 送到扬声器，或从麦克风取回。[AudioService](../package/remote/AudioService.h) 管理三条路：扬声器、听筒和麦克风。
 
 > [!NOTE]
-> 目前只在模拟器里验证过，没有在真机上出过声音。三条路的[硬件接口](audio-hardware.md)已经查到，还没有填进代码，所以现在都不能启动。功放也不在这里打开。
+> 目前只在模拟器里验证过，没有在真机上出过声音。听筒和麦克风的[硬件接口](audio-hardware.md)已经填好，扬声器还没有保护，所以保持关闭。功放也不在这里打开。
 
 和 ADSP 通信的部分在 SoC 公共仓库的 [ArtAudio](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/audio.md)，它使用高通的 AudioReach 协议。这里管三条路、内存和回调。
 
 ## 怎么用
 
 ```c
+mdr_audio_endpoints(owner.endpoints);               // 这台手机的接口，没有扬声器
 mdr_audio_open(&audio, &owner);                     // 三条路的接口和内存
 adsp_owner.audio = &audio;                          // 再打开 ADSP 服务
 mdr_audio_start(&audio, MDR_AUDIO_SPEAKER, &sound); // ADSP 就绪后才会返回 true
@@ -37,11 +38,19 @@ mdr_audio_stop(&audio, MDR_AUDIO_SPEAKER);
 
 ## 硬件接口
 
-三条路用的接口、时钟、引脚和功放设置，已经从小米官方包里查到，见[声音硬件](audio-hardware.md)。手机上只剩两项要读，都是只读操作，在[手机任务清单](phone-tasks.md#二用到时再读)里。
+`mdr_audio_endpoints` 给出这台手机的接口，数据来自小米官方包，见[声音硬件](audio-hardware.md)：
+
+| 路线 | 接口 | 状态 |
+| --- | --- | --- |
+| 听筒 | 时隙接口 4，时隙 0，48 kHz，32 位，单声道，时钟由 ADSP 给出 | 已填好。功放要先切到听筒方式，否则顶部喇叭会当扬声器响 |
+| 麦克风 | 编解码模块 10，接口 1，底部主麦克风和顶部麦克风，48 kHz，24 位，双声道 | 已填好。还缺供电、引脚和录音模块的小驱动 |
+| 扬声器 | 和听筒相同，时隙 0 到 2 | **保持关闭。** 声音通路里没有保护模块，声音大时会损坏喇叭 |
+
+手机上只剩两项要读，都是只读操作，在[手机任务清单](phone-tasks.md#二用到时再读)里。
 
 ## 接进内核还缺什么
 
-- 把[查到的接口](audio-hardware.md#接口)填进 `MdrAudioOwner`，以及[启动 ADSP 还缺的部分](adsp.md#接进内核还缺什么)。
+- [启动 ADSP 还缺的部分](adsp.md#接进内核还缺什么)。
 - 麦克风的[供电、引脚和录音模块](audio-hardware.md#麦克风)。
 - IOKit 一侧：线程、连续且不缓存的内存、SMMU 映射，以及 iOS 看到的声卡。
 - 功放、听筒切换、音量和扬声器保护，属于 [A2.3](roadmap.md)。
@@ -52,6 +61,6 @@ mdr_audio_stop(&audio, MDR_AUDIO_SPEAKER);
 python3 tools/check.py audio_service
 ```
 
-[测试](../tests/test_audio_service.py)让板级代码和 SoC 公共仓库的驱动一起运行，对面是模拟的 ADSP。一段已知的波形从内存播到模拟接口，再从同一个接口录回来，逐个采样比较，两个声道各在原位。另外检查不同的采样率、填不满的静音、在回调里停止、崩溃和没有回应时的重启，以及停止未确认时内存不归还。
+[测试](../tests/test_audio_service.py)让板级代码和 SoC 公共仓库的驱动一起运行，对面是模拟的 ADSP。一段已知的波形从内存播到模拟接口，再从同一个接口录回来，逐个采样比较，两个声道各在原位。另外检查不同的采样率、填不满的静音、在回调里停止、崩溃和没有回应时的重启，以及停止未确认时内存不归还。这台手机自己的接口也逐项核对，并确认扬声器不能启动。
 
 模拟的 ADSP 按公开的 Linux 内核写成，没有和原厂固件对照过。

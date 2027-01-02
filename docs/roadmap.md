@@ -186,7 +186,7 @@
 | A0 | 已验 | 功放与马达上电和识别 | H1 | 设备 / 模拟 | `chip_bus` 验证三颗功放和马达身份、共享电源与失败回滚 |
 | A1.1 | 已验 | [GLINK 上的 QRTR 消息和服务发现](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md#messages-and-services) | — | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53272085041/job/164974864012)：`qrtr` 覆盖服务上线、下线、畸形报文、队列满和重连；重试不会重复交付。没有和原厂模块对照，也没有连过真的处理器 |
 | A1 | 已验 | [板级 ADSP 启停和服务重连](adsp.md) | A1.1、B2 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53274616723/job/164983025164)：`adsp_service` 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放。还没有接进内核，没有装载过真的固件 |
-| A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53278896509/job/164996788815)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。三条路的[硬件接口](audio-hardware.md)已经从官方包查到，还没有填进代码，所以都不能启动，也没有和原厂固件对照过 |
+| A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53278896509/job/164996788815)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。听筒和麦克风的[硬件接口](audio-hardware.md)已按官方包填好，扬声器有保护之前保持关闭。没有和原厂固件对照过 |
 | A2.2 | 可接 | 马达脉冲、取消与停止 | A0 | 设备 / 模拟 | 模拟时钟下按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
 | A2 | 等待 | 触觉与音频联测 | A2.2、A2.3 | 设备 / 真机 | 按键振动、媒体播放和录音可共存；来电或取消后不会持续振动 |
