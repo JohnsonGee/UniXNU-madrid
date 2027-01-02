@@ -20,14 +20,16 @@ from bridge import HOST_FLAGS, Bridge, Violation
 from remote import ADSP, ANY, FATAL, HANDOVER, READY, SIGNAL, Device
 from test_adsp import CODE, DTB, PLACES, SAY, Firmware, World
 from test_image import hashes, header, mbn, mdt, parts
-from test_qrtr import (BEHIND, BYE, DATA, FAR, HELLO, NEW_SERVICE, NO_CLIENT, NO_SERVICE, US, Router, control, old)
+from test_qrtr import (BEHIND, BYE, DATA, FAR, HELLO, NEW_SERVICE, NO_CLIENT, NO_SERVICE, RESUME, US, Router, control, old)
 from test_scm import AUTH, INIT, SETUP, SHUTDOWN
 
 IDLE, POLL, RETRY, STABLE = 0xffffffff, 10, 1000, 60000
 NEVER, LATER, SENT = range(3)
 PAGE, ROOM = 0x4000, {DTB: 0x10000, CODE: 0x40000}
 KIT = [f"ArtCore/{name}.c" for name in ("Scm", "Image")] + [f"ArtRemote/{name}.c" for name in (
-    "Smem", "Ipcc", "Aoss", "Smp2p", "Pipe", "Glink", "Message", "Qrtr", "Adsp")]
+    "Smem", "Ipcc", "Aoss", "Smp2p", "Pipe", "Glink", "Message", "Qrtr", "Adsp")] + [
+    f"ArtAudio/{name}.c" for name in ("Audio", "Gpr", "Graph")] + [
+    "ArtRemote/Qmi.c", "ArtSensor/Fields.c", "ArtSensor/Sensor.c"]
 # Service, instance and port of ours for each user, then the services of the firmware
 SENSORS, AUDIO = (400, 0, 0x4001), (1234, 2, 0x4002)
 SERVICES = ((66, 1, 20), (400, 1, 21), (1234, 1, 22), (1234, 2, 23))
@@ -49,6 +51,8 @@ class Talker(Router):
         self.firmware = firmware
         self.services = SERVICES
         self.echoes = False
+        self.sound = None        # the services for audio on the second channel
+        self.hubs = {}           # port: a service that answers with a list of messages
 
     @property
     def alive(self):
@@ -61,20 +65,29 @@ class Talker(Router):
             raise Violation("the rings have records of the last run")
         self.clear()
         self.records.clear()
+        if self.sound:
+            self.sound.restart()
 
     def signal(self):
         self.signals += 1
         if self.alive:
             self.read()
+            if self.sound:
+                self.sound.read()
 
     def take(self):
         records = super().take()
+        if self.sound:
+            self.sound.records += [r for r in records if r[1] == 2]
+            records = [r for r in records if r[1] != 2]
         for command, number, _, data in records:
             if command == glink.VERSION:
                 self.say(glink.VERSION_SEEN, 1, 1)
                 self.say(glink.VERSION, 1, 1)
             elif command == glink.VERSION_SEEN:
                 self.name(self.number, "IPCRTR")
+                if self.sound:
+                    self.sound.connect()
             elif command == glink.OPEN:
                 if (number, data) != (1, b"IPCRTR\0"):
                     raise Violation(f"channel {data}")
@@ -84,13 +97,18 @@ class Talker(Router):
 
     def arrive(self, *arguments):
         super().arrive(*arguments)
-        kind, source, _, port, _, body = self.packets[-1]
+        kind, source, _, port, confirm, body = self.packets[-1]
         if kind == HELLO:
             self.send(old(HELLO, control(HELLO)))
             for service in self.services:
                 self.announce(*service)
         elif kind == DATA and self.echoes:
             self.say_to(source, port, b"re: " + body)
+        elif kind == DATA and port in self.hubs:
+            if confirm:
+                self.send(old(RESUME, control(RESUME, FAR, port), (FAR, port), (US, source)))
+            for answer in self.hubs[port].handle(body):
+                self.say_to(source, port, answer)
 
     def announce(self, service, instance, port, node=FAR, kind=NEW_SERVICE):
         self.send(old(kind, control(kind, service, instance, node, port)))
@@ -151,7 +169,7 @@ class Ground(World):
 
 class Owner:
     """What the kernel supplies. The rules of the supplies are those of power/Supply.h."""
-    SUPPLY, STATE, LENT, LOAD, CLOCK, CONNECTED, RECEIVED, METADATA = range(0, 32, 4)
+    SUPPLY, STATE, LENT, LOAD, CLOCK, CONNECTED, RECEIVED, METADATA, ENDED, PRESENT, TAKEN = range(0, 44, 4)
 
     def __init__(self, world):
         self.world, self.clock = world, 0
@@ -208,6 +226,20 @@ class Owner:
                 raise Violation("end of no session")
             self.sessions[user] = session
             self.world.story.append(("connected", user, session))
+        elif offset == self.ENDED and len(words) == 2:
+            self.world.story.append(("ended", *self.words.pop(offset)))
+        elif offset == self.PRESENT and len(words) == 2:
+            self.world.story.append(("present", *self.words.pop(offset)))
+        elif offset == self.TAKEN and len(words) == 1 + words[0]:
+            _, sensor, taken, count, *rest = self.words.pop(offset)
+            reports = []
+            while rest:
+                high, low, size, *rest = rest
+                reports.append((high << 32 | low, bytes(rest[:size])))
+                rest = rest[size:]
+            if len(reports) != count:
+                raise Violation("reports are missing")
+            self.world.story.append(("taken", sensor, taken, reports))
         elif offset == self.RECEIVED and len(words) > 2 and len(words) == 4 + 2*words[2]:
             user, session, size, *rest = self.words.pop(offset)
             if rest[:size] != rest[size + 1:] or self.sessions.get(user) != session:
@@ -247,7 +279,9 @@ class AdspServiceTest(Bridge):
         subprocess.run(["clang", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fno-omit-frame-pointer",
                         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *HOST_FLAGS,
                         *(f"-I{path}" for path in (*INCLUDE, SOC / "tests")), *(KITS / name for name in KIT),
-                        PACKAGE / "remote/AdspService.c", ROOT / "tests/adsp_service.c", "-o", cls.exe], check=True)
+                        *(PACKAGE / f"remote/{name}.c" for name in (
+                            "AdspService", "AudioService", "SensorReports", "SensorService")),
+                        ROOT / "tests/adsp_service.c", "-o", cls.exe], check=True)
 
     def attach(self, users=(SENSORS, AUDIO), build=mdt):
         device = self.start(Phone())

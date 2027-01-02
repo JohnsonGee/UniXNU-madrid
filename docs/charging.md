@@ -75,7 +75,7 @@ ChargePolicy         温控、看护、写入白名单
 
 ## 安装模块
 
-模块归原厂所有，仓库不提供。编译出的库给它们留了空位，链接进内核后，用你自己手机固件里的文件在本机填入：
+模块归原厂所有，仓库不提供。要用 `vendor_boot` 里 `16K` 段的那一套，它们为 16 KB 内存页编译；`vendor_dlkm` 里同名的文件是 4 KB 版本，摘要对不上，见[官方包盘点](vendor-parts.md)。编译出的库给它们留了空位，链接进内核后，用你自己手机固件里的文件在本机填入：
 
 ```sh
 python3 tools/install_modules.py kernel.macho --check
@@ -97,7 +97,7 @@ MDR_MODULES=modules MDR_TREE=merged.dtb python3 tools/check.py charging    # 需
 
 ## 目前的限制
 
-- 小米私有快充和无线充电没有启用，所有适配器按标准 PD 和 PPS 处理。
+- 小米私有快充和无线充电没有启用，所有适配器按标准 PD 和 PPS 处理。无线充电另有 7 个原厂模块，只比现在多需要 20 个 Linux 函数，[适合用同样的办法接上](vendor-parts.md)。
 - 适配器功率没有上报给 iOS。
 - 安卓用密钥验证电池，这里没有密钥，只核对功率等级。
 

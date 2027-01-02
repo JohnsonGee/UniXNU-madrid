@@ -8,12 +8,13 @@
 #include <string.h>
 #include <sanitizer/asan_interface.h>
 #include "board/BoardData.inc"
-#include "remote/AdspService.h"
+#include "remote/SensorService.h"
 
 // Places of the blocks in tests/remote.py of the kits
 enum { LOCKS = 0x1000000, CONTROLLER = 0x2000000, CHANNEL = 0x3000000, SECURE = 0x4000000, OWNER = 0x5000000 };
 // What the owner says. Each has a register of its own there.
-enum { SUPPLY = 0, STATE = 4, LENT = 8, LOAD = 0xc, CLOCK = 0x10, CONNECTED = 0x14, RECEIVED = 0x18, METADATA = 0x1c };
+enum { SUPPLY = 0, STATE = 4, LENT = 8, LOAD = 0xc, CLOCK = 0x10, CONNECTED = 0x14, RECEIVED = 0x18, METADATA = 0x1c,
+       ENDED = 0x20, PRESENT = 0x24, TAKEN = 0x28 };
 enum { INIT = 0x42000201, SHUTDOWN = 0x42000206, FILES = 16 };
 
 #define BLOCK(name, base) \
@@ -155,6 +156,112 @@ static void receive(void *context, uint32_t session, const void *message, uint32
     tell_bytes(RECEIVED, message, bytes);
 }
 
+// Sound. Each route plays a wave of its own or keeps what it has recorded, in frames of two
+// channels with 16 bits.
+enum { KEPT = 48000 };
+static struct MdrAudioService audio;
+static struct MdrAudioOwner audio_owner;
+static struct Player {
+    bool wanted;         // between a start and a stop
+    bool running;        // until the end was reported
+    uint32_t place;      // frames until now
+    uint32_t most;       // that are filled in one period
+    uint32_t stop_at;    // period in which the sound stops itself, or zero
+    bool again;          // starts once more as soon as it has ended
+    struct MdrSound sound;
+    int16_t kept[KEPT][2];
+} players[MDR_AUDIO_ROUTES];
+
+static int16_t wave(uint32_t channel, uint32_t index)
+{
+    const int32_t value = (int32_t)((index*7 + channel*1009) % 0x7ffe) + 1;
+    return (int16_t)(channel % 2 ? -value : value);
+}
+
+static uint32_t samples(void *context, void *data, uint32_t frames)
+{
+    struct Player *const p = context;
+    int16_t (*const pairs)[2] = data;
+    require(p->wanted && frames <= p->sound.frames && !lent);
+    if (p->stop_at && !--p->stop_at) {
+        p->wanted = false;
+        mdr_audio_stop(&audio, (enum MdrAudioRoute)(p - players));
+        return frames;
+    }
+    if (p - players == MDR_AUDIO_MICROPHONES) {
+        require(p->place + frames <= KEPT);
+        memcpy(p->kept[p->place], data, frames*sizeof(*pairs));
+    } else {
+        if (frames > p->most) frames = p->most;
+        for (uint32_t i = 0; i < frames; ++i)
+            for (uint32_t j = 0; j < 2; ++j) pairs[i][j] = wave(j, p->place + i);
+    }
+    p->place += frames;
+    return frames;
+}
+
+static bool play(enum MdrAudioRoute route);
+
+static void ended(void *context, bool failed)
+{
+    struct Player *const p = context;
+    require(p->running && p->wanted == failed && !closed);
+    p->running = p->wanted = false;
+    tell(ENDED, (uint32_t)(p - players));
+    tell(ENDED, failed);
+    // The memory belongs to somebody else from now on.
+    memset(audio_owner.memory[p - players].samples, 0xe5, audio_owner.memory[p - players].bytes);
+    if (p->again) { p->again = false; (void)play((enum MdrAudioRoute)(p - players)); }
+}
+
+static bool play(enum MdrAudioRoute route)
+{
+    struct Player *const p = &players[route];
+    if (!mdr_audio_start(&audio, route, &p->sound)) return false;
+    p->wanted = p->running = true;
+    p->place = 0;
+    return true;
+}
+
+// Sensors. The owner tells what it gets and takes it or not.
+static struct MdrSensorService sensors;
+static uint32_t refuse;           // bits of the sensors whose reports are not taken
+static uint32_t off_at[2] = {UINT32_MAX, UINT32_MAX};  // the sensor turned off when it appears, or with a report
+
+static void turn_off(uint32_t sensor, unsigned when)
+{
+    if (off_at[when] != sensor) return;
+    off_at[when] = UINT32_MAX;
+    require(mdr_sensors_set(&sensors, (enum MdrSensor)sensor, 0));
+}
+
+static void present(void *context, enum MdrSensor sensor, bool there)
+{
+    require(context == &cookie && !closed && !lent);
+    tell(PRESENT, sensor);
+    tell(PRESENT, there);
+    turn_off(sensor, 0);
+}
+
+static bool take(void *context, enum MdrSensor sensor, const struct MdrSensorReport *reports, uint32_t count)
+{
+    const bool taken = !(refuse >> sensor & 1);
+    uint32_t words = 3;
+    require(context == &cookie && !closed && !lent && count && count <= MDR_SENSOR_QUEUE);
+    for (uint32_t i = 0; i < count; ++i) words += 3 + reports[i].bytes;
+    tell(TAKEN, words);
+    tell(TAKEN, sensor);
+    tell(TAKEN, taken);
+    tell(TAKEN, count);
+    for (uint32_t i = 0; i < count; ++i) {
+        tell(TAKEN, (uint32_t)(reports[i].ticks >> 32));
+        tell(TAKEN, (uint32_t)reports[i].ticks);
+        tell_bytes(TAKEN, reports[i].data, reports[i].bytes);
+    }
+    turn_off(sensor, 1);
+    return taken;
+}
+
 static void result(uint32_t value)
 {
     printf("= %x\n", value);
@@ -244,7 +351,9 @@ int main(void)
             closed = closed && !done;
             result(done);
         } else if (op == 'R') {
-            result(mdr_adsp_run(&service));
+            const uint32_t ms = mdr_adsp_run(&service);
+            mdr_sensors_run(&sensors);
+            result(ms);
         } else if (op == 'C') {
             const bool done = mdr_adsp_close(&service);
             if (done && !closed) {
@@ -266,6 +375,146 @@ int main(void)
             for (uint32_t i = 0; i < bytes; ++i) data[i] = (uint8_t)number();
             result(mdr_adsp_send(&service, user, session, data, bytes));
             free(data);
+        } else if (op == 'e') {
+            // The interface of a route and its memory. Kind zero is one that nobody knows.
+            const uint32_t route = number();
+            struct ArtEndpoint *const e = &audio_owner.endpoints[route];
+            require(closed && route < MDR_AUDIO_ROUTES);
+            e->kind = number();
+            e->index = (uint16_t)number();
+            e->format.rate = number();
+            e->format.bits = (uint16_t)number();
+            e->format.channels = (uint16_t)number();
+            e->lines = 1;
+            e->slots = (1u << e->format.channels) - 1;
+            e->count = e->format.channels;
+            e->width = 32;
+            audio_owner.memory[route].address = wide();
+            audio_owner.memory[route].bytes = number();
+            free(audio_owner.memory[route].samples);
+            audio_owner.memory[route].samples = malloc(audio_owner.memory[route].bytes);
+            owner.audio = &audio;
+            result(mdr_audio_open(&audio, &audio_owner));
+        } else if (op == 'E') {
+            // The interfaces of the phone in the same memory
+            require(closed);
+            mdr_audio_endpoints(audio_owner.endpoints);
+            result(mdr_audio_open(&audio, &audio_owner));
+        } else if (op == 'p') {
+            const uint32_t route = number();
+            struct Player *const p = &players[route];
+            p->sound = (struct MdrSound){{number(), 16, 2}, 0, 0, p, samples, ended};
+            p->sound.frames = number();
+            p->sound.periods = number();
+            p->most = number();
+            p->stop_at = number();
+            p->again = number();
+            result(play(route));
+        } else if (op == 'q') {
+            const uint32_t route = number();
+            players[route].wanted = false;
+            mdr_audio_stop(&audio, route);
+            result(players[route].running);
+        } else if (op == 'r') {
+            result(mdr_audio_ready(&audio));
+        } else if (op == 'k') {
+            // What was recorded, as in tests/audio.c of the kits
+            const struct Player *const p = &players[MDR_AUDIO_MICROPHONES];
+            printf("= 1");
+            for (uint32_t i = 0; i < p->place*4; ++i) printf("%02x", ((const uint8_t *)p->kept)[i]);
+            puts("");
+            fflush(stdout);
+        } else if (op == 'M' || op == 'N') {
+            // The ADSP reads or writes samples.
+            const uint32_t route = number(), at = number(), bytes = number();
+            uint8_t *const data = (uint8_t *)audio_owner.memory[route].samples + at;
+            require(players[route].running && at + bytes <= audio_owner.memory[route].bytes);
+            if (op == 'N') require(scanf(" %c", &op) == 1 && op == '1');
+            else printf("= 1");
+            for (uint32_t i = 0; i < bytes; ++i) {
+                unsigned v = data[i];
+                if (op == 'M') printf("%02x", v);
+                else { require(scanf("%2x", &v) == 1); data[i] = (uint8_t)v; }
+            }
+            if (op == 'M') { puts(""); fflush(stdout); }
+            else result(1);
+        } else if (op == 'h') {
+            // The sensors are one of the users.
+            const uint32_t user = number(), port = number();
+            const struct MdrSensorOwner mine = {&service, user, now_ms, present, take, &cookie};
+            struct MdrSensorOwner bad = mine;
+            require(closed && user < owner.count && !mdr_sensors_open(0, &mine) && !mdr_sensors_open(&sensors, 0));
+            bad.adsp = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            bad = mine, bad.now_ms = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            bad = mine, bad.present = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            bad = mine, bad.take = 0;
+            require(!mdr_sensors_open(&sensors, &bad));
+            require(!mdr_sensors_set(0, MDR_SENSOR_LIGHT, 1) && !mdr_sensors_set(&sensors, MDR_SENSORS, 1));
+            mdr_sensors_run(0);
+            users[user] = mdr_sensors_user(&sensors, port);
+            result(mdr_sensors_open(&sensors, &mine) && mdr_sensors_open(&sensors, &mine));
+        } else if (op == 't') {
+            const uint32_t sensor = number();
+            result(mdr_sensors_set(&sensors, (enum MdrSensor)sensor, number()));
+        } else if (op == 'y') {
+            refuse = number();
+            result(1);
+        } else if (op == 'z') {
+            const uint32_t when = number();
+            off_at[when] = number();
+            result(1);
+        } else if (op == 'l') {
+            const bool again = sensors.session && !mdr_sensors_open(&sensors, &sensors.owner);
+            printf("= %x %x\n", sensors.lost, again);
+            fflush(stdout);
+        } else if (op == 'D') {
+            // A descriptor in exactly so much memory. Without any, only its length.
+            const uint32_t mask = number(), bytes = number();
+            uint8_t *const data = bytes ? malloc(bytes) : 0;
+            const size_t length = mdr_sensor_descriptor(mask, data, bytes);
+            printf("= %zx", length);
+            for (size_t i = 0; data && i < length; ++i) printf(" %x", data[i]);
+            puts("");
+            fflush(stdout);
+            free(data);
+        } else if (op == 'v') {
+            // One sample
+            const uint32_t sensor = number();
+            struct ArtSample sample = {.ticks = wide(), .count = number(), .quality = number()};
+            for (uint32_t i = 0; i < ART_SENSOR_VALUES; ++i) sample.values[i] = (int64_t)wide();
+            struct MdrSensorReport report = {0};
+            require(!mdr_sensor_report((enum MdrSensor)sensor, 0, &report) &&
+                    !mdr_sensor_report((enum MdrSensor)sensor, &sample, 0));
+            printf("= %x", mdr_sensor_report((enum MdrSensor)sensor, &sample, &report));
+            printf(" %x %x", (uint32_t)(report.ticks >> 32), (uint32_t)report.ticks);
+            require(report.bytes <= sizeof(report.data));
+            for (uint32_t i = 0; i < report.bytes; ++i) printf(" %x", report.data[i]);
+            puts("");
+            fflush(stdout);
+        } else if (op == 'B') {
+            // One missing thing at a time
+            const struct MdrSound good = {{48000, 16, 2}, 480, 4, &players[0], samples, ended};
+            static struct MdrAudioService none;
+            require(!mdr_audio_open(0, &audio_owner) && !mdr_audio_open(&audio, 0) && !mdr_audio_ready(0));
+            mdr_audio_stop(0, MDR_AUDIO_SPEAKER);
+            mdr_audio_stop(&audio, MDR_AUDIO_ROUTES);
+            require(!mdr_audio_start(0, 0, &good) && !mdr_audio_start(&audio, 0, 0));
+            require(!mdr_audio_start(&audio, MDR_AUDIO_ROUTES, &good) && !mdr_audio_start(&none, 0, &good));
+            for (unsigned i = 0; i < 7; ++i) {
+                struct MdrSound bad = good;
+                if (i == 0) bad.samples = 0;
+                if (i == 1) bad.ended = 0;
+                if (i == 2) bad.frames = UINT32_MAX;
+                if (i == 3) bad.periods = UINT32_MAX;
+                if (i == 4) bad.periods = ART_AUDIO_PERIODS + 1;
+                if (i == 5) bad.periods = 8, bad.frames = 4096;  // more than its memory
+                if (i == 6) bad.format.channels = UINT16_MAX;
+                require(!mdr_audio_start(&audio, MDR_AUDIO_SPEAKER, &bad) && !mdr_audio_busy(&audio));
+            }
+            result(1);
         } else if (op == 's') {
             printf("= %x %x %x %x", mdr_adsp_running(&service), service.starts, service.failures, service.strays);
             for (const char *c = service.reason; *c; ++c) printf(" %x", (uint8_t)*c);
@@ -273,6 +522,7 @@ int main(void)
             fflush(stdout);
         } else abort();
     }
+    for (unsigned i = 0; i < MDR_AUDIO_ROUTES; ++i) free(audio_owner.memory[i].samples);
     for (unsigned i = 0; i < ART_ADSP_PARTS; ++i) {
         for (unsigned k = 0; k <= FILES; ++k) free(files[i][k]);
         if (owner.parts[i].metadata) ASAN_UNPOISON_MEMORY_REGION(owner.parts[i].metadata, owner.parts[i].page_bytes);

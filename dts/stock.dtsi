@@ -22,6 +22,14 @@
             reg = <0 0x82700000 0 0x400000>;
             status = "disabled";
         };
+
+        q6_adsp_dtb_mem: q6_adsp_dtb_region@a1380000 {
+            reg = <0 0xa1380000 0 0x80000>;
+        };
+
+        adspslpi_mem: adspslpi_region@a1400000 {
+            reg = <0 0xa1400000 0 0x5f00000>;
+        };
     };
 
     soc {
@@ -125,6 +133,14 @@
             regulator-enable-ramp-delay = <100>;
             enable-active-high;
             gpio = <&pmh0110_f_gpios 10 0>;
+            status = "disabled";
+        };
+
+        cdc_dmic_enable_gpios: cdc_dmic_enable_pinctrl {
+            compatible = "qcom,msm-cdc-pinctrl";
+            pinctrl-0 = <&cdc_avdd_1p8_enable_active>, <&cdc_dvdd_1p2_enable_active>;
+            pinctrl-1 = <&cdc_avdd_1p8_enable_sleep>, <&cdc_dvdd_1p2_enable_sleep>;
+            #gpio-cells = <0>;
             status = "disabled";
         };
 
@@ -1331,6 +1347,98 @@
                     function = "gpio";
                 };
             };
+            tdm0_sd1_active: tdm0_sd1_active {
+                config {
+                    pins = "gpio124";
+                    drive-strength = <8>;
+                    bias-pull-down;
+                };
+                mux {
+                    pins = "gpio124";
+                    function = "i2s0_data1";
+                };
+            };
+            tdm0_sd1_sleep: tdm0_sd1_sleep {
+                config {
+                    pins = "gpio124";
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    input-enable;
+                };
+                mux {
+                    pins = "gpio124";
+                    function = "gpio";
+                };
+            };
+            tdm0_sd0_active: tdm0_sd0_active {
+                config {
+                    pins = "gpio123";
+                    drive-strength = <8>;
+                    bias-disable;
+                };
+                mux {
+                    pins = "gpio123";
+                    function = "i2s0_data0";
+                };
+            };
+            tdm0_sd0_sleep: tdm0_sd0_sleep {
+                config {
+                    pins = "gpio123";
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    input-enable;
+                };
+                mux {
+                    pins = "gpio123";
+                    function = "gpio";
+                };
+            };
+            tdm0_ws_active: tdm0_ws_active {
+                config {
+                    pins = "gpio125";
+                    drive-strength = <8>;
+                    bias-disable;
+                };
+                mux {
+                    pins = "gpio125";
+                    function = "i2s0_ws";
+                };
+            };
+            tdm0_ws_sleep: tdm0_ws_sleep {
+                config {
+                    pins = "gpio125";
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    input-enable;
+                };
+                mux {
+                    pins = "gpio125";
+                    function = "gpio";
+                };
+            };
+            tdm0_clk_active: tdm0_clk_active {
+                config {
+                    pins = "gpio122";
+                    drive-strength = <8>;
+                    bias-disable;
+                };
+                mux {
+                    pins = "gpio122";
+                    function = "i2s0_sck";
+                };
+            };
+            tdm0_clk_sleep: tdm0_clk_sleep {
+                config {
+                    pins = "gpio122";
+                    drive-strength = <2>;
+                    bias-pull-down;
+                    input-enable;
+                };
+                mux {
+                    pins = "gpio122";
+                    function = "gpio";
+                };
+            };
             rcv_gpio_high_1: rcv_gpio_high_1 {
                 config {
                     pins = "gpio184";
@@ -1353,6 +1461,56 @@
                 mux {
                     pins = "gpio151";
                     function = "gpio";
+                };
+            };
+            cdc_dmic_enable_pinctrl {
+                cdc_dvdd_1p2_enable_sleep: cdc_dvdd_1p2_enable_sleep {
+                    config {
+                        pins = "gpio173";
+                        drive-strength = <2>;
+                        bias-disable;
+                        output-low;
+                    };
+                    mux {
+                        pins = "gpio173";
+                        function = "gpio";
+                    };
+                };
+                cdc_dvdd_1p2_enable_active: cdc_dvdd_1p2_enable_active {
+                    config {
+                        pins = "gpio173";
+                        drive-strength = <8>;
+                        bias-pull-up;
+                        output-high;
+                    };
+                    mux {
+                        pins = "gpio173";
+                        function = "gpio";
+                    };
+                };
+                cdc_avdd_1p8_enable_sleep: cdc_avdd_1p8_enable_sleep {
+                    config {
+                        pins = "gpio149";
+                        drive-strength = <2>;
+                        bias-disable;
+                        output-low;
+                    };
+                    mux {
+                        pins = "gpio149";
+                        function = "gpio";
+                    };
+                };
+                cdc_avdd_1p8_enable_active: cdc_avdd_1p8_enable_active {
+                    config {
+                        pins = "gpio149";
+                        drive-strength = <8>;
+                        bias-pull-up;
+                        output-high;
+                    };
+                    mux {
+                        pins = "gpio149";
+                        function = "gpio";
+                    };
                 };
             };
             tfa_reset_default_2: tfa_reset_default_2 {
@@ -3170,6 +3328,19 @@
             #address-cells = <2>;
             compatible = "qcom,spf-core-platform";
             status = "disabled";
+            cdc_pri_tdm_gpios: pri_tdm_pinctrl {
+                compatible = "qcom,msm-cdc-pinctrl";
+                pinctrl-0 = <&tdm0_clk_active>, <&tdm0_ws_active>, <&tdm0_sd0_active>, <&tdm0_sd1_active>;
+                pinctrl-1 = <&tdm0_clk_sleep>, <&tdm0_ws_sleep>, <&tdm0_sd0_sleep>, <&tdm0_sd1_sleep>;
+                #gpio-cells = <0>;
+                status = "disabled";
+            };
+            msm_audio_ion: qcom,msm-audio-ion {
+                dma-coherent;
+                iommus = <&apps_smmu 0xc01 0x80>, <&apps_smmu 0xc41 0x20>;
+                compatible = "qcom,msm-audio-ion";
+                status = "disabled";
+            };
         };
 
         msm_vidc: qcom,vidc@2000000 {

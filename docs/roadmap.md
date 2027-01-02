@@ -14,7 +14,9 @@
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
 | 存储、安装 | I1.2 安装预演，模拟每一步中断后的恢复 | [安装设计](install.md) · [Android 一侧的工具](install.md#android-一侧的工具i16) · `python3 tools/check.py install_check install_file` |
 | 图形、显示 | T1.2 双屏触控到虚拟画面，G1.1 GPU 接入模型 | [双屏显示](display.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
-| 处理器通信 | A2.1 AudioReach 播放和录音路由，A3.1 传感器发现与 HID 报告 | [ADSP 服务](adsp.md) · [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
+| 处理器通信 | R1.1 基带启动与服务发现 | 可以参照 [ADSP 服务](adsp.md) · [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
+
+动手前先看两份清单：[官方包里有什么，每个部件怎么用](vendor-parts.md)写明固件、参数从哪里取，驱动走哪条路；[要在手机上做的事](phone-tasks.md)列出只能由机主读取或同意的项目，以及等它们的任务。
 
 先[搜任务编号](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen)，已有 Issue 就在下面协调；否则[认领一项任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。可以只接一个测试用例、一种传感器或一颗相机。在 Issue 写清范围和验收方法，PR 关联 Issue。详见[贡献指南](../CONTRIBUTING.md)。
 
@@ -55,7 +57,7 @@
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
 | F1 | 已验 | 从设备树生成板级数据 | — | 设备 / 主机 | `board` 能复现生成表，拒绝不兼容的引脚、电压和意外启用的节点 |
-| F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,268 项无差异；合成改动、缺项、重复项能定位到外设 |
+| F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,349 项无差异；合成改动、缺项、重复项能定位到外设 |
 | F3 | 已验 | [核对本地构建所需的系统组件和固件](firmware-inputs.md) | F1 | 设备 / 主机 | 按[清单](../proprietary-files.txt)列出来源、用途和受影响功能；原厂 41 项摘要匹配。Apple 侧只用合成样本测试，未固定摘要的输入不能通过 |
 | B2.1 | 已验 | [清点 DRAM、固定和动态保留区](memory-map.md) | F1 | 设备 / 主机 | 逐段记录来源、用途和对齐，APPS SMMU 窗口一致。主 DRAM 和 12 项动态请求的落点未知 |
 | B2 | 已验 | [生成启动内存图和 Apple 设备树](boot-layout.md) | B2.1 | 设备 / 主机 | 合成布局回读通过，每个中断都能按 `AAPL,phandle` 找到控制器；内核、帧缓冲、启动参数、固件和日志区无冲突。重叠、溢出或范围未知时拒绝生成，当前原厂树因 DRAM 占位被拒绝 |
@@ -184,11 +186,11 @@
 | A0 | 已验 | 功放与马达上电和识别 | H1 | 设备 / 模拟 | `chip_bus` 验证三颗功放和马达身份、共享电源与失败回滚 |
 | A1.1 | 已验 | [GLINK 上的 QRTR 消息和服务发现](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md#messages-and-services) | — | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53272085041/job/164974864012)：`qrtr` 覆盖服务上线、下线、畸形报文、队列满和重连；重试不会重复交付。没有和原厂模块对照，也没有连过真的处理器 |
 | A1 | 已验 | [板级 ADSP 启停和服务重连](adsp.md) | A1.1、B2 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53274616723/job/164983025164)：`adsp_service` 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放。还没有接进内核，没有装载过真的固件 |
-| A2.1 | 可接 | AudioReach 播放和录音路由 | A1 | SoC → 设备 / 模拟 | 已知波形回环核对声道和采样率，欠载静音，停止后不再调用旧回调 |
+| A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53282680136/job/165008781907)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。听筒和麦克风的[硬件接口](audio-hardware.md)已按官方包填好，扬声器有保护之前保持关闭。没有和原厂固件对照过 |
 | A2.2 | 可接 | 马达脉冲、取消与停止 | A0 | 设备 / 模拟 | 模拟时钟下按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
 | A2 | 等待 | 触觉与音频联测 | A2.2、A2.3 | 设备 / 真机 | 按键振动、媒体播放和录音可共存；来电或取消后不会持续振动 |
-| A3.1 | 可接 | SSC 传感器发现与 HID 报告 | A1 | SoC → 设备 / 模拟 | 重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本 |
+| A3.1 | 已验 | [SSC 传感器发现与 HID 报告](sensors.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53282270477/job/165007466997)：`sensor_service` 验证重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本；HID 描述符由另写的解析器读回并还原数值。还缺给 ADSP 读配置文件的服务（SoC 仓库的 S13），没有接进内核，也没有和原厂固件对照过 |
 | A3 | 等待 | 加速度、陀螺仪、光线和距离 | A3.1、S6 | 设备 / 真机 | 每类可独立认领；记录单位、方向、采样间隔，验证旋转、自动亮度和遮挡响应 |
 
 ### 联合回归

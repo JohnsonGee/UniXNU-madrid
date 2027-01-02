@@ -255,7 +255,7 @@ def soc_tree():
 
 
 def check_board(stock, device, soc, generated):
-    """Compare physical ranges, including both shared areas the board already consumes."""
+    """Compare physical ranges, including every reserved area that the board tree names."""
     window = stock.apps_smmu
     require(window and window == smmu(soc) == smmu(device), "APPS SMMU differs between stock, SoC and device")
     rows = board.tables(device)
@@ -267,11 +267,12 @@ def check_board(stock, device, soc, generated):
     for slot, compatible in ((9, "qcom,cmd-db"), (10, "qcom,smem")):
         matches = [n for n in shared if compatible in n.strings("compatible")]
         require(len(matches) == 1, f"device needs one {compatible}")
-        node = matches[0]
-        found = [r for r in stock.fixed if compatible in r.compatible]
-        require(len(found) == 1 and found[0].source == device.path(node) + ":reg[0]"
-                and registers(node) == [windows[slot]] and (found[0].base, found[0].size) == windows[slot],
-                f"{compatible} differs from stock")
+        require(registers(matches[0]) == [windows[slot]], f"the window of {compatible} differs from the device tree")
+    for node in shared:
+        source, kinds = device.path(node) + ":reg[0]", node.strings("compatible")
+        found = [r for r in stock.fixed if r.source == source or set(kinds) & set(r.compatible)]
+        require(len(found) == 1 and found[0].source == source and registers(node) == [(found[0].base, found[0].size)],
+                f"{kinds[0] if kinds else node.name} differs from stock")
 
 
 def stock_inventory(blob):

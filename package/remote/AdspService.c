@@ -10,11 +10,12 @@ enum {
     DONE       // off for good
 };
 enum {
-    POLL_MS = 10, RETRY_MS = 1000,
+    POLL_MS = 10, SOUND_POLL_MS = 2, RETRY_MS = 1000,
     FAILURES = 3,       // in a row
     STABLE_MS = 60000,  // a run that ends such a row
     RECORDS = 256,      // that are handled in one go
-    BUFFERS = 10,       // that the public device trees of other Qualcomm phones lend to the channel
+    // That the public device trees of other Qualcomm phones lend to the channels
+    BUFFERS = 10, SOUND_BUFFERS = 20,
     PAGE = 0x4000,      // of the kernel
     SMALL_PAGE = 0x1000
 };
@@ -181,17 +182,24 @@ static void report(struct MdrAdspService *s)
     }
 }
 
+// An event belongs to one channel, and the end of the link to both.
 static bool follow(struct MdrAdspService *s)
 {
+    struct MdrAudioService *const audio = s->owner.audio;
+    const uint64_t now = s->owner.now_ms(s->owner.context);
     for (uint32_t i = 0; i < RECORDS; ++i) {
         uint32_t channel = 0, bytes = 0;
         report(s);
+        if (audio && !mdr_audio_run(audio, now)) return false;
         const enum ArtGlinkEvent event = art_glink_next(&s->link, &channel, &bytes);
-        if (!art_qrtr_feed(&s->qrtr, event, bytes) || event == ART_GLINK_FAILED) return false;
-        report(s);
+        const bool all = event == ART_GLINK_NOTHING || event == ART_GLINK_FAILED;
+        if ((all || channel == 0) && !art_qrtr_feed(&s->qrtr, event, bytes)) return false;
+        if (audio && (all || channel == 1) && !mdr_audio_feed(audio, event, bytes)) return false;
+        if (event == ART_GLINK_FAILED) return false;
         if (event == ART_GLINK_NOTHING) break;
     }
-    return true;
+    report(s);
+    return !audio || mdr_audio_run(audio, now);
 }
 
 // Start and stop
@@ -214,14 +222,20 @@ static bool listen(struct MdrAdspService *s)
 {
     const struct ArtSignal signal = {ART_CLIENT_ADSP, 0};
     const struct ArtQrtrMemory memory = {s->message, sizeof(s->message), s->services, MDR_ADSP_SERVICES, NULL, 0};
-    s->channel.name = "IPCRTR";
-    s->channel.bytes = ART_QRTR_RECEIVE;
-    s->channel.buffers = BUFFERS;
-    return art_glink_open(&s->link, &s->smem, &s->ipcc, ART_HOST_ADSP, signal, false, &s->channel, 1) &&
-           art_qrtr_open(&s->qrtr, &s->link, 0, &memory);
+    s->channels[0].name = "IPCRTR";
+    s->channels[0].bytes = ART_QRTR_RECEIVE;
+    s->channels[0].buffers = BUFFERS;
+    s->channels[1].name = "adsp_apps";
+    s->channels[1].bytes = ART_GPR_RECEIVE;
+    s->channels[1].buffers = SOUND_BUFFERS;
+    return art_glink_open(&s->link, &s->smem, &s->ipcc, ART_HOST_ADSP, signal, false, s->channels,
+                             s->owner.audio ? 2 : 1) &&
+           art_qrtr_open(&s->qrtr, &s->link, 0, &memory) &&
+           (!s->owner.audio || mdr_audio_listen(s->owner.audio, &s->link, 1));
 }
 
-// Everybody hears of the end before anything is turned off.
+// Everybody hears of the end before anything is turned off. Only the memory of the sound
+// has to wait for that.
 static bool halt(struct MdrAdspService *s)
 {
     s->state = STOPPING;
@@ -231,6 +245,7 @@ static bool halt(struct MdrAdspService *s)
         (void)art_aoss_open(&s->aoss, &s->owner.aoss, &s->ipcc);
         return false;
     }
+    if (s->owner.audio) mdr_audio_off(s->owner.audio);
     // What a failed start has left
     return !s->lit || power(s, false);
 }
@@ -272,7 +287,9 @@ uint32_t mdr_adsp_run(struct MdrAdspService *s)
     if (!s || !s->owner.scm) return MDR_ADSP_IDLE;
     switch (s->state) {
     case WAITING: return start(s);
-    case RUNNING: return art_adsp_poll(&s->adsp) == ART_ADSP_RUNNING && follow(s) ? POLL_MS : fail(s);
+    case RUNNING:
+        if (art_adsp_poll(&s->adsp) != ART_ADSP_RUNNING || !follow(s)) return fail(s);
+        return s->owner.audio && mdr_audio_busy(s->owner.audio) ? SOUND_POLL_MS : POLL_MS;
     case STOPPING: return stop(s);
     default: return MDR_ADSP_IDLE;
     }

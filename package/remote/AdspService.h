@@ -9,6 +9,7 @@
 #include "ArtRemote/Adsp.h"
 #include "ArtRemote/Qrtr.h"
 #include "power/PowerState.h"
+#include "remote/AudioService.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,6 +60,7 @@ struct MdrAdspOwner {
     struct MdrAdspPart parts[ART_ADSP_PARTS];
     const struct MdrAdspUser *users;
     uint32_t count;
+    struct MdrAudioService *audio;  // open, or null without sound
     // Call the function while nobody else uses the power state. False if there is none.
     bool (*run)(void (*function)(void *context, struct MdrPower *power), void *context);
     // Copy bytes to reserved memory and clear the rest up to total. The mapping for that
@@ -82,7 +84,7 @@ struct MdrAdspService {
     struct ArtSmem smem;
     struct ArtAoss aoss;
     struct ArtAdsp adsp;
-    struct ArtChannel channel;
+    struct ArtChannel channels[2];  // messages, sound
     struct ArtGlink link;
     struct ArtQrtr qrtr;
     struct ArtQrtrService services[MDR_ADSP_SERVICES];

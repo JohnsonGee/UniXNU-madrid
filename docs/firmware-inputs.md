@@ -11,12 +11,14 @@ python3 tools/firmware_inputs.py --stock /path/to/stock --apple /path/to/extract
 
 无参数时只列清单，每行状态为 `not-checked`。指定目录后只检查选中的组，逐项列出来源、功能、预期 SHA-256 和结果。`--json` 保留相同信息。文件名和摘要取自公开配置；报告不输出本机目录、私有清单中的路径、实测摘要或文件内容。
 
+其他固件和参数在官方包的哪里，见[官方包里有什么](vendor-parts.md)。
+
 ## 目录里要有什么
 
 | 组 | 来源与文件 | 缺失或不匹配的影响 |
 | --- | --- | --- |
 | `--stock` | 小米 `OS4.0.37.0.XEOCNXM` 的 boot 和 dtbo 合并出的 `merged-0.dtb` | 不能复核板级数据导入或重建原厂充电参数 |
-| `--stock` | 同版 vendor_dlkm、vendor_boot 中的 40 个 `modules/*.ko` | 不能安装和模拟整套原厂充电策略；[电量上报](charging.md)可以单独开发 |
+| `--stock` | 同版 vendor_boot 的 `16K` 段中的 40 个 `modules/*.ko` | 不能安装和模拟整套原厂充电策略；[电量上报](charging.md)可以单独开发 |
 | `--apple` | iPhone18,3，iOS 27.0.1，24A446，V57AP 的 `KernelCache` | 缺少核对 IOHIDFamily 接口和预链接内核所用的系统组件 |
 | `--apple` | 同一 IPSW 的 `DeviceTree` | 缺少生成启动用 Apple 设备树的输入 |
 | `--apple` | `StaticTrustCache`、`Cryptex1,SystemTrustCache` | 分别影响系统程序和系统 cryptex 的信任检查 |
