@@ -1,0 +1,115 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2027, JohnsonGee -->
+
+# 内存里的启动日志（L0）
+
+**已在 QEMU 里通过（2027-01-02）。** 真实的预链接内核在 17 种情况下都从内存里的日志找到了最后阶段。手机上没有启动过。
+
+手机没有接出来的串口，屏幕要等内核初始化控制台之后才有文字，面板还可能不刷新。所以 XNU 从第一条指令起就把日志写进一段重启后应当保留的内存，与[手机固件](phone-image.md#固件怎样启动)用的是同一段。手机回到 Android 后，预计能在 `/sys/fs/pstore/console-ramoops-0` 读到整条启动链。
+
+## 阶段
+
+[`tools/boot_log.py`](../tools/boot_log.py) 按下面的顺序找最后一个阶段。`MADRID:` 开头的行只写进内存，不上串口。
+
+| 阶段 | 日志里的那一行 | 到这里为止完成了什么 | 停在这里时接下来查什么 |
+| --- | --- | --- | --- |
+| `firmware` | `MADRID: image 0x…` | 引导程序跳进了手机固件 | 内存段、设备树、屏幕。停下时最后一行是 `MADRID: stopped:` 和原因 |
+| `menu` | `UNIXNU:` | UniXNU 菜单已运行 | 启动项和载荷 |
+| `loader` | `DARWINBOOT: ARM64 va=` | DarwinBoot 已放好内核 | 内核、设备树、内存窗口 |
+| `handoff` | `DARWINBOOT: inputs validated; …` | 已离开 UEFI | 内核入口、启动参数，设备树里有没有[日志的位置](#日志放在哪里) |
+| `XNU entry` | `MADRID: XNU entry` | XNU 的第一段代码已运行，MMU 还关着 | 内存窗口、第一份页表 |
+| `XNU mmu` | `MADRID: XNU mmu` | 第一份页表和缓存已打开，进入 `arm_init` | 内核里地址的修正 |
+| `XNU fixups` | `MADRID: XNU fixups` | 指针已修正 | 设备树、启动参数、CPU 拓扑 |
+| `XNU thread` | `MADRID: XNU thread` | 有了第一个线程，XNU 自己能处理异常 | 计时器频率、CPU 初始化 |
+| `XNU cpu` | `MADRID: XNU cpu` | CPU 和调度的基础已就绪 | 内存大小、内核各段的映射 |
+| `XNU tables` | `MADRID: XNU tables` | 换成了 XNU 自己的页表 | 物理内存管理 |
+| `XNU memory` | `MADRID: XNU memory` | 内核的内存映射完成 | 串口、控制台、屏幕 |
+| `kernel` | `Darwin Kernel Version` | XNU 打印了版本 | 平台驱动、中断、计时器 |
+| `board` | `MdrPeripherals: …` | 本仓库的内核服务已运行 | 对应外设 |
+
+阶段之外还有两类内容：
+
+- **崩溃原因。** 有线程之前，XNU 的异常处理代码还不能用，出错只会原地打转。现在由一组单独的异常向量写下 `MADRID: stopped: exception in the kernel, esr …, pc …, far …`。`pc` 已换算成内核的链接地址，可以直接用符号表查。有线程之后由 XNU 自己 panic。串口和控制台初始化之前，它只写一行 `panic: …`，里面有原因和 `pc`；之后是带调用者地址的 `panic(cpu …)` 全文。两种都进日志。
+- **控制台的全部文字。** `printf`、`IOLog`、`kprintf` 和 panic 都有一份。屏幕转为图形界面、控制台不再显示时也照写。
+
+## 日志放在哪里
+
+[补丁](../patches/xnu/ram-log.patch)不含任何地址。位置来自 Apple 设备树的 `/chosen/ram-log`：16 字节，先是起点，后是长度。
+
+| 谁写入 | 位置 |
+| --- | --- |
+| [`tools/boot_layout.py`](boot-layout.md)，用布局文件的 `[log]` | 手机的 `0x82e60000`，1 MiB，原厂 `ramoops-region` 的控制台区 |
+| [`tools/kernel_boot.py`](virtual-board.md) | 虚拟板用同一个地址 |
+
+- **没有这一项，或者位置不合格，就不写日志**，内核照常启动。不合格是指：没有按 16 KiB 对齐，超过 32 MiB，跨过 32 MiB 的边界，或者碰到内核自己的内存。
+- [`tools/phone_image.py`](phone-image.md) 拒绝日志位置与手机不符的设备树。
+- 格式与 Linux 的 `fs/pstore/ram_core.c` 相同：12 字节的头，后面是环形的文字，写满后覆盖最旧的部分。
+- XNU 接着固件的日志往下写，所以一份日志里有整条启动链。头部损坏时丢掉旧内容，从头开始。头里的数字不会直接当作下标使用。
+- 只有 DEVELOPMENT 和 DEBUG 内核有这份日志。给 K4 做对照的 RELEASE 内核不含它。
+
+## 怎样读
+
+```sh
+# 在手机的 Android 里，只读，需要 root。由机主决定是否运行
+su -c 'cat /sys/fs/pstore/console-ramoops-0' > private.log
+
+python3 tools/boot_log.py private.log --export public.log
+```
+
+工具接受这份文字、串口日志，也接受带头部的原始内存。它打印每次启动到了哪个阶段、第一个错误是什么，并导出[去掉设备标识](first-boot.md#三个工具)的日志。公开前仍要自己看一遍。
+
+## 验证
+
+### 故意中断
+
+```sh
+python3 tools/stop_test.py kernel.macho --report report.json --firmware build/uefi/MADRID_QEMU.fd
+```
+
+它启动同一个预链接内核的多份副本，每份只改一个函数的第一条指令：换成未定义指令，或者原地循环。判定只看虚拟机内存里的日志，不看串口。四台虚拟机并行时，全部跑完约一分半钟。
+
+| 情况 | 改动的函数 | 日志里的最后阶段 | 日志里的原因 |
+| --- | --- | --- | --- |
+| MMU 打开之前出错 | `ram_log_map` | `XNU entry` | 异常，`pc` 是这个函数 |
+| MMU 打开之前死循环 | `set_mmu_ttb` | `XNU entry` | 没有，日志停在这里 |
+| 修正内核里的地址 | `static_if_init` | `XNU mmu` | 异常，`pc` 是这个函数 |
+| 初始化第一个 CPU 的数据 | `cpu_data_init` | `XNU fixups` | 异常，`pc` 是这个函数 |
+| 有线程之后出错 | `cpu_bootstrap` | `XNU thread` | 一行 `panic:`，`pc` 是这个函数 |
+| 有线程之后死循环 | `rtclock_early_init` | `XNU thread` | 没有，日志停在这里 |
+| 建立 XNU 自己的页表 | `arm_vm_init` | `XNU cpu` | 一行 `panic:`，`pc` 是这个函数 |
+| 两套页表之间 | `pmap_bootstrap` | `XNU tables` | 一行 `panic:`，`pc` 是这个函数 |
+| 初始化串口 | `serial_init` | `XNU memory` | 一行 `panic:`，`pc` 是这个函数 |
+| 虚拟内存 | `vm_mem_bootstrap` | `kernel` | 完整的 panic |
+| 第一个内核线程 | `kernel_bootstrap_thread` | `kernel` | 完整的 panic |
+| 1 GHz 的计时器，不加 `ml-timeout-global-scale` | 不改内核 | `XNU thread` | `panic: preemption disable timeout exceeded` |
+| 日志里已有固件写的内容 | `cpu_data_init` | `XNU fixups` | 同上，旧内容还在前面 |
+| 日志已经写满一圈 | `cpu_data_init` | `XNU fixups` | 同上 |
+| 头部里的数字越界 | `cpu_data_init` | `XNU fixups` | 同上，旧内容被丢掉 |
+| 内存里只有随机数据 | `cpu_data_init` | `XNU fixups` | 同上，旧内容被丢掉 |
+| 正常启动，再重启一次 | 不改内核 | `board` | 没有。串口上的每一行都在日志里，重启后第一次的日志还在 |
+
+1 GHz 那一项是真正发生过的故障：[做虚拟板时](virtual-board.md#诊断内核的结果)串口上什么都没有，要用调试器才知道原因。现在日志直接写出来。
+
+没有预链接的内核（K2）也试过。它[本来就不能启动](linux-kernel.md#单独启动-k2-的内核)，日志指出的位置正是已知的 `static_if_init`。
+
+### 从手机的固件开始
+
+用[手机的固件](phone-image.md)和按手机地址搭的虚拟机启动同一个内核，日志从固件的第一行一直连到 XNU：
+
+| 设备树 | 结果 |
+| --- | --- |
+| 手机的，没有串口 | 走到 `kernel`，停在等待中断：QEMU 的中断控制器不在手机的地址上。这时屏幕上还没有 XNU 的任何文字，只有日志说明它走到了哪里 |
+| 虚拟板的，有串口 | 走到 `board` |
+
+再把这段内存原样放进一台运行 Linux 6.12 的虚拟机，设备树里用手机的 `ramoops-region` 大小和地址。`/sys/fs/pstore/console-ramoops-0` 的内容与 XNU 写的逐字节相同。
+
+### 不启动内核的检查
+
+`python3 tools/check.py ram_log` 把补丁里写日志的文件编译成普通程序，在越界即崩溃的内存里运行：绕圈、并发写入、页表，以及各两万个随机破坏的头部和设备树，没有越界。导出时去掉标识由 `boot_log` 的测试检查。
+
+## 还不知道的
+
+- **没有在手机上写过，也没有读过。** 重启时这段内存是否保留、引导程序会不会清掉它，只有真机能回答。原厂系统自己就用这段内存保存上次的日志。
+- **强制断电会丢失日志。** 它只能经过重启，不能经过关机。
+- **看门狗复位前的最后一行。** 日志按不缓存的设备内存写入，写完即到内存，但没有在真机上试过在写的中途复位。
+- **用户态的日志不在这里。** `launchd` 写到控制台的文字会进来，系统日志不会。

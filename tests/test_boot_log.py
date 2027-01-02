@@ -5,6 +5,7 @@
 import json
 from pathlib import Path
 import random
+import struct
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import boot_log
-from boot_log import boots, clean, redact
+from boot_log import boots, clean, redact, unroll
 
 MENU = ["UNIXNU: UniXNU 0.1.0 starting as firmware boot option", r"UNIXNU: config: loaded \EFI\UniXNU\unixnu.toml",
         "DARWINBOOT: loader v2 installed EL1", "UNIXNU: menu: shown 2 entries, default 0"]
@@ -27,6 +28,11 @@ BOARD = ["MdrPeripherals: no touch controller is confirmed"]
 PANIC = ["panic(cpu 2 caller 0xfffffff0072c8a3c): no platform driver", "Kernel version:", VERSION,
          "Kernel UUID: 01234567-89AB-CDEF-0123-456789ABCDEF"]
 CHAIN = (("menu", MENU), ("loader", LOADER), ("handoff", HANDOFF), ("kernel", KERNEL), ("board", BOARD))
+# What is only in the memory of the phone: the first line of its firmware and the early stages of XNU
+FIRMWARE = ["MADRID: image 0xC7880000-0xCA000000, device tree 0xD7000000, own memory 0xCA000000, EL1"]
+EARLY = [(f"XNU {name}", [f"MADRID: XNU {name}"])
+         for name in ("entry", "mmu", "fixups", "thread", "cpu", "tables", "memory")]
+PHONE = (("firmware", FIRMWARE), *CHAIN[:3], *EARLY, *CHAIN[3:])
 
 
 def read(lines):
@@ -43,6 +49,24 @@ class Stages(unittest.TestCase):
             self.assertEqual(log[boot.stage_line - 1], lines[0])
             self.assertEqual((boot.first_line, boot.last_line, boot.failure), (1, len(log), ""))
         self.assertEqual(boot.kernel, VERSION)
+
+    def test_phone(self):
+        """The log in memory has more stages, and a boot can also end before the menu."""
+        log = []
+        for stage, lines in PHONE:
+            log += lines
+            boot, = read(log)
+            self.assertEqual((boot.stage, log[boot.stage_line - 1]), (stage, lines[0]))
+            first, second = read(log + FIRMWARE + MENU)
+            self.assertEqual((first.stage, second.stage, second.first_line), (stage, "menu", len(log) + 1))
+        stopped = "MADRID: stopped: exception in the kernel, esr 0x0000000002000000, pc 0xfffffff007123456, far 0x0"
+        boot, = read(FIRMWARE + MENU + LOADER + HANDOFF + EARLY[0][1] + EARLY[1][1] + [stopped])
+        self.assertEqual((boot.stage, boot.failure), ("XNU mmu", stopped))
+        # Without firmware that writes to the same place
+        early = [line for _, lines in EARLY for line in lines]
+        for cut in range(1, len(early) + 1):
+            self.assertEqual([boot.stage for boot in read(early[:cut] + early)], [EARLY[cut - 1][0], EARLY[-1][0]])
+        self.assertEqual(read(["MADRID: XNU other", "MADRID: XNU entry2"]), [])
 
     def test_keeps_boots_apart(self):
         whole = [line for _, lines in CHAIN for line in lines]
@@ -68,6 +92,10 @@ class Stages(unittest.TestCase):
         crash = "Synchronous Exception at 0x00000000A7123456"
         first, second = read(MENU + [crash] + MENU)
         self.assertEqual((first.stage, first.failure, second.failure), ("menu", crash, ""))
+        # Before XNU has a serial port a panic is short, and only the log in memory has it.
+        early = "panic: preemption disable timeout exceeded: 48.138 ms >= 6.250 ms"
+        boot, = read(HANDOFF + [early, "Kernel panicked very early before serial init, spinning forever..."])
+        self.assertEqual((boot.stage, boot.failure), ("handoff", early))
         # The end of a log whose beginning is lost
         boot, = read(PANIC)
         self.assertEqual((boot.stage, boot.failure), ("none", PANIC[0]))
@@ -95,6 +123,29 @@ class Damage(unittest.TestCase):
             for boot in boots(lines):
                 self.assertTrue(1 <= boot.first_line <= boot.last_line <= len(lines))
                 self.assertLessEqual(boot.stage_line, boot.last_line)
+
+    def test_copy_of_the_memory(self):
+        """The ring of ramoops, whole, full and with every kind of wrong head"""
+        def ring(after, size, text, magic=boot_log.MAGIC):
+            return struct.pack("<3I", magic, after, size) + text
+
+        text = bytes(range(1, 101))
+        self.assertEqual(unroll(ring(40, 40, text)), (text[:40], True))
+        self.assertEqual(unroll(ring(40, 100, text)), (text[40:] + text[:40], True))
+        self.assertEqual(unroll(ring(0, 0, text)), (b"", True))
+        # Stopped in the middle of a line: the firmware counts the bytes first.
+        self.assertEqual(unroll(ring(30, 40, text)), (text[:40], True))
+        for after, size in ((41, 40), (0, 101), (101, 100), (0xffffffff, 100), (0, 0xffffffff), (0x80000000, 0x80000000)):
+            self.assertEqual(unroll(ring(after, size, text)), (text, False))
+        for data in (b"", b"DBG", b"DBGC", ring(1, 2, b"")[:11], ring(40, 40, text, magic=1), text):
+            self.assertEqual(unroll(data), (data, True))
+        chance = random.Random(18)
+        for _ in range(2000):
+            data = ring(chance.choice((chance.randrange(110), chance.randrange(1 << 32))),
+                        chance.choice((chance.randrange(110), chance.randrange(1 << 32))), text[:chance.randrange(101)])
+            found, whole = unroll(data)
+            self.assertLessEqual(len(found), len(data) - 12)
+            self.assertTrue(whole or found == data[12:])
 
     def test_a_large_log_has_limits(self):
         with self.assertRaisesRegex(ValueError, "more than 64 MiB"):

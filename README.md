@@ -34,7 +34,7 @@
 | 构建输入 | [核对了 2,268 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 复验其余 V57AP 组件，补齐两份信任缓存的摘要 |
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用[手机的内存读数](docs/phone-image.md#从手机读取什么)[生成并回读 Apple 设备树](docs/boot-layout.md) | 在手机上启动时核对 |
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断；[手机用的固件](docs/phone-image.md)在按手机地址搭的虚拟机里通过 | 在真机上临时启动 |
-| 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 确认引导程序支持临时启动（B4） |
+| 临时启动的准备 | 离线检查启动镜像；内核从第一条指令起[把阶段和崩溃写进重启后应当保留的内存](docs/boot-log.md)，在 QEMU 中逐处中断都能定位；导出日志时去掉标识；[测试前逐项核对](docs/first-boot.md) | 确认引导程序支持临时启动（B4） |
 | 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置，[安装前检查](docs/install.md#安装前检查i11)、[建立和核对文件的工具](docs/install.md#android-一侧的工具i16)和启动一侧的[核对代码](docs/storage.md#切换凭据s53)已写好 | 写入系统，模拟安装中断 |
 | 显示 | 两屏的供电、[模式表和帧缓冲检查](docs/display.md)，一屏出错不影响另一屏；[通过显示协处理器开关屏和送帧的驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md)，只在模拟器里验证 | 接上面板数据和供电，在真机上点亮（D1） |
 | 音频、传感器 | [音频处理器 ADSP 的启停、崩溃重启和服务重连](docs/adsp.md)，只在模拟器里验证 | 播放和录音（A2.1），传感器（A3.1） |

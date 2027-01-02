@@ -62,7 +62,7 @@ boot.img
 QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `ArmVirtPkg` 只认设备树里的第一段内存，也不理会保留区；它给设备树留的 32 KiB 放不下手机上 1.2 MB 的设备树；UniXNU 的 `UniXNURamDiskDxe` 会先读 `0xa70ff000`，这个地址在手机上属于音频 DSP。所以 [MadridPhone.dsc](../package/uefi/MadridPkg/MadridPhone.dsc) 有自己的开头和三个小部件，其余与 QEMU 版相同：
 
 - **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。
-- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。手机回到 Android 后，应当能在 `/sys/fs/pstore/console-ramoops-0` 看到。XNU 自己的日志还不写到这里（任务 L0）。
+- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。手机回到 Android 后，应当能在 `/sys/fs/pstore/console-ramoops-0` 看到。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
 - **[ScreenDxe](../package/uefi/MadridPkg/ScreenDxe)**：沿用引导程序留下的画面，不碰显示控制器。
 - **[PayloadDxe](../package/uefi/MadridPkg/PayloadDxe)**：核对 CRC32，再把载荷当作只读磁盘。
 
@@ -74,6 +74,7 @@ QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `Arm
 - 内核没有通过 `prelink_check.py`，或报告属于另一个内核。
 - 给的是 QEMU 的固件，或者固件被截断、改动过。
 - 镜像超过分区；解压后会碰到 ramdisk；镜像或固件的 64 MiB 内存不在布局的同一个 `[[firmware]]` 范围里。
+- Apple 设备树没有告诉 XNU [日志写在哪里](boot-log.md#日志放在哪里)，或者位置与手机不符。
 - 布局带有 RAM 盘、信任缓存等随附文件。现在只支持内核和设备树。
 
 ## 从手机读取什么

@@ -182,13 +182,20 @@ class Layout(unittest.TestCase):
                             "--trust-cache"], check=True, capture_output=True)
             expected = reference.read_bytes()
             self.assertEqual(encode_adt(read_adt(expected)), expected)
-            # The one difference: after its phandle the intc has the same value once more, under the name for XNU.
+            # Two differences. After its phandle the intc has the same value once more, under the name for XNU.
             handle = struct.pack("<2I", 4, Tree(dtb.read_bytes())[INTC].scalar("phandle"))
             start = expected.index(b"name".ljust(32, b"\0") + struct.pack("<I", 5) + b"intc\0") - 8
             end = expected.index(b"phandle".ljust(32, b"\0") + handle, start) + 40
             count, = struct.unpack_from("<I", expected, start)
             expected = (expected[:start] + struct.pack("<I", count + 1) + expected[start + 4:end] +
                         b"AAPL,phandle".ljust(32, b"\0") + handle + expected[end:])
+            # And behind everything else in /chosen is the place of the log: base and size of the plan.
+            log = tomllib.loads(PLAN)["log"]
+            start = expected.index(b"name".ljust(32, b"\0") + struct.pack("<I", 7) + b"chosen\0") - 8
+            end = expected.index(b"name".ljust(32, b"\0") + struct.pack("<I", 11) + b"memory-map\0", start) - 8
+            count, = struct.unpack_from("<I", expected, start)
+            expected = (expected[:start] + struct.pack("<I", count + 1) + expected[start + 4:end] +
+                        b"ram-log".ljust(32, b"\0") + struct.pack("<I2Q", 16, log["base"], log["size"]) + expected[end:])
             seed = read_adt(actual)["/chosen"]["random-seed"]
             self.assertEqual(actual.replace(seed, read_adt(expected)["/chosen"]["random-seed"]), expected)
             # An earlier result stays, and nothing private lands in the repository.

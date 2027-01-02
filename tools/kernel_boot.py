@@ -49,6 +49,8 @@ GIC, MIB = 3, 1 << 20
 MEMORY = 0x40000000, MEMORY_MIB * MIB
 # What XNU gets. DarwinBoot takes the lowest free place, which is behind the volume that QEMU puts at INITRD.
 WINDOW, INITRD = 512 * MIB, 0x48000000
+# The log in memory, where the phone has it
+LOG = 0x82e60000, MIB
 # DarwinBoot keeps the last 32 MiB of the window free and starts the kernel in a block of this size.
 BLOCK = 32 * MIB
 # Room for the device tree behind the kernel and boot_args. The rest is for the kernel: prelink_check.py --max-span.
@@ -145,6 +147,7 @@ def adt(source=VIRT, window=WINDOW, volume=None, trees={}, trust=False):
             properties["AAPL,phandle"] = properties["phandle"]
     nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
     nodes["/defaults"]["vmm-present"] = (1).to_bytes(4, "little")
+    nodes = boot_layout.with_log(nodes, *LOG)
     if volume:
         nodes["/chosen"]["root-matching"] = MATCHING.format(str(volume).upper()).encode()
     for name, value in trees.items():
@@ -214,7 +217,7 @@ def private():
 
 def check_window(base, size):
     require(size == WINDOW, f"XNU got {size:#x} bytes")
-    disjoint([Region("the memory of XNU", "window", base, size), *private()])
+    disjoint([Region("the memory of XNU", "window", base, size), Region("the log in memory", "log", *LOG), *private()])
 
 
 def mebibytes(size):
@@ -323,18 +326,23 @@ def watch(machine, base, seconds, settle, root=None, data=None, until=None):
         time.sleep(0.5)
 
 
+def payload(folder, kernel, tree, args, trust=b""):
+    """The volume from which the firmware starts this kernel."""
+    esp = folder / "payload/EFI/UniXNU"
+    (esp / "Payloads").mkdir(parents=True)
+    (esp / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
+    (esp / "Payloads/kernel.macho").write_bytes(kernel)
+    (esp / "Payloads/kernel.macho.adt").write_bytes(tree)
+    if trust:
+        (esp / "Payloads/kernel.macho.trustcache").write_bytes(trust)
+    return volume(folder / "payload", folder / "payload.img", mebibytes(len(kernel) + len(tree) + len(trust)))
+
+
 def start(kernel, tree, firmware, base, args, seconds, settle, root=None, data=None, trust=b"", until=None, **drives):
     """Run the kernel and return its log and the verdict. The drives are those of qemu.command."""
     with tempfile.TemporaryDirectory(prefix="k5.") as scratch:
         folder = Path(scratch)
-        esp = folder / "payload/EFI/UniXNU"
-        (esp / "Payloads").mkdir(parents=True)
-        (esp / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
-        (esp / "Payloads/kernel.macho").write_bytes(kernel)
-        (esp / "Payloads/kernel.macho.adt").write_bytes(tree)
-        if trust:
-            (esp / "Payloads/kernel.macho.trustcache").write_bytes(trust)
-        disk = volume(folder / "payload", folder / "payload.img", mebibytes(len(kernel) + len(tree) + len(trust)))
+        disk = payload(folder, kernel, tree, args, trust)
         check_window(latest(disk.stat().st_size, base), WINDOW)
         with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, **drives) as machine:
             check_clock(machine, tree)

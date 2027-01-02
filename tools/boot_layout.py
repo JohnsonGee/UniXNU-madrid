@@ -266,6 +266,12 @@ def add_handles(nodes):
     return nodes
 
 
+def with_log(nodes, base, size):
+    """Tell XNU where its log in memory is, see patches/xnu/ram-log.patch."""
+    require("ram-log" not in nodes["/chosen"], "the Apple tree has /chosen/ram-log already")
+    return {**nodes, "/chosen": {**nodes["/chosen"], "ram-log": struct.pack("<2Q", base, size)}}
+
+
 def generate_adt(dram, window, layout):
     """Use the same resolved profiles and encoder as UniXNU's format-2 payload step, in a temporary directory.
 
@@ -351,7 +357,8 @@ def build(found: Inventory, layout):
             require(any(inside(guard, bank) for bank in banks), f"{name}: outside DRAM")
         guarded[name] = replace(guard, source=name)
     apart({**guarded, "window": window})
-    data = encode_adt(add_handles(read_adt(generate_adt(dram, window, layout))))
+    nodes = add_handles(read_adt(generate_adt(dram, window, layout)))
+    data = encode_adt(with_log(nodes, rows["log"].base, rows["log"].size))
     placed, top = image(kernel, len(data), sidecars)
     require(top <= window.end - BLOCK, "image leaves less than one block in the kernel window")
     rows.update(placed)

@@ -200,6 +200,13 @@ jobs:
           printf '\001' | dd of="$RUNNER_TEMP/tree.img" bs=1 seek=1052670 conv=notrunc
           start
           grep "^K5: failed: ios_system does not match its tree, block 0 " "$RUNNER_TEMP/tree.log"
+      # The same kernel with an undefined instruction or a loop at one place at a time. Its log in memory has to tell where.
+      - name: Stop the kernel on purpose and find the place in its log in memory (L0)
+        timeout-minutes: 40
+        run: |
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+          python3 tools/stop_test.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+            --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
       - name: Delete the kernels and the Apple files
         if: always()
         run: |

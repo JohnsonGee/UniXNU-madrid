@@ -167,6 +167,17 @@ class PhoneImage(unittest.TestCase):
         self.refuse("lacks AAPL,phandle", tree=tree,
                     layout=self.changed("adt_sha256", value=sha256(tree).hexdigest()))
 
+    def test_log_of_the_kernel(self):
+        """XNU has to write to the place that Android reads after a restart."""
+        for value in (None, struct.pack("<2Q", phone.LOG + 0x4000, phone.LOG_BYTES)):
+            nodes = read_adt(self.tree)
+            nodes["/chosen"].pop("ram-log")
+            if value:
+                nodes["/chosen"]["ram-log"] = value
+            tree = encode_adt(nodes)
+            self.refuse("where its log goes", tree=tree,
+                        layout=self.changed("adt_sha256", value=sha256(tree).hexdigest()))
+
     def test_kernel_without_a_good_report(self):
         self.refuse("no result", prelinked={**self.report, "result": "failed"})
         self.refuse("no result", prelinked=[])
