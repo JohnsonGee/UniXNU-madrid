@@ -30,19 +30,27 @@ def toml(record):
                      for group, entries in record.items())
 
 
+def variables(current="a", a=("yes", "no"), b=("no", "no"), line="(bootloader) {}:{}\n"):
+    """Output of fastboot getvar all. Each slot has its values for successful and unbootable."""
+    return "".join(line.format(name, value) for name, value in (
+        ("product", "madrid"), ("slot-unbootable:b", b[1]), ("slot-successful:b", b[0]), ("slot-retry-count:b", 7),
+        ("slot-unbootable:a", a[1]), ("slot-successful:a", a[0]), ("slot-retry-count:a", 7),
+        ("current-slot", current))) + "all:\nFinished. Total time: 0.1s\n"
+
+
 class Preflight(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        content = {"boot.img": made.image(), "before.txt": b"current-slot: a\n", "stock.zip": b"firmware"}
+        content = {"boot.img": made.image(), "before.txt": variables().encode(), "stock.zip": b"firmware"}
         for name, data in content.items():
             (self.folder / name).write_bytes(data)
         sums = {name: hashlib.sha256(data).hexdigest() for name, data in content.items()}
         self.record = {
             "test": {"date": TODAY, "commit": "0123456789" * 4, "approved": "fastboot boot boot.img"},
             "phone": {"device": "madrid", "release": RELEASE, "state": "unlocked", "spare": True, "battery": 80},
-            "slots": {"current": "_a", "update_finished": True},
+            "slots": {"current": "_a", "update_finished": True, "after_failure": "stays in fastboot"},
             "backup": {"data_restored": True, "before": "before.txt", "before_sha256": sums["before.txt"]},
             "image": {"path": "boot.img", "sha256": sums["boot.img"], "partition_bytes": 0x6000000},
             "recovery": {"fastboot_keys": True, "package": "stock.zip", "package_sha256": sums["stock.zip"],
@@ -104,6 +112,7 @@ class Preflight(unittest.TestCase):
                 ("phone.battery", 49, 101, True, "80"),
                 ("slots.current", "a", "_c"),
                 ("slots.update_finished", False),
+                ("slots.after_failure", "starts _b", "starts _a", "nothing", True),
                 ("backup.data_restored", False, "yes"),
                 ("backup.before", "none.txt", "."),
                 ("image.path", "none.img"),
@@ -123,6 +132,35 @@ class Preflight(unittest.TestCase):
                     self.assertTrue(wrong[0].startswith(name + " "), wrong)
         self.assertEqual(self.changed("phone.serial", "1"), ["phone.serial is no field of the template"])
         self.assertIn("note. is no field of the template", self.problems({**self.record, "note": "text"}))
+
+    def test_the_owner_hears_what_a_failure_does(self):
+        """The boot loader marks the slot as unbootable. It starts the other one if that is successful and bootable."""
+        def use(data, after="stays in fastboot", current="_a"):
+            data = data if isinstance(data, bytes) else data.encode()
+            (self.folder / "before.txt").write_bytes(data)
+            self.record["backup"]["before_sha256"] = hashlib.sha256(data).hexdigest()
+            self.record["slots"].update(current=current, after_failure=after)
+            return self.problems()
+
+        good, other = ("yes", "no"), "starts _b"
+        for text, *record in ((variables(b=good), other), (variables(b=("yes", "yes")),), (variables(b=("no", "yes")),),
+                              (variables("b", b=good), "starts _a", "_b"), (variables("b", ("no", "no"), good),
+                               "stays in fastboot", "_b"), (variables(line="{}: {}\r\n"),),
+                              (variables(b=good).encode("utf-16"), other)):
+            with self.subTest(text, record=record):
+                self.assertEqual(use(text, *record), [])
+        self.assertEqual(use(variables(b=good)), ["slots.after_failure has to be 'starts _b', as before.txt shows. "
+                                                  "Tell the owner"])
+        for text, reason in ((variables("b", b=good), "has the current slot b, the record has _a"),
+                             (variables(a=("no", "no")), "does not show slot a as successful and bootable"),
+                             (variables(a=("yes", "yes")), "does not show slot a as successful and bootable"),
+                             ("current-slot:a\n", "does not have slot-successful:a, slot-unbootable:a, slot-succ"),
+                             (variables().replace("current-slot", "slot"), "does not have current-slot. It needs"),
+                             (variables().replace("unbootable:b:no", "unbootable:b:"), "does not have slot-unboot"),
+                             (b"\xff\x00", "codec can't decode")):
+            with self.subTest(reason):
+                wrong, = use(text)
+                self.assertRegex(wrong, f"^backup.before .*{re.escape(reason)}")
 
     def test_approval_covers_one_command(self):
         for command in ("fastboot flash boot_b boot.img", "fastboot boot other.img", "fastboot boot boot.img && reboot",
@@ -154,6 +192,8 @@ class Preflight(unittest.TestCase):
         done = run()
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertTrue(done.stdout.endswith("\nfastboot boot boot.img\n"))
+        self.assertIn("marks slot _a as unbootable and stays in fastboot.\n", done.stdout)
+        self.assertIn("needs a yes of its own: fastboot set_active a\n", done.stdout)
         text = path.read_text("utf8")
         path.write_text(re.sub("battery = .*", "battery = 20", text), "utf8")
         done = run()

@@ -219,5 +219,7 @@ def contents(data, block, seed):
     """Fill the blocks between both copies of a table of 128 entries with bytes of their own."""
     span = PAGE // block
     first, end = (2 + span) * block, len(data) - (span + 1) * block
-    data[first:end] = random.Random(seed).randbytes(end - first)
+    made, step = random.Random(seed), 1 << 26   # randbytes of Python 3.12 ends at 256 MiB
+    for at in range(first, end, step):
+        data[at:min(at + step, end)] = made.randbytes(min(step, end - at))
     return data
