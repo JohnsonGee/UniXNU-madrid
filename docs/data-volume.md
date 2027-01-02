@@ -116,5 +116,5 @@ python3 tools/check.py data_volume storage_queue storage_disk block_device links
 
 - **数据没有加密。** 手机上的数据卷需要自己的加密方案。
 - **真实的 UFS 芯片没有测过。** 这里的断电规则来自 UFS 和 SCSI 的规范。芯片如果不遵守，只有在测试机上才能发现。
-- **数据卷还没有放进 Android 的文件里。** [范围表](storage.md#文件里的磁盘s51)目前只用来读，写入要等安装工具和 [I1.2](roadmap.md#m7-安装更新与恢复)。
+- **数据卷还没有放进 Android 的文件里。** 安装工具已经能把它[写进去](install.md#android-一侧的工具i16)，按[范围表](storage.md#文件里的磁盘s51)写入的代码也在[虚拟机的磁盘](install.md#测试)上测过。XNU 还没有从这样的文件启动过。
 - **不支持 TRIM。** 删除文件后，芯片不知道那些块空了。

@@ -219,13 +219,16 @@ class StorageDisk(unittest.TestCase):
         self.assertFalse(self.code.mdr_disk_unlock(disk) or self.code.mdr_disk_unlock(None))
 
     def test_phone(self):
-        """Only the storage of the virtual board can be written. The queue of the phone never is."""
+        """Only the storage of the virtual board can be written. The queue of the phone never is. The program in
+        install/ is not in the kernel. It runs under Android and opens one partition at a time."""
         found = {(path.relative_to(PACKAGE).as_posix(), word) for path in PACKAGE.rglob("*.[ch]*")
                  for word in re.findall(r"mdr_disk_unlock\(&|\.?\bwritable = (?!false)[^;,}]+", path.read_text("utf8"))}
         self.assertEqual(found, {
             ("iokit/VirtualStorage.cpp", "mdr_disk_unlock(&"), ("links/VirtualUfs.c", ".writable = true"),
             ("links/StorageDisk.c", "writable = d->queue->writable)"),          # both have to agree
-            ("iokit/MdrBlockDevice.cpp", "writable = disk->writable")})
+            ("iokit/MdrBlockDevice.cpp", "writable = disk->writable"),
+            ("install/Android.c", ".writable = true"), ("install/Recovery.c", "mdr_disk_unlock(&"),
+            ("install/Tool.c", "mdr_disk_unlock(&")})
 
     def test_writes(self):
         self.device = Cached(self.code, self.units)

@@ -42,6 +42,8 @@ struct MdrFilePass {
     uint8_t witness[32];              // SHA-256 of the SHA-256 of this partition, vbmeta_a and vbmeta_b
 };
 
+enum { MDR_MAP_BYTES = sizeof(struct MdrFileHeader) + MDR_FILE_EXTENTS * sizeof(struct MdrExtent) };     // the longest
+
 enum MdrFileFault {
     MDR_FILE_OK,
     MDR_FILE_FORMAT,                  // no map of this form and length, or more extents than there is room for
@@ -65,9 +67,9 @@ enum MdrFileFault mdr_file_open(struct MdrDisk *disk, struct MdrExtent *extents,
                                 struct MdrStorageQueue *queue, uint8_t *page, struct MdrPartitionTable *table,
                                 const void *map, size_t bytes, const void *pass, size_t pass_bytes);
 
-// Check the map in the same way without a pass, and say which witness the pass would need now. This is for the other
-// system, see install/FileRecord.h.
-enum MdrFileFault mdr_file_witness(uint8_t witness[32], struct MdrExtent *extents, uint32_t room,
+// Check the map in the same way without a pass, make the disk, and say which witness the pass would need now. This is
+// only for the other system, which knows from its file system that the blocks belong to the file.
+enum MdrFileFault mdr_file_witness(struct MdrDisk *disk, uint8_t witness[32], struct MdrExtent *extents, uint32_t room,
                                    struct MdrStorageQueue *queue, uint8_t *page, struct MdrPartitionTable *table,
                                    const void *map, size_t bytes);
 
