@@ -81,7 +81,7 @@ DEVELOPMENT 内核按实际时间检查自己：关中断超过 625 微秒，或
 1. DarwinBoot 把 `kernel.macho.adt` 交给 XNU。根节点的 `compatible` 含 `xiaomi,madrid`，不含 `linux,dummy-virt`，否则会选中这个内核没有编入的 `ArmVirtPlatform`。
 2. `ArmDTPlatform` 检查 `/cpus`、`/arm-io`、`/defaults`、`/options` 和 `/chosen` 里的 NVRAM 数据，再为 `/arm-io` 的每个子节点发布 `IOPlatformDevice`。
 3. IOKit 按匹配条件（personality）为 `madrid-peripherals` 选择 `MdrPeripherals`。条件由[补丁](../patches/xnu/madrid-peripherals-personality.patch)写进内核的 `gIOKernelConfigTables`，按节点的 `name`、`compatible`、`device_type` 和 `model` 比较 `madrid-peripherals`。
-4. `start()` 核对根节点的名称，映射 13 个窗口，注册服务，1 毫秒后执行第一步。
+4. `start()` 核对根节点的名称，映射 14 个窗口，注册服务，1 毫秒后执行第一步。
 5. 两块触控都没有确认过的读数，所以第一步只写一行日志，然后不再定时：
 
 ```text
@@ -92,11 +92,11 @@ MdrPeripherals: no touch controller is confirmed
 
 ## 怎样隔离
 
-13 个窗口的地址编译在驱动里，来自手机的设备树。`madrid-peripherals` 没有 `reg`，虚拟板无法移动它们。映射本身不访问硬件，隔离靠下面几点：
+14 个窗口的地址编译在驱动里，来自手机的设备树。`madrid-peripherals` 没有 `reg`，虚拟板无法移动它们。映射本身不访问硬件，隔离靠下面几点：
 
 - **不读寄存器。** 触控未确认时，驱动在第一次访问之前停下。`start.cpp` 把窗口映射到不可访问的地址，提前访问会让测试失败。
 - **没有充电节点。** `MdrBattery` 会借用供电并读取寄存器。虚拟板不含 `madrid-charger`，测试也拒绝加入它。
-- **地址不相交。** 虚拟板的设备不与手机 `/soc` 的寄存器或 13 个窗口重叠。QEMU 的 GIC、串口、RTC、`fw_cfg`、GPIO 和 virtio 设备也不在任何窗口里。
+- **地址不相交。** 虚拟板的设备不与手机 `/soc` 的寄存器或 14 个窗口重叠。QEMU 的 GIC、串口、RTC、`fw_cfg`、GPIO 和 virtio 设备也不在任何窗口里。
 - **发布树不变。** [madrid.dts](../dts/madrid.dts) 的两个节点仍为 `disabled`。用它生成的 Apple 设备树在 `/arm-io` 下只有 `intc`，没有节点符合匹配条件。测试把 `madrid-peripherals` 改为 `okay` 后才会出现匹配对象。
 
 窗口在虚拟机里落在闪存、空的 PCIe 区、没有设备的地址，以及两段内存：`0x81c60000`（128 KiB）和 `0x82700000`（4 MiB）。XNU 的内存窗口不能包含这两段，否则同一块内存会有两种缓存属性。
