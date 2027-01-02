@@ -167,6 +167,31 @@ class AudioServiceTest(test_adsp_service.AdspServiceTest):
         self.assertEqual((self.run_once(), self.call("r"), self.run_once(), self.call("r")), (0, [0], POLL, [1]))
         self.assertEqual([self.play(route) for route in range(3)], [0, 0, 1])
 
+    def test_sound_of_the_phone(self):
+        """The interfaces in docs/audio-hardware.md. The speaker stays off without its protection."""
+        self.attach()
+        self.assertEqual((self.call("E"), self.open(), self.run_once(), self.run_once()), ([1], 1, 0, POLL))
+        self.assertEqual([self.play(route) for route in range(3)], [0, 1, 1])
+        bus, codec = ("slots", 0, 4), ("codec", 10, 1)
+        self.sound.sources[codec] = lambda channel, index: wave(1, index)[0][channel] << 8  # 24 bits
+        self.go_on(60)
+        found = {graph.interface: graph for graph in self.sound.graphs.values()}
+        self.assertEqual(set(found), {bus, codec})
+        earpiece, microphones = found[bus], found[codec]
+        # TDM on a shared line, slot 0 of 4 with 32 bits each, line 1, clocks from here, one bit of delay
+        self.assertEqual(earpiece.setting(3, "interface"), (0, 4, 0, 1, 1, 4, 32, 2, 48000, 1, 0, 0, 1, 0, 0, 0))
+        self.assertEqual(earpiece.setting(3, "wire"), (48000, 32, 1))
+        self.assertEqual(self.sound.clocks, {0x508: 6144000})
+        self.assertEqual(microphones.setting(0, "interface"), (10, 1, 6))
+        self.assertEqual(microphones.setting(0, "wire"), (48000, 24, 2))
+        # Both channels of the sound in one
+        frames = [frame[0] >> 16 for frame in self.sound.heard[bus]]
+        first = next(i for i, frame in enumerate(frames) if frame)
+        self.assertGreater(len(frames) - first, 2000)
+        for frame, (left, right) in zip(frames[first:], wave(len(frames) - first)):
+            self.assertAlmostEqual(frame, (left + right)/2, delta=1)
+        self.assertGreater(len(self.recorded()), 1500)
+
     def test_sound_after_a_crash(self):
         """A crash ends every sound once. The next one starts as soon as the ADSP is back."""
         self.start_all()

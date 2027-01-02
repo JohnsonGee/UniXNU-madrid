@@ -395,6 +395,11 @@ int main(void)
             audio_owner.memory[route].samples = malloc(audio_owner.memory[route].bytes);
             owner.audio = &audio;
             result(mdr_audio_open(&audio, &audio_owner));
+        } else if (op == 'E') {
+            // The interfaces of the phone in the same memory
+            require(closed);
+            mdr_audio_endpoints(audio_owner.endpoints);
+            result(mdr_audio_open(&audio, &audio_owner));
         } else if (op == 'p') {
             const uint32_t route = number();
             struct Player *const p = &players[route];

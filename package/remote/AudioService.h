@@ -17,8 +17,8 @@ extern "C" {
 enum MdrAudioRoute { MDR_AUDIO_SPEAKER, MDR_AUDIO_EARPIECE, MDR_AUDIO_MICROPHONES, MDR_AUDIO_ROUTES };
 
 struct MdrAudioOwner {
-    // Where each route leaves the chip. While kind is zero, nobody has read it from the
-    // phone yet, and the route cannot be used.
+    // Where each route leaves the chip, as mdr_audio_endpoints gives it. While kind is zero,
+    // the route cannot be used.
     struct ArtEndpoint endpoints[MDR_AUDIO_ROUTES];
     // Memory for the samples of each route as in struct ArtStream
     struct { void *samples; uint64_t address; uint32_t bytes; } memory[MDR_AUDIO_ROUTES];
@@ -44,6 +44,11 @@ struct MdrAudioService {
     struct MdrSound sounds[MDR_AUDIO_ROUTES];
     uint32_t message[ART_GPR_RECEIVE / 4];
 };
+
+// The interfaces of this phone, without the one of the speaker: nothing in its chain protects
+// it yet, and loud samples could damage it. A turned on amplifier plays the earpiece on the
+// speaker at the top, so it has to be in its mode for the earpiece (docs/audio-hardware.md).
+void mdr_audio_endpoints(struct ArtEndpoint endpoints[MDR_AUDIO_ROUTES]);
 
 // Before mdr_adsp_open, and again only after mdr_adsp_close
 bool mdr_audio_open(struct MdrAudioService *service, const struct MdrAudioOwner *owner);

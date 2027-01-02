@@ -4,6 +4,21 @@
 #include <stddef.h>
 #include "remote/AudioService.h"
 
+// From the official package, see docs/audio-hardware.md. The speaker would be the same as the
+// earpiece with three channels in the slots 0x7.
+void mdr_audio_endpoints(struct ArtEndpoint endpoints[MDR_AUDIO_ROUTES])
+{
+    static const struct ArtEndpoint known[MDR_AUDIO_ROUTES] = {
+        [MDR_AUDIO_EARPIECE] = {.kind = ART_ENDPOINT_SLOTS, .index = 4, .lines = 0x2, .format = {48000, 32, 1},
+                                .clock = 0x508, .hertz = 48000*4*32, .slots = 0x1, .count = 4, .width = 32, .delay = 1,
+                                .shared = true},
+        // The main microphone at the bottom and the one at the top
+        [MDR_AUDIO_MICROPHONES] = {.kind = ART_ENDPOINT_CODEC, .group = 10, .index = 1, .lines = 0x6,
+                                   .format = {48000, 24, 2}}
+    };
+    for (unsigned i = 0; i < MDR_AUDIO_ROUTES; ++i) endpoints[i] = known[i];
+}
+
 bool mdr_audio_open(struct MdrAudioService *s, const struct MdrAudioOwner *owner)
 {
     if (!s || !owner || mdr_audio_busy(s)) return false;
