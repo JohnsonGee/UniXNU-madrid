@@ -34,6 +34,7 @@ MENU = r"UNIXNU: menu: shown .*"
 # An ASSERT or an exception stops the firmware for good.
 CRASH = re.compile(r"ASSERT.*|Synchronous Exception.*|SError Exception.*")
 DATE = 315532800   # 1980-01-01, the first one that FAT knows
+BOOT_PROGRAM = range(62, 510)   # in the first sector of FAT12 and FAT16
 
 
 def main_screen():
@@ -44,19 +45,30 @@ def main_screen():
 
 def volume(folder, image, mebibytes=8):
     """Copy a folder into a new FAT volume. The same files give the same volume."""
+    paths = [Path(folder, name) for name in sorted(os.listdir(folder))]   # An error if there is no such folder
+    paths = [path for top in paths for path in [top, *sorted(top.rglob("*"))]]
     environment = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "TZ": "UTC", "SOURCE_DATE_EPOCH": str(DATE)}
 
     def run(*command):
         subprocess.run(list(map(str, command)), env=environment, check=True, capture_output=True, text=True)
 
+    run("mformat", "-C", "-T", mebibytes * 2048, "-v", "UNIXNU", "-N", "4d445244", "-i", image, "::")
+    with open(image, "r+b") as disk:
+        # The program for a PC. mformat before 4.0.48 leaves bytes of its own memory in it.
+        disk.seek(BOOT_PROGRAM.start)
+        disk.write(bytes(len(BOOT_PROGRAM)))
     with tempfile.TemporaryDirectory() as scratch:
-        stage = Path(scratch) / "stage"
-        shutil.copytree(folder, stage)
-        for path in stage.rglob("*"):
-            os.utime(path, (DATE, DATE))
-        run("mformat", "-C", "-T", mebibytes * 2048, "-v", "UNIXNU", "-N", "4d445244", "-i", image, "::")
-        for path in sorted(stage.iterdir()):
-            run("mcopy", "-i", image, "-s", "-Q", "-m", path, "::/")
+        # One by one, because every file system lists a folder in an order of its own.
+        for number, path in enumerate(paths):
+            one = Path(scratch) / str(number) / path.name
+            one.parent.mkdir()
+            if path.is_dir():
+                one.mkdir()
+            else:
+                shutil.copyfile(path, one)
+            os.utime(one, (DATE, DATE))
+            target = Path("/", path.relative_to(folder)).parent.as_posix()
+            run("mcopy", "-i", image, "-s", "-Q", "-m", one, f"::{target}")
     return image
 
 

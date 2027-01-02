@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -23,6 +24,7 @@ import phone_image
 from boot_image import board_name, check, parse, unpack
 from boot_layout import encode_adt, read_adt
 from build import ROOT
+from qemu import volume
 
 MISSING = not_in_path("dtc", "mformat", "mcopy")
 SPAN, VIRTUAL = 0x1234567, 0xfffffff007004000
@@ -59,6 +61,24 @@ class PhoneImage(unittest.TestCase):
                  "synthetic": True, **options}
         return phone_image.build(self.folder, **given)
 
+    def test_volume(self):
+        """It may not depend on the file system, the time or what mformat leaves in the program of the first sector."""
+        files = {"EFI/b": b"1", "EFI/UniXNU/c": b"2" * 5000, "EFI/UniXNU/a": b"3", "EFI/a": b""}
+        made = []
+        for turn, names in enumerate((list(files), list(files)[::-1])):
+            folder = self.folder / f"files{turn}"
+            for name in names:
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_bytes(files[name])
+            made.append(volume(folder, self.folder / f"volume{turn}").read_bytes())
+            self.assertEqual(phone_image.unpack_payload(made[-1]), files)
+            self.assertFalse(any(made[-1][62:510]))
+            self.assertEqual(made[-1][510:512], b"\x55\xaa")
+            time.sleep(2.1 * (1 - turn))   # FAT counts in steps of two seconds.
+        self.assertEqual(*made)
+        with self.assertRaises(FileNotFoundError):
+            volume(self.folder / "missing", self.folder / "none")
+
     def refuse(self, reason, **options):
         with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
             self.build(**options)
@@ -75,7 +95,11 @@ class PhoneImage(unittest.TestCase):
     def test_contents(self):
         """Everything again, this time from the description of the formats and without the code of the tool."""
         image, report = self.build()
-        self.assertEqual(image, self.build()[0], "the same inputs gave another image")
+        again = self.build()[0]
+        if image != again:
+            one, other = (unpack(parse(made).parts["kernel"].data)[1] for made in (image, again))
+            self.fail("the same inputs gave another image, which differs at "
+                      f"{[hex(at) for at, pair in enumerate(zip(one, other)) if len(set(pair)) > 1][:20]}")
         self.assertEqual(image[:8], b"ANDROID!")
         size, ramdisk, system, header = struct.unpack_from("<4I", image, 8)
         self.assertEqual((ramdisk, system, header, struct.unpack_from("<I", image, 40)[0]), (0, 0, 1584, 4))
