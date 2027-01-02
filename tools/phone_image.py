@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+"""Make the image for a temporary start of the phone. This only reads and writes files of this computer (B3).
+
+usage: phone_image.py LAYOUT KERNEL OUTPUT --report FILE [--firmware FILE] [--args LINE] [--synthetic]
+
+LAYOUT is the folder that tools/boot_layout.py made, and FILE what tools/prelink_check.py printed about KERNEL. OUTPUT
+is a new folder outside of the repository. It gets boot.img and image.json, which lists where every part is. The image
+has the firmware of tools/firmware.py with a FAT volume behind it. Every part is read back from the finished image
+before the folder appears. tools/phone.toml has the limits of the boot loader.
+
+--synthetic is for made-up layouts. tools/preflight.py refuses such an image. Needs mtools and dtc.
+"""
+import argparse
+import gzip
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zlib
+
+from boot_image import board_name, check, firmware_volume, parse, unpack
+from boot_layout import SIDECARS, add_handles, read_adt
+from kernel_boot import CONFIG, check_report, mebibytes
+from preflight import SYNTHETIC
+from qemu import volume
+from tree import BOARD_DTS, ROOT, compile_dts, require
+from unixnu.util import Error
+
+FACTS = ROOT / "tools/phone.toml"
+FIRMWARE = ROOT / "build/uefi/MADRID_PHONE.fd"
+PAGE, BLOCK = 4096, 2 << 20
+# PHONE_IMAGE in package/uefi/MadridPkg/Include/PhoneBoot.h, behind the 64 bytes of the ARM64 header
+RECORD, MAGIC, VERSION = struct.Struct("<8s2I2Q4I2Q"), b"MDRPHONE", 1
+UEFI_MEMORY = 64 << 20                # PcdSystemMemoryUefiRegionSize
+ARGUMENTS = "-v debug=0x14e"
+ROOT_FOLDER = "EFI/UniXNU"
+
+
+def up(value, step=PAGE):
+    return -(-value // step) * step
+
+
+def digest(data):
+    return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+
+
+def record(firmware):
+    """The fields of the record, or None for another firmware such as the one for QEMU."""
+    if len(firmware) < 64 + RECORD.size:
+        return None
+    magic, version, *rest = RECORD.unpack_from(firmware, 64)
+    names = ("firmware", "payload_offset", "payload_bytes", "crc32", "width", "height", "stride", "dram_base",
+             "dram_bytes")
+    return dict(zip(names, rest)) if (magic, version) == (MAGIC, VERSION) else None
+
+
+def check_firmware(firmware):
+    found = record(firmware)
+    require(found, "this is not the firmware for the phone, MADRID_PHONE.fd")
+    require(found.pop("firmware") == len(firmware), "the firmware is cut off or has something behind it")
+    require(not any(found.values()), "the firmware has a payload already")
+    firmware_volume(firmware)
+
+
+def check_layout(layout, tree, kernel, report, facts, synthetic):
+    """The layout has to be about this kernel and this phone, and the device tree the one that it describes."""
+    require(layout["kind"] == ("synthetic" if synthetic else "handoff"), "layout kind and --synthetic disagree")
+    require(layout["adt_sha256"] == sha256(tree).hexdigest(), "kernel.macho.adt does not belong to layout.json")
+    nodes = read_adt(tree)
+    require(add_handles(nodes) == nodes, "kernel.macho.adt lacks AAPL,phandle, take the one of tools/boot_layout.py")
+    span, base = check_report(kernel, report, tree)
+    rows = layout["ranges"]
+    require((rows["kernel"]["size"], layout["kernel_virtual"]) == (span, base), "the layout is for another kernel")
+    require(not SIDECARS.keys() & rows.keys(), "the layout has more files than a kernel and its device tree")
+    for name, place in (("screen", layout["framebuffer"]), ("log", rows["log"])):
+        for key, value in facts[name].items():
+            require(place[key] == value, f"{name}.{key} is {place[key]:#x} in the layout and {value:#x} on the phone")
+
+
+def place(unpacked, layout, facts):
+    """Where the boot loader and the firmware put things. All of it has to be in one range of the layout for them."""
+    start = facts["buffer"] + facts["text_offset"]
+    end = facts["buffer"] + facts["buffer_size"]
+    tree = end - facts["device_tree"]
+    ramdisk = tree - up(facts["ramdisk"])
+    require(start + unpacked <= ramdisk, f"unpacked, the image has {unpacked} bytes. "
+            f"The boot loader has room for {ramdisk - start}")
+    memory = up(start + unpacked, BLOCK)
+    require(memory + UEFI_MEMORY <= tree, "there is no room for the memory of the firmware behind the image")
+    require(any(row["base"] <= start and memory + UEFI_MEMORY <= row["base"] + row["size"]
+                for name, row in layout["ranges"].items() if name.startswith("firmware[")),
+            f"no firmware range of the layout has {start:#x} to {memory + UEFI_MEMORY:#x}")
+    return {"image": {"base": start, "size": unpacked}, "firmware_memory": {"base": memory, "size": UEFI_MEMORY},
+            "device_tree": {"base": tree, "size": facts["device_tree"]}, "unpacked_limit": ramdisk - start}
+
+
+def payload(files):
+    """A FAT volume with these files."""
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        for name, data in files.items():
+            path = folder / "files" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        size = mebibytes(sum(map(len, files.values())))
+        return volume(folder / "files", folder / "volume", size).read_bytes()
+
+
+def unpack_payload(data):
+    """Every file of a FAT volume, by name."""
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        (folder / "volume").write_bytes(data)
+        (folder / "files").mkdir()
+        subprocess.run(["mcopy", "-i", folder / "volume", "-s", "-n", "::/*", folder / "files"], check=True,
+                       capture_output=True, text=True, env={**os.environ, "MTOOLS_SKIP_CHECK": "1"})
+        return {path.relative_to(folder / "files").as_posix(): path.read_bytes()
+                for path in sorted((folder / "files").rglob("*")) if path.is_file()}
+
+
+def join(firmware, disk, screen, dram):
+    """The firmware with the payload behind it, as the boot loader unpacks it."""
+    data = bytearray(firmware + disk)
+    struct.pack_into("<Q", data, 16, len(data))
+    RECORD.pack_into(data, 64, MAGIC, VERSION, len(firmware), len(firmware), len(disk), zlib.crc32(disk),
+                     screen["width"], screen["height"], screen["stride"], dram["base"], dram["size"])
+    return bytes(data)
+
+
+def android(kernel, cmdline):
+    """Version 4 without a ramdisk or a signature and without a release, like the image that Xiaomi ships."""
+    head = struct.pack("<8s4I16xI1536sI", b"ANDROID!", len(kernel), 0, 0, 1584, 4, cmdline.encode("ascii"), 0)
+    return head.ljust(PAGE, b"\0") + kernel.ljust(up(len(kernel)), b"\0")
+
+
+def read_back(image, firmware, files, dram, facts, cmdline):
+    """Take the finished image apart without using anything from its making, and compare it with the inputs."""
+    report = check(image, board_name(), facts["partition"])
+    require((report["header_version"], report["cmdline"]) == (facts["header_version"], cmdline), "the header is wrong")
+    require(report["parts"].keys() == {"kernel"}, "the image has more than a kernel")
+    load, data, _ = unpack(parse(image).parts["kernel"].data)
+    require(load == facts["text_offset"], "the image states another place than the boot loader uses")
+    found = record(data)
+    require(found and found["firmware"] == found["payload_offset"] == len(firmware)
+            and found["payload_bytes"] == len(data) - len(firmware), "the record of the image is wrong")
+    require({key: facts["screen"][key] for key in ("width", "height", "stride")}
+            == {key: found[key] for key in ("width", "height", "stride")}, "the record has another screen")
+    require((found["dram_base"], found["dram_bytes"]) == (dram["base"], dram["size"]), "the record has another bank")
+    clean = bytearray(data[:len(firmware)])
+    clean[16:24], clean[64:64 + RECORD.size] = firmware[16:24], firmware[64:64 + RECORD.size]
+    require(clean == firmware, "the firmware changed on its way into the image")
+    disk = data[len(firmware):]
+    require(zlib.crc32(disk) == found["crc32"], "the payload has another checksum than the record")
+    require(unpack_payload(disk) == files, "the files of the payload differ")
+    report["record"] = found
+    report["payload"] = {name: digest(content) for name, content in files.items()}
+    return report
+
+
+def build(folder, kernel, prelinked, firmware, facts, args=ARGUMENTS, synthetic=False):
+    """The image and its report."""
+    layout = json.loads((folder / "layout.json").read_text("utf8"))
+    tree = (folder / "kernel.macho.adt").read_bytes()
+    check_firmware(firmware)
+    check_layout(layout, tree, kernel, prelinked, facts, synthetic)
+    require(re.fullmatch(r"[ !#-\[\]-~]{1,1000}", args), "the boot arguments need up to 1000 plain characters")
+    files = {f"{ROOT_FOLDER}/Payloads/kernel.macho": kernel, f"{ROOT_FOLDER}/Payloads/kernel.macho.adt": tree,
+             f"{ROOT_FOLDER}/unixnu.toml": CONFIG.format(args=args).encode("ascii")}
+    cmdline = SYNTHETIC if synthetic else ""
+    unpacked = join(firmware, payload(files), facts["screen"], layout["dram"])
+    memory = place(len(unpacked), layout, facts)
+    image = android(gzip.compress(unpacked, 9, mtime=0) + compile_dts(BOARD_DTS), cmdline)
+    report = read_back(image, firmware, files, layout["dram"], facts, cmdline)
+    return image, {"kind": layout["kind"], "release": facts["release"], "source": layout["source"], **report,
+                   "arguments": args, "memory": memory, "dram": layout["dram"], "window": layout["window"]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("layout", type=Path)
+    parser.add_argument("kernel", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--report", type=Path, required=True, help="the output of tools/prelink_check.py")
+    parser.add_argument("--firmware", type=Path, default=FIRMWARE, help="the image of tools/firmware.py")
+    parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
+    parser.add_argument("--synthetic", action="store_true", help="only for made-up layouts")
+    options = parser.parse_args()
+    output = options.output.resolve()
+    try:
+        require(not output.is_relative_to(ROOT) and not output.exists(),
+                "choose a new directory outside the repository")
+        image, report = build(options.layout, options.kernel.read_bytes(),
+                              json.loads(options.report.read_text("utf8")), options.firmware.read_bytes(),
+                              tomllib.loads(FACTS.read_text("utf8")), options.args, options.synthetic)
+        with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+            stage = Path(folder) / "image"
+            stage.mkdir()
+            (stage / "boot.img").write_bytes(image)
+            (stage / "image.json").write_text(json.dumps(report, indent=2) + "\n", "utf8")
+            stage.rename(output)
+    except (OSError, ValueError, LookupError, Error, subprocess.CalledProcessError) as error:
+        sys.exit(f"{error}\n{getattr(error, 'stderr', None) or ''}".strip())
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

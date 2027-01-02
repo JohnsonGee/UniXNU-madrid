@@ -100,7 +100,7 @@ window_size − 32 MiB 尾部 − 16 KiB 启动参数 − ADT − 各随附文�
 | 使用处 | 上限 | 依据 |
 | --- | --- | --- |
 | QEMU 虚拟板 | 503,234,560 字节 | [虚拟板](virtual-board.md)的窗口定为 512 MiB，没有其他随附文件，给 ADT 留 64 KiB。现在的 ADT 约 11 KiB |
-| 手机 | **未知** | 要等 B2 取得真实交接数据，再由 B3 确定窗口和随附文件 |
+| 手机 | **未知** | [B3 的工具](phone-image.md)按布局文件里的窗口核对。真实窗口要等从手机读到内存段 |
 
 M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.py) 写的是第一行的值。它大于 `loader_span` 的 254 MiB，所以在虚拟板上真正起限制作用的是后者。窗口取 512 MiB 是为了给 XNU 留出可用内存，是否够用要由 K5 确认。[测试](../tests/test_prelink.py)用虚拟板的窗口、ADT 长度和 `boot_layout.py` 的放置顺序重新计算它。
 
@@ -113,7 +113,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 - 只覆盖 `DarwinBoot` 对内核文件的检查。窗口、ADT 和随附文件由 [boot_layout.py](../tools/boot_layout.py) 和 K5 核对。
 - 真实的 V57AP 组件满足第 3 至 7 条，但当时的原生内核是合成的。工具误拒正式镜像时应先查明原因，不要直接放宽。
 
-后续打包（B3）应确认启动载荷报告里的 `kernel_sha256` 等于这里的 `sha256`。启用 `panic_screen` 或 `entry_probe_reset_delay` 后，UniXNU 会改写载荷中的内核副本，`payload_kernel_sha256` 随之不同，本工具的结论不适用于改写后的副本。
+[打包手机镜像](phone-image.md)时会核对内核的 SHA-256 等于这里的 `sha256`。改用 UniXNU 的打包步骤时，应确认启动载荷报告里的 `kernel_sha256` 等于它。启用 `panic_screen` 或 `entry_probe_reset_delay` 后，UniXNU 会改写载荷中的内核副本，`payload_kernel_sha256` 随之不同，本工具的结论不适用于改写后的副本。
 
 ## V57AP 核对结果
 

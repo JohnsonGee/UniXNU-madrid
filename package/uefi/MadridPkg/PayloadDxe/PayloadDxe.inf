@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = PayloadDxe
+  FILE_GUID      = 8D4F7A1B-26C3-4E95-B0D8-73A9E1C5642F
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = PayloadEntry
+
+[Sources]
+  PayloadDxe.c
+
+[Packages]
+  MadridPkg/MadridPkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  HobLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gMadridPhoneGuid
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+
+[Depex]
+  TRUE

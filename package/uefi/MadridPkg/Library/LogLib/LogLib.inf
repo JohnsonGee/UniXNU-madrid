@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = LogLib
+  FILE_GUID      = 3D6B0A52-7E1F-4C39-8B60-15F4A2C97D08
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS  = SerialPortLib
+  CONSTRUCTOR    = SerialPortInitialize
+
+[Sources]
+  LogLib.c
+
+[Packages]
+  MadridPkg/MadridPkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  HobLib
+
+[Guids]
+  gMadridPhoneGuid

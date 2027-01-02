@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+# What the boot loader of the phone does with a boot image, read from its code and its memory map. Nothing here was
+# measured on a running phone. docs/phone-image.md has the sources.
+release = "OS4.0.37.0.XEOCNXM"
+header_version = 4
+partition = 0x6000000         # size of boot_a and boot_b
+
+# A kernel is unpacked into this buffer. The ramdisk of vendor_boot and the device tree get the end of the same buffer.
+buffer = 0xc7800000
+buffer_size = 0x10000000
+text_offset = 0x80000
+ramdisk = 76163939
+device_tree = 0x200000
+
+# The picture that is on the screen when the kernel starts, as BGRX8888
+[screen]
+base = 0xf8c60000
+size = 0x2b00000
+width = 1208
+height = 2624
+stride = 4832
+
+# The console in the ramoops region. Android shows it after the next start as /sys/fs/pstore/console-ramoops-0.
+[log]
+base = 0x82e60000
+size = 0x100000

@@ -132,8 +132,8 @@ def check_phone():
             "the tree of the phone has a device switched on")
 
 
-def check_kernel(data, report, tree):
-    """Only the image that prelink_check.py passed may start, and it has to fit."""
+def check_report(data, report, tree):
+    """Only the image that prelink_check.py passed may start. Returns the size that it has in memory and its address."""
     require(type(report) is dict and report.get("result") == "passed", "the report has no result \"passed\"")
     require(report.get("sha256") == sha256(data).hexdigest(), "the report is about another kernel")
     try:
@@ -141,11 +141,17 @@ def check_kernel(data, report, tree):
         names = {row["id"] for row in report["components"]}
     except (LookupError, TypeError, ValueError):
         raise ValueError("the report lacks span, virtual_base or components") from None
-    require(0 < span <= MAX_SPAN, f"the kernel needs {span} bytes, this board has {MAX_SPAN}")
-    require(len(tree) <= TREE, "the device tree is too large")
     chosen = boot_layout.read_adt(tree)["/chosen"]
     for name, key in NEEDED.items():
         require(name not in names or key in chosen, f"{name} panics without /chosen/{key}")
+    return span, base
+
+
+def check_kernel(data, report, tree):
+    """The same, and it has to fit into the virtual board."""
+    span, base = check_report(data, report, tree)
+    require(0 < span <= MAX_SPAN, f"the kernel needs {span} bytes, this board has {MAX_SPAN}")
+    require(len(tree) <= TREE, "the device tree is too large")
     return base
 
 

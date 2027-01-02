@@ -9,11 +9,14 @@ on:
       - feeds.toml
       - os-profiles/**
       - package/uefi/**
+      - tests/phone_board.py
       - tests/test_firmware.py
       - tests/test_handoff.py
+      - tests/test_phone_firmware.py
       - tests/handoff/**
       # The tests use most of the tools through each other, from the device tree to the boot log.
       - tools/*.py
+      - tools/*.toml
       - unixnu.lock
   pull_request:
     paths: *paths
@@ -36,7 +39,7 @@ jobs:
       - run: echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
       - run: python3 tools/setup.py
       - run: python3 tools/firmware.py --setup --twice
-      - run: python3 tools/check.py firmware
+      - run: python3 tools/check.py firmware phone_firmware
         env:
           MDR_FIRMWARE: ${{ github.workspace }}/build/uefi/MADRID_QEMU.fd
       - run: python3 tests/test_handoff.py -v

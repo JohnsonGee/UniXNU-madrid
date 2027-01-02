@@ -32,12 +32,12 @@
 | 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
 | GPU | [公共仓库](https://github.com/JohnsonGee/UniXNU-sm8975-common)里已有启动和命令提交 | 在本仓库接入 |
 | 构建输入 | [核对了 2,074 项板级属性](docs/stock-diff.md)、[原厂设备树和 40 个充电模块的摘要](docs/firmware-inputs.md) | 复验其余 V57AP 组件，补齐两份信任缓存的摘要 |
-| 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用合成布局[生成并回读 Apple 设备树](docs/boot-layout.md) | 确认 DRAM 范围、动态分配结果和帧缓冲 |
-| UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断 | 在 QEMU 中给 XNU 加上磁盘 |
-| 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
+| 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用合成布局[生成并回读 Apple 设备树](docs/boot-layout.md) | [从手机读取](docs/phone-image.md#还缺什么) DRAM 范围和动态分配结果 |
+| UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断；[手机用的固件](docs/phone-image.md)在按手机地址搭的虚拟机里通过 | 在 QEMU 中给 XNU 加上磁盘，在手机上验证固件 |
+| 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 确认引导程序支持临时启动（B4） |
 | 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置 | 拆开范围表和切换凭据（S5.3），编写安装工具 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全；[预链接后在 QEMU 中启动](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)，匹配到板级服务 | 生成临时启动镜像（B3），在 QEMU 中[挂载系统卷](docs/roadmap.md#m3-存储与系统启动)（S4.1） |
+| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全；[预链接后在 QEMU 中启动](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)，匹配到板级服务；[能离线生成启动镜像](docs/phone-image.md)，用合成布局验证 | 用手机读数生成真机镜像（B3.3），在 QEMU 中[挂载系统卷](docs/roadmap.md#m3-存储与系统启动)（S4.1） |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
@@ -72,7 +72,7 @@ python3 tools/check.py    # 编译并运行全部测试
 | [`package/touch`](docs/touch.md) | 双屏触控 |
 | [`package/charging`](docs/charging.md) | 充电策略和原厂模块的运行环境 |
 | [`package/iokit`](package/iokit) | 外设、电池和触控服务已链接进 XNU，运行测试使用模拟环境 |
-| [`package/uefi`](docs/testing.md) | UEFI 平台，目前只有给 QEMU 的 |
+| [`package/uefi`](docs/testing.md) | UEFI 平台，给 QEMU 和手机各一份 |
 | [`dts`](dts) | 设备树 |
 | [`tools`](tools)、[`tests`](docs/testing.md) | 生成、核对和测试 |
 

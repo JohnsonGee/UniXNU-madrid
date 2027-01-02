@@ -61,6 +61,16 @@ class Preflight(unittest.TestCase):
     def names(self):
         return [f"{group}.{key}" for group, entries in self.record.items() for key in entries]
 
+    def test_image_from_a_made_up_layout(self):
+        """tools/phone_image.py marks such an image. It is for QEMU and names memory that the phone may not have."""
+        for cmdline, found in (("log=1 synthetic=1", 1), ("log=1 synthetic=10", 0)):
+            data = made.image(cmdline=cmdline)
+            (self.folder / "boot.img").write_bytes(data)
+            self.record["image"]["sha256"] = hashlib.sha256(data).hexdigest()
+            with self.subTest(cmdline):
+                self.assertEqual(len(self.problems()), found)
+                self.assertEqual("made-up memory layout" in " ".join(self.problems()), bool(found))
+
     def test_complete_record(self):
         self.assertEqual(self.problems(), [])
 

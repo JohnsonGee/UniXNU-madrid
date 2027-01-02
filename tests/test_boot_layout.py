@@ -307,7 +307,7 @@ class Layout(unittest.TestCase):
         self.assertEqual(rows["RAMDisk"]["size"], 2 * PAGE)
         self.assertEqual(report["top_of_kernel_data"], TREE + 4 * PAGE)
 
-    def test_additional_bank_must_be_entirely_reserved(self):
+    def test_second_bank(self):
         extra = ("cache", {"reg": wide(PAGE, PAGE)}, [])
         banks = memory(wide(PAGE, PAGE, BANK, CAPACITY))
         found = inventory(blob(extra, nodes=[banks]))
@@ -317,8 +317,42 @@ class Layout(unittest.TestCase):
         self.assertEqual(report["dram"]["base"], BANK)
         self.assertEqual(report["ranges"]["fixed[0]"]["base"], PAGE)
         self.assertEqual(report["window"]["base"] + report["window"]["size"], log["base"])
-        more = memory(wide(PAGE, 2 * PAGE, BANK, CAPACITY))
-        self.reject("contiguous", found=inventory(blob(extra, nodes=[more])))
+        self.assertEqual([bank["base"] for bank in report["banks"]], [BANK])
+        # A page that is left over in the other bank may hold the log. XNU only hears about the bank of its window.
+        found = inventory(blob(extra, nodes=[memory(wide(PAGE, 2 * PAGE, BANK, CAPACITY))]))
+        plan = {**self.plan, "dynamic": [], "log": {**log, "base": 2 * PAGE}}
+        report, data = build(found, plan)
+        self.assertEqual([bank["base"] for bank in report["banks"]], [BANK, PAGE])
+        self.assertEqual(report["dram"], report["banks"][0])
+        self.assertEqual(struct.unpack("<Q", read_adt(data)["/chosen"]["dram-base"]), (BANK,))
+        for base, reason in ((PAGE, "overlaps"), (3 * PAGE, "outside DRAM")):
+            self.reject(reason, found=found, **{**plan, "log": {**log, "base": base}})
+
+    def test_banks_read_from_the_phone(self):
+        """The stock tree has an empty place for DRAM. Only readings in the plan fill it, and they pass all checks."""
+        cache = ("cache", {"reg": wide(PAGE, PAGE)}, [])
+        found = inventory(blob(cache, nodes=[memory(wide(0, 0, PAGE, PAGE))]))
+        plan = {**self.plan, "dynamic": []}
+        low = {"source": "reading, line 1", "base": 4 * PAGE, "size": 4 * PAGE}
+        high = {"source": "reading, line 2", "base": BANK, "size": CAPACITY}
+        self.reject("empty DRAM placeholder", found=found, **plan)
+        report, data = build(found, {**plan, "bank": [low, high]})
+        self.assertEqual([(bank["source"], bank["base"]) for bank in report["banks"]],
+                         [("bank[1] (reading, line 2)", BANK), ("bank[0] (reading, line 1)", 4 * PAGE)])
+        self.assertEqual(struct.unpack("<Q", read_adt(data)["/chosen"]["dram-size"]), (CAPACITY,))
+        self.assertIn("/memory", next(iter(found.unknown)))   # build() leaves its input alone
+        for rows, reason in (([], "expected a list"), ({}, "expected a list"), ([low], "window outside"),
+                             ([high, {**low, "base": BANK + CAPACITY - PAGE}], "overlaps"),
+                             ([high, {**low, "base": PAGE}], "overlaps"), ([high, high], "overlaps"),
+                             ([{**high, "size": CAPACITY - 1}], "whole"), ([{**high, "source": ""}], "source"),
+                             ([{"base": BANK, "size": CAPACITY}], "missing"),
+                             ([{**high, "base": 0}], "invalid")):
+            with self.subTest(rows=rows):
+                self.reject(reason, found=found, **{**plan, "bank": rows})
+        # A tree that names its memory must not be overruled, and no other gap is filled this way.
+        self.reject("no single empty", bank=[high])
+        other = replace(found, unknown={**found.unknown, "/memory@1": "memory without reg"})
+        self.reject("memory without reg", found=other, **{**plan, "bank": [high]})
 
     def test_no_output_for_invalid_or_unlabelled_input(self):
         with tempfile.TemporaryDirectory() as out:
@@ -335,7 +369,7 @@ class Layout(unittest.TestCase):
 
     def test_unresolved_or_fragmented_dram(self):
         with patch("boot_layout.generate_adt") as encoder:
-            for ram in (wide(0, 0), wide(0, 0, BANK, CAPACITY), wide(BANK, CAPACITY, 2 * BANK, PAGE),
+            for ram in (wide(0, 0), wide(0, 0, BANK, CAPACITY), wide(BANK, CAPACITY // 8, 2 * BANK, CAPACITY),
                         wide(BANK + 1, CAPACITY), wide(BANK, CAPACITY - 1)):
                 with self.subTest(ram=ram):
                     self.reject("DRAM", found=inventory(blob(nodes=[memory(ram)])))
@@ -380,10 +414,17 @@ class Layout(unittest.TestCase):
         self.reject("overlaps", log={**self.plan["log"], "base": self.plan["framebuffer"]["base"]})
 
     def test_fixed_and_dynamic_guards(self):
-        for location in (ARGS, TREE, BANK + 0x20200000, BANK + 0x30000000):
+        for location in (ARGS, TREE, BANK + 0x20200000):
             extra = Region("also occupied", "fixed", location, 1)
             with self.subTest(location=location):
                 self.reject("overlaps", found=replace(self.found, fixed=[*self.found.fixed, extra]))
+        # Two reservations may meet inside a page. What is next to them may not.
+        extra = Region("neighbour", "fixed", BANK + 0x300050d0, 1)
+        found = replace(self.found, fixed=[*self.found.fixed, extra])
+        report, _ = build(found, self.plan)
+        self.assertEqual(report["ranges"]["fixed[2]"]["protected_base"], BANK + 0x30004000)
+        for base in (BANK + 0x30000000, BANK + 0x30004000):
+            self.reject("overlaps", found=found, log={**self.plan["log"], "base": base})
         self.reject("outside known", found=replace(self.found, fixed=[Region("out", "fixed", BANK - PAGE, PAGE)]))
         self.reject("no base", found=replace(self.found, fixed=[Region("unknown", "fixed", None, PAGE)]))
         request = self.found.dynamic[0]
@@ -440,6 +481,31 @@ class Layout(unittest.TestCase):
         self.assertEqual(report["window_remaining"], 32 << 20)
         with self.assertRaisesRegex(ValueError, "one block"):
             build(found, {**plan, "sidecars": {"TrustCache": 32, "RAMDisk": room + 1}})
+
+    def test_reservations_for_the_screen_and_the_log(self):
+        """The phone reserves the memory of its picture and of the console log. Only these two uses may take them."""
+        log, screen = BANK + 0x3e000000, self.plan["framebuffer"]
+        ramoops = ("ramoops-region", {"compatible": b"ramoops\0", "reg": wide(log, 2 * PAGE)}, [])
+        splash = ("splash_region", {"reg": wide(screen["base"], screen["size"])}, [])
+        plan = {**self.plan, "dynamic": [], "log": {**self.plan["log"], "base": log, "size": PAGE}}
+
+        def found(*nodes):
+            return inventory(blob(*nodes, nodes=[memory(wide(BANK, CAPACITY))]))
+
+        both = found(ramoops, splash)
+        report, _ = build(both, plan)
+        rows = report["ranges"]
+        self.assertEqual((rows["log"]["base"], rows["framebuffer"]["base"]), (log, screen["base"]))
+        self.assertEqual({rows[f"fixed[{i}]"]["base"] for i in range(2)}, {log, screen["base"]})
+        for reason, inputs, changes in (
+                ("overlaps", found(("other", ramoops[1] | {"compatible": b"other\0"}, []), splash), {}),
+                ("overlaps", found(ramoops, ("other", splash[1], [])), {}),
+                ("overlaps", both, {"log": {**plan["log"], "base": log + PAGE, "size": 2 * PAGE}}),
+                ("overlaps", both, {"log": {**plan["log"], "base": screen["base"]}}),
+                ("overlaps", both, {"firmware": [{"source": "test", "base": log, "size": PAGE}]}),
+                ("overlaps", both, {"firmware": [{"source": "test", "base": screen["base"], "size": PAGE}]})):
+            with self.subTest(changes=changes):
+                self.reject(reason, found=inputs, **{**plan, **changes})
 
     def test_framebuffer_limits(self):
         for change in ({"format": "RGB"}, {"stride": 3196}, {"stride": 3329}, {"height": 0}, {"width": True},
