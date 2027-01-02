@@ -224,7 +224,8 @@ class BoardFacts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.device, cls.soc, cls.generated = board_tree(), soc_tree(), board.OUTPUT.read_bytes()
-        # Synthetic stock inputs contain just the three public windows. Board descriptions leave them disabled.
+        # Synthetic stock inputs contain just the public windows and reserved areas.
+        # Board descriptions leave them disabled.
         def copy(node):
             props = {k: v for k, v in node.properties.items() if k in ("reg", "compatible", "#iommu-cells")}
             return node.name, props, []
@@ -250,14 +251,15 @@ class BoardFacts(unittest.TestCase):
 
     def test_shared_region_drift(self):
         for i, row in enumerate(self.stock.fixed):
+            name = row.compatible[0] if row.compatible else row.source.rsplit("/", 1)[1].removesuffix(":reg[0]")
             changed = list(self.stock.fixed)
             changed[i] = replace(row, size=row.size - 1)
-            with self.subTest(source=row.source), self.assertRaisesRegex(ValueError, row.compatible[0]):
+            with self.subTest(source=row.source), self.assertRaisesRegex(ValueError, name):
                 check_board(replace(self.stock, fixed=changed), self.device, self.soc, self.generated)
             for changed in (self.stock.fixed[:i] + self.stock.fixed[i + 1:], [*self.stock.fixed, row],
                             [replace(r, source="/reserved-memory/moved:reg[0]") if r is row else r
                              for r in self.stock.fixed]):
-                with self.subTest(source=row.source), self.assertRaisesRegex(ValueError, row.compatible[0]):
+                with self.subTest(source=row.source), self.assertRaisesRegex(ValueError, name):
                     check_board(replace(self.stock, fixed=changed), self.device, self.soc, self.generated)
 
     def test_driver_windows(self):

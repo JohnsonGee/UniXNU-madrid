@@ -60,10 +60,10 @@ mdr_adsp_close(&service);             // 返回 false 就再调用一次，返�
 
 ## 接进内核还缺什么
 
-- **保留区的地址。** 它们在原厂设备树里，还没有导入 [stock.dtsi](../dts/stock.dtsi)，要在有原厂文件的电脑上运行 [import_stock.py](../tools/import_stock.py)。
+- **保留区的地址。** 已经导入 [stock.dtsi](../dts/stock.dtsi)：程序用 `adspslpi_mem`（95 MiB），设备树用 `q6_adsp_dtb_mem`（512 KiB）。还没有代码把它们交给 `owner`。
 - **固件文件。** 它们在手机的固件分区里，要先能读存储（S3）。开发时可以从[官方包](vendor-parts.md#固件)取出同样的文件。仓库不包含固件。
 - **IOKit 一侧。** 线程、看门狗中断、临时映射保留区。`owner` 里的 `load` 每次返回前必须撤销映射，因为 ADSP 启动后再访问会出错。
-- **具体的服务。** [播放和录音](audio.md)已经接上，但还不知道手机用哪些接口。传感器是 A3.1，见[任务清单](roadmap.md)。
+- **具体的服务。** [播放和录音](audio.md)已经接上，[手机用的接口](audio-hardware.md)还没有填进去。传感器是 A3.1，见[任务清单](roadmap.md)。
 
 ## 怎样验证
 

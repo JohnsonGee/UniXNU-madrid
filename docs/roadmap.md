@@ -57,7 +57,7 @@
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
 | F1 | 已验 | 从设备树生成板级数据 | — | 设备 / 主机 | `board` 能复现生成表，拒绝不兼容的引脚、电压和意外启用的节点 |
-| F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,268 项无差异；合成改动、缺项、重复项能定位到外设 |
+| F2 | 已验 | [原厂资料版本对照](stock-diff.md) | F1 | 设备 / 主机 | OS4.0.37.0.XEOCNXM 同版 2,349 项无差异；合成改动、缺项、重复项能定位到外设 |
 | F3 | 已验 | [核对本地构建所需的系统组件和固件](firmware-inputs.md) | F1 | 设备 / 主机 | 按[清单](../proprietary-files.txt)列出来源、用途和受影响功能；原厂 41 项摘要匹配。Apple 侧只用合成样本测试，未固定摘要的输入不能通过 |
 | B2.1 | 已验 | [清点 DRAM、固定和动态保留区](memory-map.md) | F1 | 设备 / 主机 | 逐段记录来源、用途和对齐，APPS SMMU 窗口一致。主 DRAM 和 12 项动态请求的落点未知 |
 | B2 | 已验 | [生成启动内存图和 Apple 设备树](boot-layout.md) | B2.1 | 设备 / 主机 | 合成布局回读通过，每个中断都能按 `AAPL,phandle` 找到控制器；内核、帧缓冲、启动参数、固件和日志区无冲突。重叠、溢出或范围未知时拒绝生成，当前原厂树因 DRAM 占位被拒绝 |
@@ -186,7 +186,7 @@
 | A0 | 已验 | 功放与马达上电和识别 | H1 | 设备 / 模拟 | `chip_bus` 验证三颗功放和马达身份、共享电源与失败回滚 |
 | A1.1 | 已验 | [GLINK 上的 QRTR 消息和服务发现](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md#messages-and-services) | — | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53272085041/job/164974864012)：`qrtr` 覆盖服务上线、下线、畸形报文、队列满和重连；重试不会重复交付。没有和原厂模块对照，也没有连过真的处理器 |
 | A1 | 已验 | [板级 ADSP 启停和服务重连](adsp.md) | A1.1、B2 | 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53274616723/job/164983025164)：`adsp_service` 验证固件范围、就绪超时和异常重启；旧服务失效，供电与保留区安全释放。还没有接进内核，没有装载过真的固件 |
-| A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53278896509/job/164996788815)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。三条路的硬件接口还没有查到，所以都不能启动，也没有和原厂固件对照过 |
+| A2.1 | 已验 | [AudioReach 播放和录音路由](audio.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53278896509/job/164996788815)：`audio_service` 让已知波形经模拟的 ADSP 回环，逐个采样核对声道和采样率；填不满时静音，停止后不再调用旧回调。三条路的[硬件接口](audio-hardware.md)已经从官方包查到，还没有填进代码，所以都不能启动，也没有和原厂固件对照过 |
 | A2.2 | 可接 | 马达脉冲、取消与停止 | A0 | 设备 / 模拟 | 模拟时钟下按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
 | A2 | 等待 | 触觉与音频联测 | A2.2、A2.3 | 设备 / 真机 | 按键振动、媒体播放和录音可共存；来电或取消后不会持续振动 |

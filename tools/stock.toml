@@ -13,6 +13,8 @@ nodes = [
     # Memory that the firmware shares, mailbox and hardware locks
     "/reserved-memory/aop_cmd_db_region@81c60000", "/reserved-memory/smem_region@82700000",
     "/soc/qcom,ipcc@1106000", "/soc/syscon@3ad3000",
+    # Memory of the audio processor, for its code and for its device tree
+    "/reserved-memory/adspslpi_region@a1400000", "/reserved-memory/q6_adsp_dtb_region@a1380000",
     # Wrappers of the serial buses
     "/soc/geniqup@8c0000", "/soc/geniqup@ac0000", "/soc/geniqup@19c0000", "/soc/geniqup@1ac0000",
     # Storage
@@ -46,6 +48,9 @@ nodes = [
     # Processors with their own firmware
     "/soc/remoteproc-mss@04000000", "/soc/remoteproc-adsp@07000000", "/soc/remoteproc-cdsp@26300000",
     "/soc/remoteproc-soccp@a0480000", "/soc/spf_core_platform",
+    # Sound: memory shared with the ADSP, pins to the amplifiers and the two that switch on the microphones
+    "/soc/spf_core_platform/qcom,msm-audio-ion", "/soc/spf_core_platform/pri_tdm_pinctrl",
+    "/soc/cdc_dmic_enable_pinctrl",
     # Two interconnects with clocks of their own
     "/soc/interconnect@f00000", "/soc/interconnect@16c0000",
     # Touch, haptic motor, speaker amplifiers and charge pump
