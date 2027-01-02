@@ -14,7 +14,7 @@
 | Python、测试，第一次参与 | T1.1 给 Goodix 信息列表补边界用例 | [现有用例](../tests/test_touch_protocol.py) · `python3 tools/check.py touch_protocol` |
 | 存储、安装 | I1.2 安装预演，模拟每一步中断后的恢复 | [安装设计](install.md) · [Android 一侧的工具](install.md#android-一侧的工具i16) · `python3 tools/check.py install_check install_file` |
 | 图形、显示 | T1.2 双屏触控到虚拟画面，G1.1 GPU 接入模型 | [双屏显示](display.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
-| 处理器通信 | A3.1 传感器发现与 HID 报告 | [ADSP 服务](adsp.md) · [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
+| 处理器通信 | R1.1 基带启动与服务发现 | 可以参照 [ADSP 服务](adsp.md) · [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
 
 动手前先看两份清单：[官方包里有什么，每个部件怎么用](vendor-parts.md)写明固件、参数从哪里取，驱动走哪条路；[要在手机上做的事](phone-tasks.md)列出只能由机主读取或同意的项目，以及等它们的任务。
 
@@ -190,7 +190,7 @@
 | A2.2 | 可接 | 马达脉冲、取消与停止 | A0 | 设备 / 模拟 | 模拟时钟下按时启停；取消或复位后旧脉冲不重放，停机未确认时拒绝重启 |
 | A2.3 | 等待 | 扬声器、听筒和麦克风 | A0、A2.1、S6、P1 | 设备 / 真机 | 各路单独播放或录音，核对通道、音量和保护；缺少保护参数时不启动功放 |
 | A2 | 等待 | 触觉与音频联测 | A2.2、A2.3 | 设备 / 真机 | 按键振动、媒体播放和录音可共存；来电或取消后不会持续振动 |
-| A3.1 | 可接 | SSC 传感器发现与 HID 报告 | A1 | SoC → 设备 / 模拟 | 重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本 |
+| A3.1 | 已验 | [SSC 传感器发现与 HID 报告](sensors.md) | A1 | SoC → 设备 / 模拟 | [Linux 日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53282270477/job/165007466997)：`sensor_service` 验证重复标识被拒绝，队列不足整批重试，时间戳单调，重连后无过期样本；HID 描述符由另写的解析器读回并还原数值。还缺给 ADSP 读配置文件的服务（SoC 仓库的 S13），没有接进内核，也没有和原厂固件对照过 |
 | A3 | 等待 | 加速度、陀螺仪、光线和距离 | A3.1、S6 | 设备 / 真机 | 每类可独立认领；记录单位、方向、采样间隔，验证旋转、自动亮度和遮挡响应 |
 
 ### 联合回归
