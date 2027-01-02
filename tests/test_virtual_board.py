@@ -266,7 +266,7 @@ class VirtualBoard(unittest.TestCase):
     def test_windows(self):
         """The driver maps addresses of the phone. None is a device of QEMU, and two are in its memory."""
         rows = windows(self.phone)
-        self.assertEqual(len(rows), 13)
+        self.assertEqual(len(rows), 14)
         devices = DEVICES[0], DEVICES[1] - DEVICES[0]
         self.assertFalse([row for row in rows if overlap(row, devices)])
         for row in MACHINE["gic registers"] + MACHINE["serial"]:
