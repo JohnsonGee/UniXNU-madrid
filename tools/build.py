@@ -51,13 +51,15 @@ BOARD = [PACKAGE / f"{name}.c" for name in (
     "links/PartitionTable", "links/StorageDisk", "links/VirtualUfs", "links/HashTree", "links/FileMap", "links/Sha256",
     "links/CameraCapture", "links/DataTest",
     "touch/Goodix", "touch/TouchStream", "touch/TouchDma", "touch/TouchPower", "touch/TouchService",
-    "display/Frames", "charging/ChargerBus", "charging/SoccpLink", "remote/AdspService")]
+    "display/Frames", "charging/ChargerBus", "charging/SoccpLink", "remote/AdspService",
+    "remote/AudioService")]
 # What the board code calls in the SoC kits
 ART = [KITS / f"{name}.c" for name in (
     "ArtCore/Image", "ArtCore/Scm", "ArtCore/Tlmm", "ArtPower/Bandwidth", "ArtPower/Clock", "ArtPower/Qup",
     "ArtPower/Rpmh", "ArtPower/Rsc", "ArtPower/Spmi", "ArtLinks/I2c", "ArtLinks/Pcie", "ArtLinks/Ufs", "ArtLinks/Usb",
     "ArtCamera/Csid", "ArtCamera/Csiphy", "ArtCamera/Tpg", "ArtRemote/Adsp", "ArtRemote/Aoss", "ArtRemote/Glink",
-    "ArtRemote/Ipcc", "ArtRemote/Message", "ArtRemote/Pipe", "ArtRemote/Qrtr", "ArtRemote/Smem", "ArtRemote/Smp2p")]
+    "ArtRemote/Ipcc", "ArtRemote/Message", "ArtRemote/Pipe", "ArtRemote/Qrtr", "ArtRemote/Smem", "ArtRemote/Smp2p",
+    "ArtAudio/Audio", "ArtAudio/Gpr", "ArtAudio/Graph")]
 # The runtime of the charging modules and the policy on top of it. tools/install_modules.py adds the modules.
 LINUX = [PACKAGE / f"charging/linux/Linux{name}" for name in ("Print.c", "Runtime.c", "Device.c", "Entry.S", "Space.S")]
 CHARGING = [*LINUX, PACKAGE / "charging/ChargePolicy.c"]
