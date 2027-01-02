@@ -9,7 +9,7 @@
 | [RadioPort](../package/links/RadioPort.c) | 已建链的无线芯片 `17cb:1111` | 固件加载、MSI 中断 |
 | [CameraCapture](../package/links/CameraCapture.c) | 写进内存的 RAW 图像 | 传感器设置、图像处理 |
 | [ChipBus](../package/links/ChipBus.c) | 已识别的功放和马达芯片 | 功放的初始化、音频通路 |
-| [Haptic](../package/links/Haptic.c) | 能[按时间振动](haptic.md)的马达 | 原厂波形，接进内核 |
+| [Haptic](../package/links/Haptic.c) | 能[按时间振动、播放原厂点按](haptic.md)的马达 | 校准值，接进内核 |
 
 ## 共同的约定
 
