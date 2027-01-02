@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2027, JohnsonGee
+
+// Runs remote/AdspService.c for tests/test_adsp_service.py. The registers, the secure world and the
+// supplies are on the other end of the pipe, as in the tests of the SoC kits. The metadata is
+// real memory that nobody may touch while the secure world has it.
+#include "bridge.h"
+#include <string.h>
+#include <sanitizer/asan_interface.h>
+#include "board/BoardData.inc"
+#include "remote/AdspService.h"
+
+// Places of the blocks in tests/remote.py of the kits
+enum { LOCKS = 0x1000000, CONTROLLER = 0x2000000, CHANNEL = 0x3000000, SECURE = 0x4000000, OWNER = 0x5000000 };
+// What the owner says. Each has a register of its own there.
+enum { SUPPLY = 0, STATE = 4, LENT = 8, LOAD = 0xc, CLOCK = 0x10, CONNECTED = 0x14, RECEIVED = 0x18, METADATA = 0x1c };
+enum { INIT = 0x42000201, SHUTDOWN = 0x42000206, FILES = 16 };
+
+#define BLOCK(name, base) \
+    static uint32_t read_##name(void *context, uint32_t at) { return read32(context, (base) + at); } \
+    static void write_##name(void *context, uint32_t at, uint32_t value) { write32(context, (base) + at, value); }
+BLOCK(locks, LOCKS)
+BLOCK(controller, CONTROLLER)
+BLOCK(channel, CHANNEL)
+
+static void tell(uint32_t what, uint32_t value) { write32(&cookie, OWNER + what, value); }
+static uint32_t ask(uint32_t what) { return read32(&cookie, OWNER + what); }
+static uint64_t wide(void)
+{
+    const uint64_t high = number();
+    return high << 32 | number();
+}
+static void tell_bytes(uint32_t what, const uint8_t *data, uint32_t bytes)
+{
+    tell(what, bytes);
+    for (uint32_t i = 0; i < bytes; ++i) tell(what, data[i]);
+}
+
+static const struct MdrWindow windows[] = MDR_POWER_WINDOWS;
+const struct MdrWindow *mdr_power_window(unsigned window)
+{
+    require(sizeof(windows) / sizeof(*windows) == MDR_WINDOWS && window < MDR_WINDOWS);
+    return &windows[window];
+}
+
+// Supplies. They belong to the service only inside of run.
+static struct MdrPower power;
+static bool lent;
+
+static bool run(void (*function)(void *, struct MdrPower *), void *context)
+{
+    require(!lent);
+    if (!ask(LENT)) return false;
+    lent = true;
+    function(context, &power);
+    lent = false;
+    return true;
+}
+static void check(const struct MdrSupply *s, unsigned block)
+{
+    require(lent && s == &power.supply && block == MDR_ADSP_BLOCK);
+}
+bool mdr_supply_on(struct MdrSupply *s, unsigned block)
+{
+    check(s, block);
+    tell(SUPPLY, 1);
+    return ask(SUPPLY);
+}
+bool mdr_supply_off(struct MdrSupply *s, unsigned block)
+{
+    check(s, block);
+    tell(SUPPLY, 0);
+    return ask(SUPPLY);
+}
+bool mdr_supply_is_on(const struct MdrSupply *s, unsigned block)
+{
+    check(s, block);
+    return ask(STATE) == 1;
+}
+bool mdr_supply_is_off(const struct MdrSupply *s, unsigned block)
+{
+    check(s, block);
+    return ask(STATE) == 0;
+}
+
+static struct MdrAdspService service;
+static struct MdrAdspOwner owner;
+static struct MdrAdspUser users[MDR_ADSP_USERS + 1];
+static struct MdrFile segments[ART_ADSP_PARTS][FILES];
+static void *files[ART_ADSP_PARTS][FILES + 1];
+static uint32_t lengths[ART_ADSP_PARTS];  // of the metadata
+static struct ArtScm scm;
+static bool closed = true;  // everything may be used for something else
+static const char *answer;
+
+static void monitor_call(void *context, uint64_t x[8])
+{
+    const uint64_t function = x[0], processor = x[2];
+    const unsigned part = processor == 1;
+    if (function == INIT) {
+        // The secure world reads the headers and hashes, then it keeps the pages.
+        require(x[3] == owner.parts[part].pages);
+        tell_bytes(METADATA, owner.parts[part].metadata, lengths[part]);
+        ASAN_POISON_MEMORY_REGION(owner.parts[part].metadata, owner.parts[part].page_bytes);
+    }
+    for (uint32_t i = 0; i < 16; ++i) write32(context, SECURE + 4*i, (uint32_t)(x[i / 2] >> 32*(i % 2)));
+    for (uint32_t i = 0; i < 8; ++i) {
+        x[i] = read32(context, SECURE + 8*i);
+        x[i] |= (uint64_t)read32(context, SECURE + 8*i + 4) << 32;
+    }
+    if (function == SHUTDOWN && !x[0] && !x[1])
+        ASAN_UNPOISON_MEMORY_REGION(owner.parts[part].metadata, owner.parts[part].page_bytes);
+}
+
+static bool load(void *context, uint64_t address, const void *from, uint32_t bytes, uint32_t total)
+{
+    require(context == &cookie && bytes <= total && !from == !bytes);
+    tell(LOAD, (uint32_t)(address >> 32));
+    tell(LOAD, (uint32_t)address);
+    tell(LOAD, total);
+    tell_bytes(LOAD, from, bytes);
+    return ask(LOAD);
+}
+
+static uint64_t now_ms(void *context)
+{
+    require(context == &cookie);
+    return ask(CLOCK);
+}
+
+static void send(uint32_t user, uint32_t session, const char *text)
+{
+    answer = 0;
+    require(mdr_adsp_send(&service, user, session, text, (uint32_t)strlen(text)) == ART_SENT);
+}
+
+static void connected(void *context, uint32_t session)
+{
+    const uint32_t user = (uint32_t)((struct MdrAdspUser *)context - users);
+    require(!closed && !lent);
+    tell(CONNECTED, user);
+    tell(CONNECTED, session);
+    if (session && answer) send(user, session, answer);
+}
+
+static void receive(void *context, uint32_t session, const void *message, uint32_t bytes)
+{
+    const uint32_t user = (uint32_t)((struct MdrAdspUser *)context - users);
+    require(!closed && session);
+    tell(RECEIVED, user);
+    tell(RECEIVED, session);
+    tell_bytes(RECEIVED, message, bytes);
+    if (answer) send(user, session, answer);
+    // The message is still there.
+    tell_bytes(RECEIVED, message, bytes);
+}
+
+static void result(uint32_t value)
+{
+    printf("= %x\n", value);
+    fflush(stdout);
+}
+
+int main(void)
+{
+    char op;
+    const struct ArtMonitor monitor = {&cookie, monitor_call, pause_once};
+    while (scanf(" %c", &op) == 1) {
+        if (op == 'o') {
+            // Everything that does not depend on the firmware
+            const uint32_t polls = number();
+            owner.memory = bridge(polls);
+            owner.locks = (struct ArtIo){&cookie, read_locks, write_locks, pause_once, polls};
+            owner.ipcc = (struct ArtIo){&cookie, read_controller, write_controller, pause_once, polls};
+            owner.aoss = (struct ArtIo){&cookie, read_channel, write_channel, pause_once, polls};
+            owner.memory_bytes = number();
+            owner.scm = &scm;
+            owner.run = run;
+            owner.load = load;
+            owner.now_ms = now_ms;
+            owner.context = &cookie;
+            owner.users = users;
+            result(art_scm_open(&scm, &monitor));
+        } else if (op == 'f') {
+            // A file of exactly this size. Number zero is the .mdt, the others follow from .b00 on.
+            const uint32_t part = number(), file = number(), bytes = number();
+            require(closed && part < ART_ADSP_PARTS && file <= FILES);
+            free(files[part][file]);
+            uint8_t *const data = files[part][file] = bytes ? malloc(bytes) : 0;
+            for (uint32_t i = 0; i < bytes; ++i) data[i] = (uint8_t)number();
+            *(file ? &segments[part][file - 1] : &owner.parts[part].image) = (struct MdrFile){data, bytes};
+            result(1);
+        } else if (op == 'a') {
+            // The places of a part
+            const uint32_t part = number();
+            struct MdrAdspPart *const p = &owner.parts[part];
+            require(closed && part < ART_ADSP_PARTS);
+            p->memory = wide();
+            p->memory_bytes = wide();
+            p->pages = wide();
+            p->page_bytes = wide();
+            p->count = number();
+            p->segments = p->count ? segments[part] : 0;
+            lengths[part] = number();
+            free(p->metadata);
+            p->metadata = number() ? malloc(p->page_bytes) : 0;
+            result(1);
+        } else if (op == 'u') {
+            owner.count = number();
+            for (uint32_t i = 0; i < owner.count; ++i) {
+                const uint32_t name = number(), instance = number();
+                if (i <= MDR_ADSP_USERS) users[i] = (struct MdrAdspUser){name, instance, number(), &users[i], connected,
+                                                                             receive};
+            }
+            result(1);
+        } else if (op == 'b') {
+            // One missing thing at a time
+            const struct MdrAdspOwner good = owner;
+            require(closed && !mdr_adsp_open(0, &owner) && !mdr_adsp_open(&service, 0));
+            for (unsigned i = 0; i < 5; ++i) {
+                if (i == 0) owner.scm = 0;
+                if (i == 1) owner.run = 0;
+                if (i == 2) owner.load = 0;
+                if (i == 3) owner.now_ms = 0;
+                if (i == 4) owner.users = 0;
+                require(!mdr_adsp_open(&service, &owner));
+                owner = good;
+            }
+            for (unsigned i = 0; i < 2; ++i) {
+                const struct MdrAdspUser user = users[0];
+                if (i) users[0].receive = 0; else users[0].connected = 0;
+                require(!mdr_adsp_open(&service, &owner));
+                users[0] = user;
+            }
+            require(mdr_adsp_run(0) == MDR_ADSP_IDLE && !mdr_adsp_close(0) && !mdr_adsp_running(0));
+            require(mdr_adsp_run(&service) == MDR_ADSP_IDLE && mdr_adsp_close(&service));
+            require(mdr_adsp_send(0, 0, 1, "a", 1) == ART_SENT_NEVER);
+            require(mdr_adsp_send(&service, 0, 1, "a", 1) == ART_SENT_NEVER);
+            mdr_adsp_watchdog(0);
+            mdr_adsp_watchdog(&service);
+            result(1);
+        } else if (op == 'O') {
+            const bool done = mdr_adsp_open(&service, &owner);
+            closed = closed && !done;
+            result(done);
+        } else if (op == 'R') {
+            result(mdr_adsp_run(&service));
+        } else if (op == 'C') {
+            const bool done = mdr_adsp_close(&service);
+            if (done && !closed) {
+                // The owner gives its pages away.
+                closed = true;
+                for (unsigned i = 0; i < ART_ADSP_PARTS; ++i)
+                    memset(owner.parts[i].metadata, 0xe5, owner.parts[i].page_bytes);
+            }
+            result(done);
+        } else if (op == 'W') {
+            mdr_adsp_watchdog(&service);
+            result(mdr_adsp_running(&service));
+        } else if (op == 'A') {
+            answer = number() ? "hello" : 0;
+            result(1);
+        } else if (op == 'S') {
+            const uint32_t user = number(), session = number(), bytes = number();
+            uint8_t *const data = malloc(bytes ? bytes : 1);
+            for (uint32_t i = 0; i < bytes; ++i) data[i] = (uint8_t)number();
+            result(mdr_adsp_send(&service, user, session, data, bytes));
+            free(data);
+        } else if (op == 's') {
+            printf("= %x %x %x %x", mdr_adsp_running(&service), service.starts, service.failures, service.strays);
+            for (const char *c = service.reason; *c; ++c) printf(" %x", (uint8_t)*c);
+            puts("");
+            fflush(stdout);
+        } else abort();
+    }
+    for (unsigned i = 0; i < ART_ADSP_PARTS; ++i) {
+        for (unsigned k = 0; k <= FILES; ++k) free(files[i][k]);
+        if (owner.parts[i].metadata) ASAN_UNPOISON_MEMORY_REGION(owner.parts[i].metadata, owner.parts[i].page_bytes);
+        free(owner.parts[i].metadata);
+    }
+    return 0;
+}

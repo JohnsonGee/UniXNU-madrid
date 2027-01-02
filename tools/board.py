@@ -216,7 +216,7 @@ def windows(tree):
     rows += [block(tree, path) for path in (
         "/soc/clock-controller@100000", TLMM, "/soc/apps-smmu@2e00000", TOUCH_WRAPPER, TOUCH[0][0], TOUCH[1][0],
         CHARGER_BUS, "/reserved-memory/aop_cmd_db_region@81c60000", "/reserved-memory/smem_region@82700000",
-        "/soc/syscon@3ad3000", "/soc/qcom,ipcc@1106000")]
+        "/soc/syscon@3ad3000", "/soc/qcom,ipcc@1106000", "/soc/power-controller@c300000")]
     end = 0
     for start, size in sorted(rows):
         require(end <= start and size and start + size <= 1 << 32 and not (start | size) % 512, f"window at {start:#x}")

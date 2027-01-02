@@ -21,6 +21,7 @@ enum MdrWindowId {
     MDR_CHARGER_WINDOW,  // the I2C engine of the charge pump and the fuel gauge
     MDR_CMD_DB_WINDOW,
     MDR_SMEM_WINDOW, MDR_LOCKS_WINDOW, MDR_IPCC_WINDOW,  // what all processors share
+    MDR_AOSS_WINDOW,  // the mailbox of the always-on processor
     MDR_WINDOWS
 };
 struct MdrWindow { uint32_t address, bytes; };
