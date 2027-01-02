@@ -65,6 +65,12 @@ enum MdrFileFault mdr_file_open(struct MdrDisk *disk, struct MdrExtent *extents,
                                 struct MdrStorageQueue *queue, uint8_t *page, struct MdrPartitionTable *table,
                                 const void *map, size_t bytes, const void *pass, size_t pass_bytes);
 
+// Check the map in the same way without a pass, and say which witness the pass would need now. This is for the other
+// system, see install/FileRecord.h.
+enum MdrFileFault mdr_file_witness(uint8_t witness[32], struct MdrExtent *extents, uint32_t room,
+                                   struct MdrStorageQueue *queue, uint8_t *page, struct MdrPartitionTable *table,
+                                   const void *map, size_t bytes);
+
 #ifdef __cplusplus
 }
 #endif

@@ -38,9 +38,10 @@ static enum MdrFileFault check_header(const struct MdrFileHeader *h, const uint8
     return h->head && (uint64_t)h->head * h->block_bytes <= MDR_FILE_WITNESS ? MDR_FILE_OK : MDR_FILE_HEAD;
 }
 
-static enum MdrFileFault check_pass(const struct MdrFilePass *p, const uint8_t *pass, const struct MdrFileHeader *h)
+static enum MdrFileFault check_pass(const struct MdrFilePass *p, const struct MdrFileHeader *h)
 {
-    if (!same(p->magic, "MDRPASS1", sizeof(p->magic)) || !whole(pass, sizeof(*p), p->digest)) return MDR_FILE_PASS;
+    if (!same(p->magic, "MDRPASS1", sizeof(p->magic)) || !whole((const uint8_t *)p, sizeof(*p), p->digest))
+        return MDR_FILE_PASS;
     return same(p->map, h->digest, sizeof(p->map)) ? MDR_FILE_OK : MDR_FILE_OTHER;
 }
 
@@ -93,8 +94,8 @@ static bool add(void *sum, uint64_t offset, const uint8_t *data, uint32_t bytes)
     return true;
 }
 
-static enum MdrFileFault check_witness(const struct Search *s, const struct MdrFilePass *pass,
-                                       struct MdrStorageQueue *q, uint8_t *page)
+static enum MdrFileFault read_witness(const struct Search *s, struct MdrStorageQueue *q, uint8_t *page,
+                                      uint8_t witness[MDR_SHA256_BYTES])
 {
     struct MdrSha256 all, one;
     uint8_t digest[MDR_SHA256_BYTES];
@@ -110,8 +111,8 @@ static enum MdrFileFault check_witness(const struct Search *s, const struct MdrF
         mdr_sha256_end(&one, digest);
         mdr_sha256_add(&all, digest, sizeof(digest));
     }
-    mdr_sha256_end(&all, digest);
-    return same(digest, pass->witness, sizeof(digest)) ? MDR_FILE_OK : MDR_FILE_CHANGED;
+    mdr_sha256_end(&all, witness);
+    return MDR_FILE_OK;
 }
 
 // Heap sort. It needs no memory, and no order of the extents makes it slow.
@@ -158,29 +159,51 @@ static enum MdrFileFault check_extents(struct MdrExtent *list, uint32_t count, u
     return MDR_FILE_OK;
 }
 
-enum MdrFileFault mdr_file_open(struct MdrDisk *d, struct MdrExtent *extents, uint32_t room, struct MdrStorageQueue *q,
-                                uint8_t *page, struct MdrPartitionTable *table, const void *map, size_t bytes,
-                                const void *pass, size_t pass_bytes)
+// Everything except the comparison of the witness. pass is NULL if there is none yet.
+static enum MdrFileFault examine(struct MdrDisk *d, struct MdrExtent *extents, uint32_t room, struct MdrStorageQueue *q,
+                                 uint8_t *page, struct MdrPartitionTable *table, const void *map, size_t bytes,
+                                 const struct MdrFilePass *pass, uint8_t witness[MDR_SHA256_BYTES])
 {
     struct MdrFileHeader h;
-    struct MdrFilePass p;
     struct Search s = {.header = &h};
-    if (!d || !extents || !q || !page || !table || !map || bytes < sizeof(h)) return MDR_FILE_FORMAT;
-    *d = (struct MdrDisk){.queue = q, .extents = extents};
-    if (!pass || pass_bytes != sizeof(p)) return MDR_FILE_PASS;
     __builtin_memcpy(&h, map, sizeof(h));
-    __builtin_memcpy(&p, pass, sizeof(p));
     enum MdrFileFault fault = check_header(&h, map, bytes, room);
-    if (!fault) fault = check_pass(&p, pass, &h);
+    if (!fault && pass) fault = check_pass(pass, &h);
     if (fault) return fault;
     if (!mdr_disk_scan(q, page, table, visit, &s)) return MDR_FILE_READ;
     if (!is_there(&s)) return MDR_FILE_PARTITION;
     __builtin_memcpy(extents, (const uint8_t *)map + sizeof(h), h.count * sizeof(*extents));
     fault = check_extents(extents, h.count, h.blocks, &s.places[FILE_SYSTEM].extent);
-    if (!fault) fault = check_witness(&s, &p, q, page);
+    if (!fault) fault = read_witness(&s, q, page, witness);
     if (fault) return fault;
-    d->unit = s.places[FILE_SYSTEM].unit;
-    d->blocks = h.blocks;
-    d->count = h.count;
+    *d = (struct MdrDisk){q, s.places[FILE_SYSTEM].unit, h.blocks, extents, h.count, false};
     return MDR_FILE_OK;
+}
+
+enum MdrFileFault mdr_file_open(struct MdrDisk *d, struct MdrExtent *extents, uint32_t room, struct MdrStorageQueue *q,
+                                uint8_t *page, struct MdrPartitionTable *table, const void *map, size_t bytes,
+                                const void *pass, size_t pass_bytes)
+{
+    struct MdrFilePass p;
+    struct MdrDisk made;
+    uint8_t witness[MDR_SHA256_BYTES];
+    if (!d || !extents || !q || !page || !table || !map || bytes < sizeof(struct MdrFileHeader)) return MDR_FILE_FORMAT;
+    *d = (struct MdrDisk){.queue = q, .extents = extents};
+    if (!pass || pass_bytes != sizeof(p)) return MDR_FILE_PASS;
+    __builtin_memcpy(&p, pass, sizeof(p));
+    const enum MdrFileFault fault = examine(&made, extents, room, q, page, table, map, bytes, &p, witness);
+    if (fault) return fault;
+    if (!same(witness, p.witness, sizeof(witness))) return MDR_FILE_CHANGED;
+    *d = made;
+    return MDR_FILE_OK;
+}
+
+enum MdrFileFault mdr_file_witness(uint8_t witness[MDR_SHA256_BYTES], struct MdrExtent *extents, uint32_t room,
+                                   struct MdrStorageQueue *q, uint8_t *page, struct MdrPartitionTable *table,
+                                   const void *map, size_t bytes)
+{
+    struct MdrDisk made;
+    if (!witness || !extents || !q || !page || !table || !map || bytes < sizeof(struct MdrFileHeader))
+        return MDR_FILE_FORMAT;
+    return examine(&made, extents, room, q, page, table, map, bytes, NULL, witness);
 }

@@ -24,6 +24,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **数据卷**（`data_volume`）：检查自己写出的 [APFS 数据卷](data-volume.md)，并用 Python 的假文件系统在每一步断电，运行内核里的同一份测试。在 macOS 上还由 Apple 的 `fsck_apfs` 和挂载来核对。
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
 - **安装前检查**（`install_check`）：用合成的分区表和数值判断[能不能安装、能装多大](install.md#安装前检查i11)。每个条件单独不满足、读不到或相互矛盾时都要拒绝，空间结果与另写的算法比较。
+- **安装工具**（`install_file`）：检查 Android 一侧写出的范围表和凭据，并从合成的手机目录读取状态，每次只改坏一项。读取部分只在 Linux 上运行。完整流程由 [`tools/install_test.py`](install.md#测试) 在 QEMU 里运行，需要另外编译 Android 公共内核。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **双屏显示**（`display`）：对照设备树核对[两屏的模式](display.md)；两块模拟面板从同一块内存读帧，检查行距、范围、回收时机，以及一屏出错时另一屏的画面不变。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。

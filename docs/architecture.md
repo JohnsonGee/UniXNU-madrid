@@ -16,7 +16,7 @@ package/board          由设备树生成的引脚、电压和地址
 UniXNU-sm8975-common   芯片的控制器驱动，不认识具体手机
 ```
 
-上层只能引用它下面的目录，`touch`、`links`、`charging` 和 `display` 互不引用。`package/install` 不进内核，它在 Android 一侧运行，只用 `links` 里读分区表的代码。`tools/check.py` 会检查。
+上层只能引用它下面的目录，`touch`、`links`、`charging` 和 `display` 互不引用。`package/install` 不进内核，它在 Android 一侧运行，只用 `links` 里读分区表和核对范围表的代码。`tools/check.py` 会检查。
 
 ## 几个关键决定
 
