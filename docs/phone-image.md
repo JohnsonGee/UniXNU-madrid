@@ -1,0 +1,122 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2027, JohnsonGee -->
+
+# 离线生成手机的临时启动镜像（B3）
+
+> [!WARNING]
+> **还没有可以在手机上启动的镜像。** 工具已用合成布局和真实的 K4 内核验证过，只在 QEMU 里启动。给手机用的镜像还缺两组只能从手机读到的数值，见[还缺什么](#还缺什么)。这里的命令都不连接手机。
+
+`tools/phone_image.py` 把三样东西装进一个 Android 启动镜像：手机用的 UEFI（`MADRID_PHONE.fd`）、[K4 内核](prelink-check.md)和 [B2 的 Apple 设备树](boot-layout.md)。写完后从成品里逐段拆开，与输入比较，全部一致才留下文件。
+
+## 生成
+
+```sh
+python3 tools/firmware.py                                  # build/uefi/MADRID_PHONE.fd
+python3 tools/boot_layout.py merged.dtb plan.toml ../layout
+python3 tools/phone_image.py ../layout kernel.macho ../image --report report.json
+```
+
+`report.json` 是 `tools/prelink_check.py` 对这个内核的输出。`../image` 必须是仓库外的新目录，成功后里面有：
+
+- **`boot.img`**：页大小 4096 的 v4 镜像，没有 ramdisk 和签名，`os_version` 为 0，与原厂 `boot.img` 的写法相同。
+- **`image.json`**：各段的偏移、长度、SHA-256、头版本、分区上限、解压后的内存位置、XNU 的内存段和窗口。
+
+两个文件都含有你自己下载的 Apple 组件，不要放进仓库或公开。
+
+用合成布局时，两个工具都要加 `--synthetic`。这种镜像的命令行里有 `synthetic=1`，[`preflight.py`](first-boot.md) 见到就停止，避免误用。
+
+## 镜像里有什么
+
+```text
+boot.img
+├─ 头，4096 字节
+└─ kernel 字段
+   ├─ gzip
+   │  ├─ MADRID_PHONE.fd，2 MiB
+   │  │  ├─ 0x00   ARM64 镜像头，text_offset 0x80000，image_size 是固件加载荷的长度
+   │  │  ├─ 0x40   MDRPHONE 记录
+   │  │  └─ 0x8000 UEFI 固件卷
+   │  └─ 载荷，FAT 卷：EFI/UniXNU/unixnu.toml、Payloads/kernel.macho、Payloads/kernel.macho.adt
+   └─ 公开的 madrid 设备树，只用来说明镜像属于哪台手机
+```
+
+`MDRPHONE` 记录的格式在 [PhoneBoot.h](../package/uefi/MadridPkg/Include/PhoneBoot.h)：载荷的位置、长度和 CRC32，屏幕的宽、高和步幅，XNU 所在内存段的起点和长度。
+
+## 引导程序怎样对待它
+
+下面的数值来自 `OS4.0.37.0.XEOCNXM` 固件文件的静态分析，没有在运行中的手机上量过。工具用的值在 [phone.toml](../tools/phone.toml)。
+
+| 项目 | 数值 | 来自 |
+| --- | --- | --- |
+| 内核缓冲区 | `0xc7800000`，256 MiB | 引导程序设备树里的 UEFI 内存表，`Kernel` 一项 |
+| 镜像的位置 | `0xc7880000` | 引导程序把 gzip 内核固定解压到缓冲区起点加 `0x80000`；未压缩的内核按头里的 `text_offset` 放置，这里取同一个值 |
+| 解压后的上限 | 189,648,896 字节 | 缓冲区末尾留给设备树（2 MiB）和 `vendor_boot` 的 ramdisk（76,163,939 字节），它们从后往前放 |
+| 镜像的上限 | 100,663,296 字节 | `boot` 分区的大小 |
+| 屏幕 | `0xf8c60000`，1208 × 2624，每行 4832 字节，BGRX8888 | 显示驱动的代码：步幅是宽度乘 4，不做对齐。起点由引导程序写进 `splash_region` |
+| 日志 | `0x82e60000`，1 MiB | 原厂设备树的 `ramoops-region` |
+
+引导程序里有处理 `fastboot boot` 的代码。手机上锁时拒绝，镜像大小不符时也拒绝。它在这台手机上能否成功，由 B4 确认。
+
+## 固件怎样启动
+
+QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `ArmVirtPkg` 只认设备树里的第一段内存，也不理会保留区；它给设备树留的 32 KiB 放不下手机上 1.2 MB 的设备树；UniXNU 的 `UniXNURamDiskDxe` 会先读 `0xa70ff000`，这个地址在手机上属于音频 DSP。所以 [MadridPhone.dsc](../package/uefi/MadridPkg/MadridPhone.dsc) 有自己的开头和三个小部件，其余与 QEMU 版相同：
+
+- **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。
+- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。手机回到 Android 后，应当能在 `/sys/fs/pstore/console-ramoops-0` 看到。XNU 自己的日志还不写到这里（任务 L0）。
+- **[ScreenDxe](../package/uefi/MadridPkg/ScreenDxe)**：沿用引导程序留下的画面，不碰显示控制器。
+- **[PayloadDxe](../package/uefi/MadridPkg/PayloadDxe)**：核对 CRC32，再把载荷当作只读磁盘。
+
+停止时，日志最后一行是 `MADRID: stopped:` 加原因。
+
+## 什么时候拒绝生成
+
+- 布局与内核、设备树、屏幕或日志区对不上，或者 `kernel.macho.adt` 缺 `AAPL,phandle`。UniXNU 打包步骤生成的同名文件就是这样。
+- 内核没有通过 `prelink_check.py`，或报告属于另一个内核。
+- 给的是 QEMU 的固件，或者固件被截断、改动过。
+- 镜像超过分区；解压后会碰到 ramdisk；镜像或固件的 64 MiB 内存不在布局的同一个 `[[firmware]]` 范围里。
+- 布局带有 RAM 盘、信任缓存等随附文件。现在只支持内核和设备树。
+
+## 还缺什么
+
+原厂文件里没有下面两组数值，缺任何一项 `boot_layout.py` 都不输出文件。它们只能在手机的 Android 里读，以下命令只读，需要 root。**由机主自己决定是否运行。**
+
+| 缺少的数值 | 命令 | 说明 |
+| --- | --- | --- |
+| 主内存各段的起点和长度 | `su -c 'xxd -p /proc/device-tree/memory/reg'` | 引导程序每次启动时填写，原厂设备树里是零。每 16 字节为一段：8 字节起点，8 字节长度 |
+| 12 项动态保留区的位置 | `su -c 'dmesg \| grep -i "reserved mem"'` | 由 Linux 在开机时分配。日志会被后来的内容挤掉，开机后尽快读取 |
+
+12 项是 `cnss_wlan`、`qseecom`、`qseecom_ta`、`vm_comm_mem`、`cdsp_eva`、`non_secure_display`、`adsp_heap`、`qmc_dma`、`linux,cma`、`debug_kinfo`、`va_md_mem` 和 `dump_mem`。
+
+另有一项可以顺便核对：`su -c 'xxd -p /proc/device-tree/reserved-memory/splash_region/reg'` 应当是 `00000000f8c600000000000002b00000`。
+
+读到后写进布局文件，每一项的 `source` 注明读取日期和命令：
+
+```toml
+[[bank]]                      # 每段内存一项，填补原厂设备树里的空占位
+source = "2027-01-02, /proc/device-tree/memory/reg"
+base = 0x0                    # 换成读到的值
+size = 0x0
+
+[[dynamic]]                   # 12 项各写一次
+source = "2027-01-02, dmesg"
+request = "/reserved-memory/cnss_wlan_region:size"
+base = 0x0
+size = 0x2000000
+alignment = 0x400000
+```
+
+## 验证到哪一步
+
+[主机测试](../tests/test_phone_image.py)用自造的固件和内核检查成品的每个字段，以及上面列出的拒绝条件。[QEMU 测试](../tests/test_phone_firmware.py)让虚拟机像手机那样启动：镜像、屏幕和日志在手机的地址上，内存有多段并带空洞，几条指令代替引导程序。内存段是编的，处理器、计时器和中断控制器是 QEMU 的。
+
+2027-01-02 在 Debian 13、QEMU 10.0.13 上另做了两次本机试验，没有公开日志：
+
+- **真实内核**：K4 内核（93,192,192 字节）按合成布局打包，`boot.img` 为 27,504,640 字节，占分区的 27%，解压后 104,857,600 字节。把 Apple 设备树换成[虚拟板](virtual-board.md)的以后，同一条路径启动到 `MdrPeripherals: no touch controller is confirmed`。
+- **原厂设备树**：把 `OS4.0.37.0.XEOCNXM` 的合并设备树交给固件，只改内存段和中断控制器的地址，64 段保留区都被避开，同样启动到 `MdrPeripherals`。
+
+**没有在手机上运行过。** 以下几点只有手机能回答：
+
+- 引导程序是否接受这个镜像，启动时处理器和显示处于什么状态。
+- 屏幕是否会自己刷新。面板是命令模式，如果引导程序没有打开自动刷新，写进帧缓冲的内容可能不显示，这时只能看日志。
+- 引导程序是否留着看门狗。固件不喂狗，也不会关掉它。
+- XNU 能走多远。手机的 Apple 设备树没有 `vmm-present`，[虚拟板](virtual-board.md)的说明里提到，AMFI 找不到 Apple 的电源管理硬件时会在约 30 秒后崩溃。

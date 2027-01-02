@@ -33,7 +33,7 @@ HANDOFF, KERNEL = 2, 3
 START = re.compile(r"UNIXNU: UniXNU \S+ starting")
 VERSION = re.compile(r"Darwin Kernel Version .*")
 FAILURES = re.compile(r"panic\(cpu \d+ caller 0x[0-9a-fA-F]+\): .*|DARWINBOOT: boot refused: .*"
-                      r"|Synchronous Exception at 0x[0-9a-fA-F]+.*")
+                      r"|Synchronous Exception at 0x[0-9a-fA-F]+.*|MADRID: stopped: .*")
 
 ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[@-Z\\^_])")
 CONTROLS = re.compile(r"[^\t -~\u00a0-\U0010ffff]")

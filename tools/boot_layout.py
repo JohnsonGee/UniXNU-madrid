@@ -22,6 +22,10 @@ from unixnu.util import Error
 PAGE, BLOCK, ARGS = 1 << 14, 32 << 20, 0x480
 MAX = (1 << 64) - 1
 SIDECARS = {"RAMDisk": "data", "TrustCache": "trust", "GpuAddon": "addon", "RootPolicies": "root_policies"}
+# Reservations of the phone that exist for the very use this layout has for them. Its boot loader writes the place of
+# its picture into the first one. Linux keeps the console of the last start in the second one.
+OWNERS = {"framebuffer": lambda row: row.source.startswith("/reserved-memory/splash_region:"),
+          "log": lambda row: "ramoops" in row.compatible}
 LIMITS = {"RAMDisk": (1, MAX), "TrustCache": (32, 16 << 20), "GpuAddon": (24, 64 << 20),
           "RootPolicies": (32, 128 << 20)}
 
@@ -51,11 +55,39 @@ def protect(row):
     return Region(row.source, row.purpose, base, up(row.end) - base)
 
 
+def inside(row, bank):
+    return bank.base <= row.base and row.end <= bank.end
+
+
+def apart(guarded):
+    """Nothing may share a page with anything else. Two fixed reservations may: nobody here uses either of them, and
+    inventory() has checked that they do not share a byte."""
+    fixed = []
+    for row in sorted((row for name, row in guarded.items() if name.startswith("fixed[")), key=lambda row: row.base):
+        if fixed and row.base < fixed[-1].end:
+            fixed[-1] = replace(fixed[-1], size=max(row.end, fixed[-1].end) - fixed[-1].base)
+        else:
+            fixed.append(row)
+    disjoint(fixed + [row for name, row in guarded.items() if not name.startswith("fixed[")])
+
+
 def extent(row):
     return {"source": row.source, "base": row.base, "size": row.size}
 
 
-def dram_of(found: Inventory):
+def with_banks(found: Inventory, rows):
+    """The boot loader of the phone fills /memory, which is empty in the stock tree. The plan has what was read."""
+    require(type(rows) is list and rows, "bank: expected a list of memory banks")
+    gaps = [key for key, reason in found.unknown.items() if reason == "empty DRAM placeholder"]
+    require(len(gaps) == 1, "bank: the device tree has no single empty placeholder for them")
+    banks = [replace(allocated(row, f"bank[{i}]"), source=f"bank[{i}] ({row['source']})")
+             for i, row in enumerate(rows)]
+    unknown = {key: reason for key, reason in found.unknown.items() if key != gaps[0]}
+    return replace(found, memory=found.memory + banks, unknown=unknown)
+
+
+def dram_of(found: Inventory, window):
+    """Every bank that is not reserved as a whole, the one with the window first. Format 2 only has room for one."""
     requests = {r.source for r in found.dynamic}
     missing = [reason for key, reason in found.unknown.items()
                if key not in requests or reason != "dynamic base not assigned"]
@@ -64,12 +96,11 @@ def dram_of(found: Inventory):
     sources = [r.source for r in found.memory + found.fixed + found.dynamic]
     require(len(sources) == len(set(sources)), "duplicate inventory source")
     banks = [r for r in found.memory if r.source not in found.fully_reserved]
-    require(len(banks) == 1, "format 2 needs one known contiguous DRAM bank")
-    dram = banks[0]
     require(all(r.base is not None and r.end <= MAX and r.observed_alignment >= PAGE for r in found.memory),
             "invalid DRAM range")
     disjoint(found.memory + ([found.apps_smmu] if found.apps_smmu else []))
-    return dram
+    require(any(inside(window, bank) for bank in banks), "kernel window outside DRAM")
+    return sorted(banks, key=lambda bank: not inside(window, bank))
 
 
 def reservations(found, bindings):
@@ -278,8 +309,10 @@ def image(kernel, tree_bytes, sidecars):
 
 def build(found: Inventory, layout):
     """Return the checked map and ADT together. An uncertain layout yields neither."""
-    dram = dram_of(found)
-    fields(layout, "kind source environment kernel framebuffer firmware log dynamic sidecars", "layout")
+    fields(layout, "kind source environment kernel framebuffer firmware log dynamic sidecars"
+           + " bank" * ("bank" in layout), "layout")
+    if "bank" in layout:
+        found = with_banks(found, layout["bank"])
     require(layout["kind"] in ("synthetic", "handoff"), "unknown layout kind")
     require(layout["environment"] in ("main", "recoveryos", "ramdisk"), "unknown OS environment")
     sidecars = layout["sidecars"]
@@ -289,24 +322,28 @@ def build(found: Inventory, layout):
         require(positive(size, name, most) >= least, f"{name}: too short")
     kernel = layout["kernel"]
     window = kernel_window(kernel)
+    banks = dram_of(found, window)
+    dram = banks[0]
     rows = external(found, layout)
     guarded = {}
     for name, row in rows.items():
         guard = protect(row)
+        if name in OWNERS and any(OWNERS[name](other) and inside(row, other) for other in found.fixed):
+            continue   # The reservation itself is in the list and keeps everything else away.
         if not name.startswith("fixed["):
-            require(dram.base <= guard.base and guard.end <= dram.end, f"{name}: outside DRAM")
+            require(any(inside(guard, bank) for bank in banks), f"{name}: outside DRAM")
         guarded[name] = replace(guard, source=name)
-    require(dram.base <= window.base and window.end <= dram.end, "kernel window outside DRAM")
-    disjoint([*guarded.values(), window])
+    apart({**guarded, "window": window})
     data = encode_adt(add_handles(read_adt(generate_adt(dram, window, layout))))
     placed, top = image(kernel, len(data), sidecars)
     require(top <= window.end - BLOCK, "image leaves less than one block in the kernel window")
     rows.update(placed)
     guarded.update({name: replace(protect(row), source=name) for name, row in placed.items()})
-    disjoint(guarded.values())
-    ranges = {name: {**extent(row), "protected_base": guarded[name].base, "protected_size": guarded[name].size}
-              for name, row in rows.items()}
-    return {"kind": layout["kind"], "source": layout["source"], "dram": extent(dram), "window": extent(window),
+    apart(guarded)
+    ranges = {name: {**extent(row), "protected_base": guard.base, "protected_size": guard.size}
+              for name, row in rows.items() for guard in [protect(row)]}
+    return {"kind": layout["kind"], "source": layout["source"], "dram": extent(dram),
+            "banks": [extent(bank) for bank in banks], "window": extent(window),
             "ranges": ranges, "top_of_kernel_data": top, "window_remaining": window.end - top,
             "framebuffer": layout["framebuffer"], "kernel_virtual": kernel["virtual_base"],
             "device_tree_virtual": kernel["virtual_base"] + placed["device_tree"].base - window.base,

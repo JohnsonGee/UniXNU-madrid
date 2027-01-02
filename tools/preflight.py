@@ -22,6 +22,7 @@ from build import ROOT
 
 TEMPLATE = ROOT / "tools/preflight.toml"
 STOCK = ROOT / "tools/stock.toml"
+SYNTHETIC = "synthetic=1"   # tools/phone_image.py writes it into the header of such an image
 
 
 def yes(value):
@@ -98,7 +99,9 @@ def problems(record, folder, today, board, release):
             elif digest(path) != fields[stated]:
                 wrong[stated] = f"is not the SHA-256 of {fields[name]}"
             elif name == "image.path" and "image.partition_bytes" not in wrong:
-                check(path.read_bytes(), board, fields["image.partition_bytes"])
+                found = check(path.read_bytes(), board, fields["image.partition_bytes"])
+                if SYNTHETIC in found["cmdline"].split():
+                    wrong[name] = "was made for a test on the computer, from a made-up memory layout"
         except (OSError, ValueError) as error:
             wrong[name] = str(error)
     if not {"image.path", "test.approved"} & wrong.keys():

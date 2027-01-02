@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2027, JohnsonGee
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = Start
+  FILE_GUID      = 5E8C2D14-0B9F-4A63-9D77-C1A06E3F8B25
+  MODULE_TYPE    = SEC
+  VERSION_STRING = 1.0
+
+[Sources]
+  Entry.S
+  Memory.c
+  Start.c
+  Start.h
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  ArmPlatformPkg/ArmPlatformPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  MadridPkg/MadridPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  UefiCpuPkg/UefiCpuPkg.dec
+
+[LibraryClasses]
+  ArmLib
+  ArmMmuLib
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  ExtractGuidedSectionLib
+  FdtLib
+  HobLib
+  MemoryAllocationLib
+  PcdLib
+  PeCoffLib
+  PrePiHobListPointerLib
+  PrePiLib
+  SerialPortLib
+  StackCheckLib
+
+[Guids]
+  gFdtHobGuid
+  gMadridPhoneGuid
+
+[FixedPcd]
+  gArmPlatformTokenSpaceGuid.PcdSystemMemoryUefiRegionSize
+  gArmTokenSpaceGuid.PcdFdSize
+  gArmTokenSpaceGuid.PcdFvBaseAddress
+  gArmTokenSpaceGuid.PcdFvSize
+  gEmbeddedTokenSpaceGuid.PcdPrePiCpuIoSize
+  gUefiOvmfPkgTokenSpaceGuid.PcdDeviceTreeAllocationPadding

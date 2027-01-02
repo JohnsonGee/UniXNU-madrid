@@ -203,8 +203,8 @@ int check_mmu_timer(void)
     BARRIER("dsb sy; isb");
     WRITE(mair_el1, 0x44);  // 0: Normal non-cacheable, 1: Device-nGnRnE
     WRITE(ttbr0_el1, l2);
-    // 32-bit VA and PA, inner shareable non-cacheable walks from L2. Disable TTBR1 walks.
-    WRITE(tcr_el1, 32ul | (3ul << 12) | TG0_16K | (32ul << 16) | (1ul << 23) | (1ul << 30));
+    // 36-bit VA and PA, inner shareable non-cacheable walks from L2. Disable TTBR1 walks.
+    WRITE(tcr_el1, (1ul << 32) | 28ul | (3ul << 12) | TG0_16K | (32ul << 16) | (1ul << 23) | (1ul << 30));
     BARRIER("isb; tlbi vmalle1; dsb sy; isb");
     WRITE(sctlr_el1, (control & ~(1ul << 19)) | 1);  // Clear WXN for the guest, set M.
     BARRIER("isb");

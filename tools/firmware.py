@@ -2,16 +2,18 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""Build the UEFI for QEMU from package/uefi, with UniXNU and DarwinBoot inside.
+"""Build the UEFI for QEMU and the one for the phone from package/uefi, with UniXNU and DarwinBoot inside.
 
 usage: firmware.py [OUTPUT] [--setup] [--twice]
 
-Writes MADRID_QEMU.fd to OUTPUT, which is build/uefi by default. --setup fetches the pinned EDK II next to this
-repository first. --twice builds again in another folder and fails if the image differs or names a folder of this
-computer. Needs clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h. Known to work on Linux, and on
-macOS 26 for Intel with the programs of tools/boot_tools.py. Both gave the same image.
+Writes MADRID_QEMU.fd and MADRID_PHONE.fd to OUTPUT, which is build/uefi by default. --setup fetches the pinned EDK II
+next to this repository first. --twice builds again in another folder and fails if an image differs or names a folder
+of this computer. Needs clang, lld and LLVM 19, make, a C++ compiler and the header uuid/uuid.h. Known to work on Linux, and on
+macOS 26 for Intel with the programs of tools/boot_tools.py. Both gave the same image for QEMU. Neither image connects
+to a phone: tools/phone_image.py makes a boot image from the second one.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -29,7 +31,7 @@ EDK2 = ("https://github.com/tianocore/edk2", "2970e5699ba6267f3384ffab20f9664757
 MODULES = ["BaseTools/Source/C/BrotliCompress/brotli", "MdeModulePkg/Library/BrotliCustomDecompressLib/brotli",
            "MdePkg/Library/BaseFdtLib/libfdt", "MdePkg/Library/MipiSysTLib/mipisyst"]
 FOLDER = sibling("EDK2_DIR", "edk2")
-PLATFORM, IMAGE = "MadridPkg/MadridQemu.dsc", "MADRID_QEMU.fd"
+IMAGES = {"MadridQemu": "MADRID_QEMU.fd", "MadridPhone": "MADRID_PHONE.fd"}
 TOOLS = ("clang", "lld-link", "llvm-lib", "llvm-rc")
 
 
@@ -75,7 +77,7 @@ def sources():
 
 
 def build(out):
-    """Build in this folder and return the image."""
+    """Build in this folder and return the images."""
     folders, tools = sources(), FOLDER / "BaseTools"
     run = {"cwd": out, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "errors": "replace"}
     jobs = str(os.cpu_count() or 1)
@@ -86,25 +88,33 @@ def build(out):
         if (done := subprocess.run(["make", "-C", tools / "Source/C", "-j", jobs, *relaxed], **run)).returncode:
             raise Failed(f"{done.stdout[-3000:]}\nthe tools of EDK II do not build")
     shutil.rmtree(out / "Build", ignore_errors=True)
-    (out / "Conf").mkdir(exist_ok=True)
-    for name in ("build_rule", "target", "tools_def"):
-        shutil.copyfile(tools / f"Conf/{name}.template", out / f"Conf/{name}.txt")
     environment = {
-        **os.environ, "WORKSPACE": str(out), "CONF_PATH": str(out / "Conf"), "EDK_TOOLS_PATH": str(tools),
+        **os.environ, "WORKSPACE": str(out), "EDK_TOOLS_PATH": str(tools),
         "PACKAGES_PATH": os.pathsep.join(map(str, folders)), "CLANG_BIN": f"{compiler(out)}/",
         "PATH": os.pathsep.join([str(tools / "BinWrappers/PosixLike"), os.environ["PATH"]]),
         "PYTHON_COMMAND": sys.executable, "PYTHONDONTWRITEBYTECODE": "1",
         # The date in the first line of the log. The pin of UniXNU is the same for everybody.
         "SOURCE_DATE_EPOCH": git(UNIXNU, "log", "-1", "--format=%ct")}
-    done = subprocess.run(["build", "-p", PLATFORM, "-a", "AARCH64", "-b", "DEBUG", "-t", "CLANGPDB", "-n", jobs],
-                          env=environment, **run)
-    (out / "build.log").write_text(done.stdout, "utf8")
-    made = out / "Build/MadridQemu/DEBUG_CLANGPDB"
-    if done.returncode or not (made / "FV" / IMAGE).exists():
-        wrong = [line for line in done.stdout.splitlines() if "error" in line and " -Werror" not in line]
-        raise Failed("\n".join([*(wrong or done.stdout.splitlines())[-20:], f"see {out / 'build.log'}"]))
-    shutil.copyfile(made / "FV" / IMAGE, out / IMAGE)
-    return out / IMAGE
+
+    def one(platform):
+        """The build keeps a database next to its configuration, so each firmware has its own."""
+        conf = out / "Conf" / platform
+        conf.mkdir(parents=True, exist_ok=True)
+        for name in ("build_rule", "target", "tools_def"):
+            shutil.copyfile(tools / f"Conf/{name}.template", conf / f"{name}.txt")
+        done = subprocess.run(["build", "-p", f"MadridPkg/{platform}.dsc", "-a", "AARCH64", "-b", "DEBUG",
+                               "-t", "CLANGPDB", "-n", jobs], env={**environment, "CONF_PATH": str(conf)}, **run)
+        log = out / f"{platform}.log"
+        log.write_text(done.stdout, "utf8")
+        made = out / f"Build/{platform}/DEBUG_CLANGPDB/FV" / IMAGES[platform]
+        if done.returncode or not made.exists():
+            wrong = [line for line in done.stdout.splitlines() if "error" in line and " -Werror" not in line]
+            raise Failed("\n".join([*(wrong or done.stdout.splitlines())[-20:], f"see {log}"]))
+        shutil.copyfile(made, out / made.name)
+        return out / made.name
+
+    with ThreadPoolExecutor(len(IMAGES)) as pool:
+        return list(pool.map(one, IMAGES))
 
 
 def digest(path):
@@ -112,9 +122,9 @@ def digest(path):
 
 
 def named_folders(out):
-    """Modules that tell where they were built. The image itself is compressed, so this looks at its parts."""
+    """Modules that tell where they were built. The images are compressed, so this looks at their parts."""
     folders = [str(folder).encode() for folder in (out, *sources())]
-    return [path.name for path in sorted((out / "Build/MadridQemu/DEBUG_CLANGPDB/AARCH64").glob("*.efi"))
+    return [path.name for path in sorted((out / "Build").glob("*/DEBUG_CLANGPDB/AARCH64/*.efi"))
             if any(folder in path.read_bytes() for folder in folders)]
 
 
@@ -128,17 +138,17 @@ def main():
     try:
         if options.setup:
             checkout(FOLDER, *EDK2, MODULES)
-        image = build(out)
+        images = build(out)
         if options.twice:
             if found := named_folders(out):
                 raise Failed(f"{', '.join(found)} contain the path of a folder")
             with tempfile.TemporaryDirectory(prefix="another-folder-") as folder:
-                if digest(build(Path(folder).resolve() / "uefi")) != digest(image):
-                    raise Failed("a second build in another folder gave another image")
-            print("a second build in another folder gave the same image")
+                if [*map(digest, build(Path(folder).resolve() / "uefi"))] != [*map(digest, images)]:
+                    raise Failed("a second build in another folder gave other images")
+            print("a second build in another folder gave the same images")
     except (Failed, subprocess.CalledProcessError, OSError) as error:
         sys.exit(f"{error}\n{getattr(error, 'stderr', None) or ''}".strip())
-    print(f"{version(out / 'llvm/clang')}\n{digest(image)}  {image}")
+    print(version(out / "llvm/clang"), *(f"{digest(image)}  {image}" for image in images), sep="\n")
 
 
 if __name__ == "__main__":

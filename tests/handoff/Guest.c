@@ -10,7 +10,10 @@ extern char _start[] __attribute__((visibility("hidden")));
 extern int check_mmu_timer(void);
 
 enum { page = 16384, image = 1 << 20, window = 256 << 20 };
-static const uint64_t ram = 0x40000000, limit = 0xc0000000;
+#ifndef RAM_END
+#define RAM_END 0xc0000000
+#endif
+static const uint64_t ram = 0x40000000, limit = RAM_END;
 
 // Offsets checked against DarwinBootPkg/Driver/BootArgs.h.
 struct Args {

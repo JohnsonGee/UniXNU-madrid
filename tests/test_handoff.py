@@ -32,13 +32,13 @@ def processor(gic):
     return cpu(virtual_adt()) if gic == 3 else "max"
 
 
-def guest(out):
+def guest(out, *flags):
     objects = []
     for name in ("Start.S", "Guest.c", "Mmu.c", "Vectors.S"):
         obj = out / (name + ".o")
         subprocess.run(["clang", "--target=aarch64-none-elf", "-mgeneral-regs-only", "-mstrict-align",
                         "-ffreestanding", "-fno-stack-protector", "-fpie", "-O2", "-Wall", "-Wextra", "-Werror",
-                        "-c", SOURCE / name, "-o", obj], check=True)
+                        *flags, "-c", SOURCE / name, "-o", obj], check=True)
         objects.append(obj)
     binary = out / "guest.bin"
     subprocess.run([LD, "-T", SOURCE / "guest.ld", "--oformat=binary", *objects, "-o", binary], check=True)

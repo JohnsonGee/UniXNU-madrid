@@ -3,7 +3,7 @@
 
 # 离线启动内存图与 Apple 设备树（B2）
 
-**主机验证使用合成布局。当前原厂 DTB 仍无法生成真机布局。** [B2.1](memory-map.md) 发现主 DRAM 是空占位，另有 12 个动态请求没有基址。`OS4.0.37.0.XEOCNXM` 合并 DTB 经本机核对，工具以 `empty DRAM placeholder` 退出，未创建输出目录。
+**主机验证使用合成布局。只凭原厂 DTB 仍无法生成真机布局。** [B2.1](memory-map.md) 发现主 DRAM 是空占位，另有 12 个动态请求没有基址。`OS4.0.37.0.XEOCNXM` 合并 DTB 经本机核对，工具以 `empty DRAM placeholder` 退出，未创建输出目录。两组数值都要从手机读取，命令见[还缺什么](phone-image.md#还缺什么)。
 
 ## 复现
 
@@ -36,7 +36,7 @@ print(folder / "result")
 python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.toml /path/to/new-result
 ```
 
-`--synthetic` 与 `kind = "synthetic"` 必须同时使用。省略该选项时只接受 `kind = "handoff"`，先由 `stock_inventory()` 校验原厂树的版本、APPS SMMU 和共享窗口。当前版本在 DRAM 校验处停止；布局文件没有改写内存声明的入口。未来接入经验证的运行时内存记录时，还需核对它和原厂清单、目标固件及实际交接是否对应。请将输入和产物保留在本机，不要把样本用于发布或启动。
+`--synthetic` 与 `kind = "synthetic"` 必须同时使用。省略该选项时只接受 `kind = "handoff"`，先由 `stock_inventory()` 校验原厂树的版本、APPS SMMU 和共享窗口。原厂树的 DRAM 是空占位，布局文件要用 `[[bank]]` 补上从手机读到的内存段，否则在 DRAM 校验处停止。请将输入和产物保留在本机，不要把样本用于发布或启动。
 
 ## 输入约定
 
@@ -44,17 +44,18 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 | 输入 | 必填内容和检查 |
 | --- | --- |
-| FDT | 从 `memory_map.Inventory` 取得内存和固定保留区。排除完全保留的内存声明后，只支持一段已知、连续的 DRAM。固定保留区须落在已声明的内存内；IOVA 不参与物理分配 |
+| FDT | 从 `memory_map.Inventory` 取得内存和固定保留区。排除完全保留的内存声明后，可以有多段已知的 DRAM，整个内核窗口须在其中一段里。Apple 设备树只写这一段，其他段可以放固件、日志和帧缓冲。固定保留区须落在已声明的内存内；IOVA 不参与物理分配 |
 | TOML 顶层 | `kind`、`source`、`environment`（`main`、`recoveryos` 或 `ramdisk`），下列各表都要明确列出 |
 | `[kernel]` | `source`、物理 `base`、`virtual_base`、`size`、`window_size`。`size` 是加载后最低至最高虚拟地址的跨度，含零填充和段间空隙；实际值待 K4。物理基址与虚拟基址在 32 MiB 块内的偏移须相同 |
 | `[framebuffer]` | `source`、`base`、完整容量 `size`、`width`、`height`、字节步幅 `stride`、`format = "BGRX8888"`。按 `BootVideo.h` 检查每行像素、步幅和整帧容量 |
-| `[[firmware]]`、`[log]` | 每段提供 `source`、`base`、`size`。至少一段固件，一段日志。与帧缓冲一样，需按 16 KiB 整页提供；禁止与原有保留区重复认领 |
+| `[[firmware]]`、`[log]` | 每段提供 `source`、`base`、`size`。至少一段固件，一段日志。与帧缓冲一样，需按 16 KiB 整页提供；禁止与原有保留区重复认领。两个例外：帧缓冲可以在 `/reserved-memory/splash_region` 里，引导程序把画面的位置写在那里；日志可以在 `ramoops` 区里 |
 | `[[dynamic]]` | 每项给出 B2.1 的完整 `request` 来源键、分配记录 `source`、`base`、`size`、`alignment`。请求必须逐一对应，长度一致，对齐不得弱于已知要求，整段须落在允许窗口之一。没有请求时顶层写 `dynamic = []` |
+| `[[bank]]` | 可选。每段提供 `source`、`base`、`size`，填补原厂树里唯一的空占位。树里已经写明内存时拒绝，避免改写它 |
 | `[sidecars]` | 本次随附的 `RAMDisk`（展开后长度）、`TrustCache`、`GpuAddon`、`RootPolicies` 字节数；没有时保留空表。这里只核对布局，未验证文件内容 |
 
 ## 生成与回读
 
-1. 按 [board.toml](../board.toml) 的 16 KiB CPU 页向外保护每个保留区。即使两个字节范围不相交，共用同一保护页也会失败。当前只支持 DarwinBoot 的连续窗口，整个窗口都不能覆盖帧缓冲、固件、日志、固定或动态保留区。窗口为 256 MiB 到 16 GiB，步长 2 MiB。内核跨度上限 254 MiB。
+1. 按 [board.toml](../board.toml) 的 16 KiB CPU 页向外保护每个保留区。即使两个字节范围不相交，共用同一保护页也会失败。两段固定保留区之间除外，原厂树里就有一处在页中间相接，而这里谁也不使用它们。当前只支持 DarwinBoot 的连续窗口，整个窗口都不能覆盖帧缓冲、固件、日志、固定或动态保留区。窗口为 256 MiB 到 16 GiB，步长 2 MiB。内核跨度上限 254 MiB。
 2. 用 UniXNU `status` 的只读配置解析器加载架构、SoC、V57AP 和本设备配置，指定本地 SoC 及空的私有构建配置。临时 DTS 引用公开的 [madrid.dts](../dts/madrid.dts)，只补已验证的内存声明。内存窗口大小和 `osenvironment` 仅在此次生成中设置，遇到配置冲突即停止。保持默认禁用的外设不变。
 3. 调用与 `scripts/unixnu/payload.py` 格式 2 相同的 `unixnu.devicetree.generate()`。按小端节点计数、32 字节属性名、长度和 4 字节填充回读 **`kernel.macho.adt`**。核对 `/chosen` 的 DRAM、窗口大小、系统环境和 `/chosen/memory-map` 的随附文件占位符。每个占位符是 16 个零字节，留给 DarwinBoot 写入地址和长度。最后补上 [`AAPL,phandle`](#中断控制器的编号)，核对每个中断，再编码并回读一次。
 4. 按 `DarwinBoot.c` 的 `PlaceImage` 计算位置：内核末尾向上对齐，下一页放 `boot_args`（结构长 `0x480`），再下一页开始放 ADT，按实际 ADT 长度继续对齐。后面依次放 RAM 盘、信任缓存、GPU 附件和根策略。所有边界为 16 KiB；窗口尾部至少保留 32 MiB。启动参数和 ADT 位置由此算出，不接受手填覆盖。
@@ -72,7 +73,7 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 `clocks` 和 `iommus` 不在检查范围内，XNU 的设备树代码不解析它们。
 
-`generate_adt()` 仍返回 UniXNU 的原始输出。其他代码要得到 XNU 可用的树，依次调用 `read_adt()`、`add_handles()` 和 `encode_adt()`。UniXNU 自己的打包步骤也会生成 `kernel.macho.adt`，那一份没有 `AAPL,phandle`，打包手机镜像（B3）时要换成本工具的产物。
+`generate_adt()` 仍返回 UniXNU 的原始输出。其他代码要得到 XNU 可用的树，依次调用 `read_adt()`、`add_handles()` 和 `encode_adt()`。UniXNU 自己的打包步骤也会生成 `kernel.macho.adt`，那一份没有 `AAPL,phandle`，[打包手机镜像](phone-image.md)时只接受本工具的产物。
 
 ## 验证边界
 
@@ -80,6 +81,6 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 中断查找另用一次性程序核对过，程序不在仓库里：把 XNU `ac9718fb` 的 `IODTMapInterruptsSharing` 及其调用的函数原样编译到主机上，只替换 libkern 的容器类。旧的发布树在 `intc` 处段错误，新树找到了控制器；控制器没有导出时同样段错误，指向 `interrupt-map` 节点时不返回。测试里的 `iokit_interrupts()` 得出相同结果。XNU 本身没有启动过。
 
-尚未取得同次交接的主 DRAM、完整固件内存图、动态分配、帧缓冲、加载窗口和日志区记录。这里没有选择 UEFI 实际分配地址、生成启动镜像、启动客体或验证硬件。后续打包须再核对 K4 的内核和全部随附文件，并确认最终 UEFI 内存图中整个窗口确实可用；未列出的空隙不能直接当作空闲内存。
+尚未取得同次交接的主 DRAM、完整固件内存图、动态分配、帧缓冲、加载窗口和日志区记录。这里没有选择 UEFI 实际分配地址、生成启动镜像、启动客体或验证硬件。[打包工具](phone-image.md)再核对 K4 的内核，并把内存段写进镜像，固件启动时与手机的设备树比较。窗口的实际位置由 DarwinBoot 在这一段里选择，可能与 `layout.json` 里的预计不同；未列出的空隙不能直接当作空闲内存。
 
-[固件测试](testing.md)还发现，固定版本的 `UniXNURamDiskDxe` 在检查 `/chosen` 前会直接读取 `0xa70ff000`。QEMU 配置了 2 GiB 内存，使这一页可读。移植到手机前须从实际固件映射确认该页可读，或先改掉这一固定地址依赖。B2 的合成布局没有提供这项证据。
+[固件测试](testing.md)还发现，固定版本的 `UniXNURamDiskDxe` 在检查 `/chosen` 前会直接读取 `0xa70ff000`。QEMU 配置了 2 GiB 内存，使这一页可读。这个地址在手机上属于音频 DSP，所以[手机用的固件](phone-image.md#固件怎样启动)不带这个驱动，改用自己的只读磁盘。

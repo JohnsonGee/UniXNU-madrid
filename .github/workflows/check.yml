@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y clang-19 llvm-19 lld-19 device-tree-compiler mkbootimg
+      - run: sudo apt-get update && sudo apt-get install -y clang-19 llvm-19 lld-19 device-tree-compiler mkbootimg mtools
       - run: echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
       # The mkbootimg of Ubuntu 24.04 does not start without a module that only its signing option needs.
       - run: |

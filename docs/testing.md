@@ -25,6 +25,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
+- **手机镜像**（`phone_image`）：用自造的固件、内核和布局[生成启动镜像](phone-image.md)，按格式说明逐个字段回读，检查容量上限和各种拒绝条件。
 - **启动准备**（`boot_image`、`boot_log`、`preflight`）：用合成的镜像、日志和记录检查[第一次临时启动](first-boot.md)要用的工具，并随机破坏输入。装有 `mkbootimg` 时，再与它生成的镜像逐字节比较，没有时跳过这一项。
 
 修改[任务清单](roadmap.md)时可以单独运行 `python3 tools/check.py roadmap`。它会检查任务编号是否唯一、前置任务是否排在前面、状态是否符合依赖关系，以及推荐给新贡献者的任务能否开始。
@@ -107,7 +108,23 @@ python3 tools/qemu.py                       # 打开主屏大小的窗口，自�
 
 没有设置 `MDR_FIRMWARE` 时，`tools/check.py` 跳过这些测试。[Firmware](../.github/workflows/firmware.yml) 工作流在相关文件改动后重新构建并运行，只有 `main` 分支上传菜单截图。
 
-这份固件只给虚拟机用。它使用 QEMU 的屏幕、键盘和计时器，不能装到手机上。
+`MADRID_QEMU.fd` 只给虚拟机用。它使用 QEMU 的屏幕、键盘和计时器，不能装到手机上。
+
+## 在 QEMU 里启动手机用的固件（B3.2）
+
+`tools/firmware.py` 同时生成 `MADRID_PHONE.fd`，它是[手机镜像](phone-image.md)里的固件。测试用的虚拟机没有 `-kernel`，也不给固件串口和显卡：镜像、设备树和几条代替引导程序的指令直接放进内存，日志和画面也从内存里读出来。
+
+```sh
+MDR_FIRMWARE="$PWD/build/uefi/MADRID_QEMU.fd" python3 tools/check.py phone_firmware
+```
+
+两个固件要在同一个目录里。测试检查：
+
+- 从 EL1 或 EL2 进入，都能把 ARM64 测试程序启动到 4 GiB 以上的内存里，屏幕参数和设备树正确。
+- 固件使用的内存段与布局工具算出的相同。保留区在运行前后没有变化，屏幕和日志区除外。
+- 镜像带有内核时，只使用记录里的那一段内存和固件自己所在的位置。
+- 载荷损坏、记录无效、内存段与镜像不符、镜像落在保留区里、放不下固件时，日志写明原因并停止，不启动内核。
+- 没有屏幕或没有日志区时仍能继续，设备树损坏时什么也不写。
 
 ## 向 ARM64 测试程序交接（B1）
 
