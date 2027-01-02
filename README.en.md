@@ -15,8 +15,9 @@
 Updated 2027-01-02. The port is at [M1, the kernel and its boot environment](docs/roadmap.md#m1-内核与启动环境), which is **not finished**:
 
 - **Passed:** K2 links the arm64e kernel, K3 checks the HID interface, and B1 verifies the firmware handoff in QEMU.
-- **K4 has not passed.** It prelinks the kernel with the system components of V57AP. The [last complete run on macOS](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53204383843/job/164758592259) stopped at 15 addresses without a counterpart. Reviewed pairs and kernel patches were added since, and there is no record of a pass yet.
-- **K5 has not run.** It starts XNU in QEMU from the output of K4, so no prelinked XNU has booted.
+- **K4 has not formally passed.** It prelinks the kernel with the system components of V57AP, and the run on macOS is the one that counts. The [last macOS run that got this far](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53204383843/job/164758592259) stopped at 15 addresses without a counterpart. Reviewed pairs and kernel patches were added since, and macOS has no result with them yet.
+- **K5 has not formally passed either.** It starts XNU in QEMU from the output of K4 and has not run on macOS.
+- **K4 and K5 did pass in local runs on Linux.** [The prelinked XNU entered IOKit and matched the board services](docs/linux-kernel.md#k2-到-k5-的结果). These are local records from another compiler and do not replace the formal run.
 
 `main` often takes in work in progress. It has to build and pass the tests first, which does not mean that a feature is finished. The status above and the [checklist](docs/roadmap.md) say what is.
 
@@ -35,7 +36,7 @@ Updated 2027-01-02. The port is at [M1, the kernel and its boot environment](doc
 | UEFI and DarwinBoot | Reproducible build; [menu and ARM64 guest handoff in QEMU](docs/testing.md) with memory, framebuffer, 16 KiB page and timer interrupt checks | Boot prelinked XNU in QEMU |
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present. The prelink has not passed | Finish the [prelink of the system components](docs/prelink-check.md) (K4), then [boot in QEMU](docs/virtual-board.md) (K5) |
+| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present. The prelink passed on Linux only | Finish the [prelink of the system components](docs/prelink-check.md) (K4), then [boot in QEMU](docs/virtual-board.md) (K5) |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
