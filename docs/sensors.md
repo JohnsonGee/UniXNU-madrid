@@ -35,10 +35,16 @@ mdr_sensor_files(&files, vendor, count);     // 从官方包里的文件挑出�
 adsp_owner.files = files.files;
 adsp_owner.file_count = files.count;
 adsp_owner.file_memory[0] = control;         // 4 KiB，给启动时的调用
-adsp_owner.file_memory[1] = requests;        // 12 KiB，因为 ADSP 一次最多读 4 KiB
+adsp_owner.file_memory[1] = requests;        // 16 KiB，因为 ADSP 一次最多读写 4 KiB
+
+art_folder_open(&folder, MDR_SENSOR_REGISTRY, places, place_count, blocks, block_count);
+mdr_sensor_copy(&folder, path, data, bytes); // 手机里的每个校准文件各一次
+adsp_owner.folder = &folder;                 // 没有时，ADSP 什么都不能写
 ```
 
-- **只能读，也只能读到清单里的文件。** ADSP 想写任何文件都会得到“只读”的错误，所以不会碰到手机里的出厂校准。按[固件的流程](sensor-hardware.md#没有这个服务会怎样)，这不影响传感器出现，但光线和接近的读数没有校准。
+- **设置文件只能读，校准文件只能在内存里改。** ADSP 能写的只有 `folder` 这一个文件夹，里面是手机 `persist/sensors/registry` 的副本。**代码里没有把它写回手机的途径**，重启以后又从手机里的原件开始。
+- **不给副本也能工作。** 这时 ADSP 想写文件会得到“只读”的错误。按[固件的流程](sensor-hardware.md#没有这个服务会怎样)，传感器照样出现，但光线和接近的读数没有校准。
+- **保存到一半崩溃也不会坏。** ADSP 先写临时文件再改名，所以每个文件要么是旧的，要么是新的。ADSP 重新启动后，副本还在。装不下时旧文件不变。
 - **触控那一项已经去掉。** [SensorFiles](../package/remote/SensorFiles.h) 不提供 `thp_sensor_v2.json`，也从 `json.lst` 里删掉它的名字，否则 ADSP [可能和我们的触控驱动抢同一颗芯片](sensor-hardware.md#有哪些传感器)。其余内容原样提供。
 - **文件由使用者读出来放在内存里。** 仓库里没有这些文件，测试用的是自己编的。
 - **内存要能被 ADSP 访问。** 地址的第 56 位起是[流编号 5](sensor-hardware.md#通道)，地址映射由使用者做好。内存不合要求时，ADSP 不会启动。
@@ -101,7 +107,7 @@ ADSP 的计时器每秒走 19,200,000 次。它和处理器的计时器是不是
 
 **还没有写的代码：**
 
-- **出厂校准。** 把手机里的校准复制到内存，让 ADSP 在内存里读写，不写回手机（[第二步](sensor-hardware.md#没有这个服务会怎样)）。
+- **读出手机里的出厂校准。** 内存里的副本已经写好，还差从手机的 `persist` 只读地取出这些文件（S3）。
 - **给调用用的内存**和它在 SMMU 里的映射。
 - IOKit 一侧：线程、HID 设备，以及把计时换成内核的时间。
 - [启动 ADSP 还缺的部分](adsp.md#接进内核还缺什么)。
@@ -114,6 +120,6 @@ python3 tools/check.py sensor_service sensor_files
 
 [测试](../tests/test_sensor_service.py)让板级代码和 SoC 公共仓库的驱动一起运行，对面是模拟的 ADSP 和它的传感器服务。描述符由测试里另写的解析器读出，再用它还原每个读数，和送进去的数值比较。另外检查重复的标识、取不走的报告、装满的队列、倒退的时间、崩溃和服务重启后的旧读数、在回调里关闭，以及发送被拒绝后的重试。
 
-[设置文件的测试](../tests/test_sensor_files.py)里，模拟的 ADSP 按[固件里的顺序](sensor-hardware.md#怎样请求)先读设置、清单和每颗芯片的文件，再按读到的内容提供传感器。少一个文件就少一个传感器。另外检查触控那一项确实不见了、读到一半时崩溃、程序还没准备好、内存不合要求，以及一边放声音一边读文件。
+[设置文件的测试](../tests/test_sensor_files.py)里，模拟的 ADSP 按[固件里的顺序](sensor-hardware.md#怎样请求)先读设置、清单和每颗芯片的文件，再按读到的内容提供传感器。少一个文件就少一个传感器。有校准副本时，它还会像固件那样把结果保存进去：在不同的时刻崩溃，留下的文件都是完整的，原有的校准不变。另外检查触控那一项确实不见了、读到一半时崩溃、程序还没准备好、内存不合要求，以及一边放声音一边读文件。
 
 模拟的服务按公开资料写成。它的消息编号和字段与[官方包里的定义](sensor-hardware.md#消息)一致，行为没有和原厂固件对照过。
