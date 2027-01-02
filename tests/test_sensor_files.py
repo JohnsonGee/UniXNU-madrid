@@ -27,9 +27,9 @@ from test_sensor_service import ACCELEROMETER, ADDRESSES, ALL, GYROSCOPE, LIGHT,
 
 SETTINGS, FOLDER = "/vendor/etc/sensors/sns_reg_config", "/odm/etc/sensors/config/"
 LIST, TOUCH = FOLDER + "json.lst", "thp_sensor_v2.json"
-REGISTRY = "/mnt/vendor/persist/sensors/registry/registry/"
+SAVED = "/mnt/vendor/persist/sensors/registry/"
 STREAM = 5 << 56                 # number of the stream at the IOMMU
-BASES, SIZES = (STREAM | 0x7000_0000, STREAM | 0x7100_0000), (0x1000, 0x3000)
+BASES, SIZES = (STREAM | 0x7000_0000, STREAM | 0x7100_0000), (0x1000, 0x4000)
 READY, READ_ONLY = 4, 30
 TYPES = "accel", "gyro", "ambient_light", "proximity", "ambient_light_back"
 CHIPS = [f"chip_{kind}.json" for kind in TYPES]
@@ -86,16 +86,25 @@ class Reader(RpcService):
 
     @staticmethod
     def life():
-        """It tries to write into its registry first, and goes on without it."""
+        """It tries to write into its registry first, and goes on without it. Otherwise it keeps there what it has
+        made of each file, unless that is there already."""
         part, error = yield from rpc.find()
-        result, _ = yield from rpc.fopen(part, REGISTRY + "DIR", "w")
-        if (error, result) != (0, READ_ONLY):
+        result, number = yield from rpc.fopen_in(part, SAVED + "registry/DIR", "w")
+        if error or result not in (0, READ_ONLY):
             raise Violation(f"{error}, {result} for a file to write")
-        return (yield from rpc.sensors(SETTINGS, FOLDER, 0x1000))
+        found = yield from rpc.sensors(SETTINGS, FOLDER, 0x1000)
+        if result:
+            return found
+        yield from rpc.simple(part, rpc.FCLOSE, number)
+        for name, data in found.items():
+            if (yield from rpc.load(part, SAVED + "registry/" + name)) is None:
+                if (yield from rpc.save(part, SAVED + "registry/", name, data[::-1])):
+                    raise Violation(f"{name} was not saved")
+        return found
 
 
 class SensorFilesTest(test_sensor_service.SensorServiceTest):
-    def attach(self, files=None, memory=BASES, **options):
+    def attach(self, files=None, memory=BASES, saved=None, room=(32, 200), **options):
         device = super().attach(**options)
         self.assertEqual(self.call("n", 0), [0])
         self.files = vendor() if files is None else files
@@ -103,6 +112,12 @@ class SensorFilesTest(test_sensor_service.SensorServiceTest):
             self.call("n", len(name), *name.encode(), len(data), *data)
         for i, (address, size) in enumerate(zip(memory, SIZES)):
             self.assertEqual(self.call("w", i, address >> 32, address & 0xffffffff, size), [1])
+        room = (0, 0) if saved is None else room
+        self.assertEqual(self.call("F", *room), [room[0]])
+        for name, data in (saved or {}).items():
+            path = (SAVED + name).encode()
+            self.assertEqual(self.call("c", len(path), *path, len(data), *data), [1])
+        self.room = room[0]
         self.chosen = self.call("m")[0]
         self.reader = self.talker.files = Reader(self.talker, Ram(self)) if self.chosen else None
         device.controller.sent[glink.SIGNAL] = self.talker.signal
@@ -153,6 +168,15 @@ class SensorFilesTest(test_sensor_service.SensorServiceTest):
         for i in range(self.chosen):
             name, _, data = bytes(self.call("i", i)).partition(b"\0")
             out[name.decode()] = data
+        return out
+
+    def saved(self):
+        """What is in the folder that the ADSP can change"""
+        out = {}
+        for i in range(self.room):
+            name, _, data = bytes(self.call("d", i)).partition(b"\0")
+            if name:
+                out[name.decode()] = data
         return out
 
     def begin(self, **options):
@@ -213,6 +237,57 @@ class SensorFilesTest(test_sensor_service.SensorServiceTest):
         self.measure(ACCELEROMETER, (2000, (0, 0, 9.8)))
         self.rounds(3)
         self.assertEqual(self.news()[1], [(ACCELEROMETER, 1, [2000])])
+
+    def test_changes_stay_in_memory(self):
+        """What the ADSP saves is there after a crash. The copy of the calibration stays, and the phone's own files
+        are never touched, because nobody can reach them."""
+        before = {"registry/" + CHIPS[0]: b"calibration of the factory", "sns_reg_version": b"2"}
+        self.begin(saved=before)
+        self.go_on()
+        self.assertEqual(self.news()[0], [(i, 1) for i in ALL])
+        want = {**before, "registry/DIR": b"",
+                **{"registry/" + name: self.files[FOLDER + name][::-1] for name in CHIPS[1:]}}
+        self.assertEqual(self.saved(), want)
+        self.assertEqual((self.look()["refused"], self.look()["error"]), (0, 0))
+        self.firmware.raise_bits(FATAL)
+        self.fresh()
+        self.assertEqual((self.run_once(), self.news()[0], self.run_once()), (POLL, [(i, 0) for i in ALL], 0))
+        self.go_on()
+        self.assertEqual((self.news()[0], self.saved()), ([(i, 1) for i in ALL], want))
+        self.assertEqual(self.close(), 1)
+        self.assertEqual(self.saved(), want)
+
+    def test_crash_while_saving(self):
+        """A group is either the old one or the new one, wherever the ADSP stops."""
+        files = vendor()
+        whole = {"registry/" + name: files[FOLDER + name][::-1] for name in CHIPS}
+        for steps in range(60, 130, 7):
+            with self.subTest(steps):
+                self.begin(saved={})
+                for _ in range(steps):
+                    self.run_once()
+                    self.reader.work()
+                for name, data in self.saved().items():
+                    if name not in ("registry/DIR", "registry/fstempfile"):
+                        self.assertEqual(data, whole[name])
+                self.firmware.raise_bits(FATAL)
+                self.fresh()
+                self.assertEqual((self.run_once(), self.run_once()), (POLL, 0))
+                self.go_on()
+                self.assertEqual(self.saved(), {**whole, "registry/DIR": b""})
+                self.assertEqual(self.close(), 1)
+
+    def test_what_is_copied(self):
+        """Only files of that folder, and each of them once"""
+        self.attach(saved={"registry/a": b"1"}, room=(3, 2))
+        for path, data, taken in (("registry/a", b"2", 0), ("../persist.bin", b"2", 0), ("", b"2", 0),
+                                  ("b", bytes(600), 0), ("b", bytes(508), 1), ("c", b"2", 0), ("c", b"", 1),
+                                  ("d", b"", 0)):
+            path = (SAVED + path).encode()
+            self.assertEqual(self.call("c", len(path), *path, len(data), *data), [taken], path)
+        for path in "/mnt/vendor/persist/sensors/other", SAVED[1:] + "e", "/a":
+            self.assertEqual(self.call("c", len(path), *path.encode(), 1, 1), [0])
+        self.assertEqual(self.saved(), {"registry/a": b"1", "b": bytes(508), "c": b""})
 
     def test_fewer_files(self):
         """A chip without a file is not there. A name that only the list has does no harm."""

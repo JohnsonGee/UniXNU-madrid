@@ -64,3 +64,9 @@ bool mdr_sensor_files(struct MdrSensorFiles *out, const struct ArtFile *vendor, 
     }
     return settings && list;
 }
+
+bool mdr_sensor_copy(struct ArtFolder *folder, const char *path, const void *data, uint32_t bytes)
+{
+    const char *const name = path ? art_folder_below(folder, path) : 0;
+    return name && art_folder_add(folder, name, data, bytes);
+}
