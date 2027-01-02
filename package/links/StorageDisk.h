@@ -28,7 +28,8 @@ enum MdrDiskResult {
     MDR_DISK_DONE,
     MDR_DISK_OUTSIDE,                 // not a range of the disk. Nothing was read.
     MDR_DISK_GONE,                    // the link started again or was turned off
-    MDR_DISK_FAILED                   // a block could not be read or was not taken
+    MDR_DISK_FAILED,                  // a block could not be read or was not taken
+    MDR_DISK_CHANGED                  // only mdr_tree_read: a block is not the one that the boot image names
 };
 
 // Called for the units 0 to 31 that the device has. table is valid until it returns, and empty after a fault.

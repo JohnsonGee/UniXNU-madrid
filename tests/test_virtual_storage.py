@@ -4,7 +4,9 @@
 """The disk of the virtual board: the controller of QEMU on simulated registers and the files of system_disk.py."""
 import ctypes
 from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 from io import StringIO
+import json
 import random
 import struct
 import unittest
@@ -72,6 +74,29 @@ class SystemDisk(Sequence):
         tool.write(self.out / "again.img", paths)
         self.assertEqual((self.out / "again.img").read_bytes(), data)
 
+    def test_trees(self):
+        """Every image gets a partition with its tree. Where the images are does not change."""
+        rows, paths = self.images()
+        plain, disk, roots = self.out / "plain.img", self.out / "disk.img", {}
+        before, _ = tool.write(plain, paths)
+        written, volumes = tool.write(disk, paths, roots)
+        self.assertEqual(written[:2], before)
+        self.assertEqual([row.name for row in written[2:]], ["ios_system.tree", "ios_cryptex.tree"])
+        self.assertEqual(volumes, {"ios_system": [(VOLUME, "Made up")], "ios_cryptex": []})
+        data = disk.read_bytes()
+        for row, place in zip(written, written[2:]):
+            image = rows[row.name]
+            leaves = [sha256(image[at:at + 4096]).digest() for at in range(0, len(image), 4096)]
+            above = data[place.first * 4096:][:place.blocks * 4096]
+            self.assertEqual(above[:32 * len(leaves)], b"".join(leaves))
+            # 773 blocks have 7 blocks of digests and one above them. A single block has one.
+            self.assertEqual(place.blocks, {773: 8, 1: 1}[row.blocks])
+            self.assertEqual(roots[place.name], struct.pack("<Q", row.blocks) + sha256(above[-4096:]).digest())
+            self.assertEqual(data[row.first * 4096:][:len(image)], image)
+        with self.assertRaisesRegex(ValueError, "the name of a tree"):
+            tool.write(self.out / "new.img", {"a": paths["ios_cryptex"], "a.tree": paths["ios_cryptex"]}, {})
+        self.assertFalse((self.out / "new.img").exists())
+
     def test_checksum(self):
         """Both sums over an object and its checksum are zero, as the specification of APFS asks."""
         for seed in range(20):
@@ -108,6 +133,11 @@ class SystemDisk(Sequence):
         with self.assertRaisesRegex(SystemExit, "exists"):
             run(disk, *names)
         self.assertEqual(disk.read_bytes(), data)
+        roots = self.out / "roots.json"
+        self.assertIn("ios_cryptex.tree: 1 blocks from block", run(self.out / "trees.img", *names, "--roots", roots))
+        found = json.loads(roots.read_text("utf8"))
+        self.assertEqual(list(found), ["ios_system.tree", "ios_cryptex.tree"])
+        self.assertEqual([len(bytes.fromhex(value)) for value in found.values()], [40, 40])
         for args in ([names[0], names[0]], ["ios_system"], ["ios_system=" + str(self.out / "none")]):
             with self.subTest(args), self.assertRaises(SystemExit):
                 run(self.out / "new.img", *args)

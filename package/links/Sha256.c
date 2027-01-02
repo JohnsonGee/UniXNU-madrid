@@ -71,3 +71,11 @@ void mdr_sha256_end(struct MdrSha256 *sum, uint8_t digest[MDR_SHA256_BYTES])
     mdr_sha256_add(sum, length, sizeof(length));
     for (unsigned i = 0; i < MDR_SHA256_BYTES; ++i) digest[i] = (uint8_t)(sum->state[i / 4] >> (24 - 8 * (i % 4)));
 }
+
+void mdr_sha256(const void *data, size_t bytes, uint8_t digest[MDR_SHA256_BYTES])
+{
+    struct MdrSha256 sum;
+    mdr_sha256_start(&sum);
+    mdr_sha256_add(&sum, data, bytes);
+    mdr_sha256_end(&sum, digest);
+}

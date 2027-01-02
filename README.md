@@ -16,7 +16,7 @@
 
 - **K4 已通过。** 内核和 V57AP 的系统组件[在 macOS 上预链接成功](docs/prelink-check.md)，没有缺口。
 - **K5 已通过。** 同一个内核[在 QEMU 中启动](docs/virtual-board.md)，进入 IOKit 并匹配到板级服务。两项在[同一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)里完成。
-- **现在进行 [M3：存储与系统启动](docs/roadmap.md#m3-存储与系统启动)。** S4.1 已通过：内核在 QEMU 里从虚拟磁盘[只读挂载了 iOS 27.0.1 的系统卷](docs/system-volume.md)。下一项是 S4，认证这个卷并启动用户态。现在的内核挂载之后就会停下，因为原始镜像没有封印。
+- **现在进行 [M3：存储与系统启动](docs/roadmap.md#m3-存储与系统启动)。** S4 已通过：在 QEMU 里，内核从虚拟磁盘认证并只读挂载 iOS 27.0.1 的系统卷，[原厂的 `launchd` 已经启动](docs/system-volume.md)。它执行二十多项开机任务后停下，因为还没有数据卷。接下来是 S5.3 和 S5：可以安全写入的数据卷。
 - **M2 的真机启动还没有做。** 它需要测试机。
 
 `main` 会经常并入进行中的工作。并入前要能构建并通过测试，但这不表示功能已经完成，以上面的状态和[任务清单](docs/roadmap.md)为准。
@@ -26,7 +26,7 @@
 | 供电、时钟、引脚 | 一张表管理 39 个硬件块的开关顺序，并和原厂设备树逐项核对 | 验证休眠 |
 | 双屏触控 | 两屏上电、十指报告、自动重启；模拟验证 HID 设备发布、拒收重试和重开；[51 个跳板与 V57AP 的 IOHIDFamily 一致](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272) | 在内核中验证触点送达，用真机读数校准 |
 | 电池与充电 | 电量上报，原厂 40 个充电模块能在模拟器里跑完整的 100 W 快充 | 真机验证，默认关闭 |
-| 存储 | 控制器启动、接管固件的链路、只读请求；用合成数据验证[分区表、只读块设备和数据分区里的磁盘文件](docs/storage.md)；在 QEMU 中[只读挂载系统卷](docs/system-volume.md) | 认证系统卷，启动用户态 |
+| 存储 | 控制器启动、接管固件的链路、只读请求；用合成数据验证[分区表、只读块设备和数据分区里的磁盘文件](docs/storage.md)；在 QEMU 中[认证系统卷并启动 `launchd`](docs/system-volume.md) | 可写的数据卷 |
 | USB、PCIe | 控制器启动流程 | 接 iOS 的驱动，装载 Wi-Fi 固件 |
 | 相机 | 四颗相机的上电顺序，RAW 图像接收 | 传感器设置，图像处理 |
 | 功放和马达 | 上电和芯片识别 | 初始化和音频通路 |
@@ -37,11 +37,11 @@
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
 | 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置 | 拆开范围表和切换凭据（S5.3），编写安装工具 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
-| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全；[预链接后在 QEMU 中启动](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)，匹配到板级服务 | 生成临时启动镜像（B3），在 QEMU 中[启动用户态](docs/roadmap.md#m3-存储与系统启动)（S4） |
+| 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全；[预链接后在 QEMU 中启动](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)，匹配到板级服务，再[启动 `launchd`](docs/system-volume.md) | 生成临时启动镜像（B3） |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。
 
-正在进行的是 [S4.1：在 QEMU 中挂载系统卷](docs/roadmap.md#m3-存储与系统启动)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
+正在进行的是 [S5.3：拆开范围表和切换凭据](docs/roadmap.md#数据卷与断电保护)。第一次参与可以从 **T1.1 触控边界测试** 开始，无需手机或系统组件。
 
 ## 安全
 

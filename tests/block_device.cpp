@@ -5,8 +5,11 @@
 // IOKit. The consumer keeps to the rules that IOBlockStorageDriver of IOStorageFamily 337.100.1 follows.
 #include <atomic>
 #include <cassert>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -24,10 +27,13 @@ using IOByteCount = uint64_t;
 using UInt64 = uint64_t;
 using UInt32 = uint32_t;
 enum { kOSReturnSuccess, kIOReturnBadArgument, kIOReturnNotWritable, kIOReturnUnsupported, kIOReturnNoMedia,
-       kIOReturnIOError, kIOReturnNotReady, kIODirectionIn, kIODirectionOut, kIODirectionInOut, kIOServiceRequired };
+       kIOReturnIOError, kIOReturnNotReady, kIOReturnNotPermitted, kIODirectionIn, kIODirectionOut, kIODirectionInOut,
+       kIOServiceRequired };
 constexpr int kIOReturnSuccess = 0;
 
+struct OSMetaClass;
 struct Object {
+    virtual const OSMetaClass *getMetaClass() const { return nullptr; }
     mutable std::atomic<int> references{1};
     Object() { ++live; }
     virtual ~Object() { --live; }
@@ -43,14 +49,7 @@ static int OSKextLoadKextWithIdentifier(const char *name) {
     ++loads;
     return fault == Load;
 }
-struct OSSymbol : Object {
-    std::string text;
-    static const OSSymbol *withCString(const char *text) {
-        auto *s = new OSSymbol;
-        s->text = text;
-        return s;
-    }
-};
+struct OSSymbol;
 struct OSMetaClass {
     const char *name;
     const OSMetaClass *above;
@@ -67,9 +66,85 @@ struct OSMetaClass {
         return fault == Post;
     }
 };
+#define KIND(T) \
+    static inline const OSMetaClass kind{#T, nullptr, 0}; \
+    static constexpr const OSMetaClass *metaClass = &kind; \
+    const OSMetaClass *getMetaClass() const override { return &kind; }
+struct OSString : Object {
+    KIND(OSString)
+    std::string text;
+    explicit OSString(const char *text = "") : text(text) {}
+    static OSString *withCString(const char *text) { return new OSString(text); }
+    bool isEqualTo(const char *other) const { return text == other; }
+    const char *getCStringNoCopy() const { return text.c_str(); }
+};
+struct OSSymbol : OSString {
+    using OSString::OSString;
+    static const OSSymbol *withCString(const char *text) { return new OSSymbol(text); }
+};
+struct OSNumber : Object {
+    KIND(OSNumber)
+    uint64_t value;
+    explicit OSNumber(uint64_t value) : value(value) {}
+    static OSNumber *withNumber(uint64_t value, unsigned) { return new OSNumber(value); }
+    uint32_t unsigned32BitValue() const { return uint32_t(value); }
+};
+struct OSDictionary : Object {
+    KIND(OSDictionary)
+    std::map<std::string, OSObject *> items;
+    static OSDictionary *withCapacity(unsigned) { return new OSDictionary; }
+    bool setObject(const char *key, OSObject *value) {
+        assert(value && !items.count(key));
+        value->retain();
+        items[key] = value;
+        return true;
+    }
+    bool setObject(const OSSymbol *key, OSObject *value) { return setObject(key->getCStringNoCopy(), value); }
+    OSObject *getObject(const char *key) const { return items.count(key) ? items.at(key) : nullptr; }
+    ~OSDictionary() override { for (auto &item : items) item.second->release(); }
+};
+struct OSIterator : Object {
+    std::vector<OSObject *> found;
+    size_t at = 0;
+    OSObject *getNextObject() { return at < found.size() ? found[at++] : nullptr; }
+    ~OSIterator() override { for (OSObject *item : found) item->release(); }
+};
+static const Object *cast(const OSMetaClass *wanted, const Object *object) {
+    const OSMetaClass *is = object ? object->getMetaClass() : nullptr;
+    while (is && is != wanted) is = is->above;
+    return is ? object : nullptr;
+}
+#define OSDynamicCast(T, p) static_cast<T *>(const_cast<Object *>(cast(T::metaClass, p)))
+static OSSymbol matchKey("IOPropertyMatch");
+static const OSSymbol *gIOPropertyMatchKey = &matchKey;
+#define kIOBSDNameKey "BSD Name"
+#define kIOBSDMajorKey "BSD Major"
+#define kIOBSDMinorKey "BSD Minor"
+static std::vector<std::string> printed;
+static void IOLog(const char *format, ...) {
+    char line[256];
+    va_list list;
+    va_start(list, format);
+    vsnprintf(line, sizeof(line), format, list);
+    va_end(list);
+    printed.push_back(line);
+}
+// The functions of XNU. The second one is not SHA-384, only as long.
+struct SHA256_CTX { MdrSha256 sum; };
+struct SHA384_CTX { MdrSha256 sum; };
+enum { SHA384_DIGEST_LENGTH = 48 };
+static void SHA256_Init(SHA256_CTX *c) { mdr_sha256_start(&c->sum); }
+static void SHA256_Update(SHA256_CTX *c, const void *data, size_t bytes) { mdr_sha256_add(&c->sum, data, bytes); }
+static void SHA256_Final(uint8_t *digest, SHA256_CTX *c) { mdr_sha256_end(&c->sum, digest); }
+static void SHA384_Init(SHA384_CTX *c) { mdr_sha256_start(&c->sum); }
+static void SHA384_Update(SHA384_CTX *c, const void *data, size_t bytes) { mdr_sha256_add(&c->sum, data, bytes); }
+static void SHA384_Final(uint8_t *digest, SHA384_CTX *c) {
+    memset(digest, 0x38, SHA384_DIGEST_LENGTH);
+    mdr_sha256_end(&c->sum, digest);
+}
 #define OSDeclareDefaultStructors(T) \
     public: struct MetaClass : OSMetaClass { MetaClass(); }; static MetaClass gMetaClass; \
-    static const OSMetaClass *const metaClass; const OSMetaClass *getMetaClass() const; \
+    static const OSMetaClass *const metaClass; const OSMetaClass *getMetaClass() const override; \
     T(); explicit T(const OSMetaClass *); ~T() override; private:
 #define OSDefineDefaultStructors(T, Base) T::T() : Base(&gMetaClass) {}
 #define OSDefineMetaClassWithInit(T, Base, init) T::MetaClass T::gMetaClass;
@@ -121,8 +196,15 @@ struct IOMemoryDescriptor : Object {
 class IOService : public Object {
 public:
     static const OSMetaClass *metaClass;
+    const OSMetaClass *getMetaClass() const override { return metaClass; }
     IOService *parent = nullptr;
     bool inactive = false;
+    OSDictionary *properties = nullptr;
+    ~IOService() override { OSSafeReleaseNULL(properties); }
+    IOService *getProvider() const { return parent; }
+    OSObject *getProperty(const char *key) const { return properties ? properties->getObject(key) : nullptr; }
+    static OSDictionary *serviceMatching(const char *name);
+    static OSIterator *getMatchingServices(OSDictionary *matching);
     virtual bool init(void *) { return fault != Init; }
     bool attach(IOService *p) {
         assert(p && !parent);
@@ -153,6 +235,32 @@ public:
 };
 static OSMetaClass service("IOService", nullptr, sizeof(IOService));
 const OSMetaClass *IOService::metaClass = &service;
+
+// The media of all volumes. The class IOMedia is the only one that is looked for.
+static std::vector<IOService *> media;
+OSDictionary *IOService::serviceMatching(const char *name) {
+    assert(!strcmp(name, "IOMedia"));
+    return OSDictionary::withCapacity(1);
+}
+static bool same(const OSObject *a, const OSObject *b) {
+    if (cast(OSString::metaClass, a) && cast(OSString::metaClass, b))
+        return static_cast<const OSString *>(a)->text == static_cast<const OSString *>(b)->text;
+    return cast(OSNumber::metaClass, a) && cast(OSNumber::metaClass, b) &&
+           static_cast<const OSNumber *>(a)->value == static_cast<const OSNumber *>(b)->value;
+}
+OSIterator *IOService::getMatchingServices(OSDictionary *matching) {
+    auto *wanted = OSDynamicCast(OSDictionary, matching->getObject("IOPropertyMatch"));
+    assert(wanted && !wanted->items.empty());
+    auto *result = new OSIterator;
+    for (IOService *medium : media) {
+        bool all = true;
+        for (auto &item : wanted->items) all = all && same(medium->getProperty(item.first.c_str()), item.second);
+        if (!all) continue;
+        medium->retain();
+        result->found.push_back(medium);
+    }
+    return result;
+}
 
 using IOStorageSynchronizeOptions = unsigned;
 struct IOStorageAttributes;
@@ -190,6 +298,14 @@ const OSMetaClass *OSMetaClass::getMetaClassWithName(const OSSymbol *name) {
     return fault == Lookup ? nullptr : &storage;
 }
 
+// As in XNU, whatever the C library has
+#undef major
+#undef minor
+#undef makedev
+#define dev_t int
+#define major(device) int(unsigned(device) >> 24 & 0xff)
+#define minor(device) int((device) & 0xffffff)
+#define makedev(upper, lower) int((upper) << 24 | (lower))
 #include "iokit/MdrBlockDevice.cpp"
 
 extern "C" void mdr_block_init() {
@@ -291,8 +407,8 @@ static void scan() {
         return !mdr_disk_scan(queue, page, &table, collect, nullptr);
     }, loop) == 0);
 }
-static MdrBlockDevice *open(IOService *provider, Partition *p) {
-    return mdr_block_open(provider, loop, &p->disk, p->name.c_str());
+static MdrBlockDevice *open(IOService *provider, Partition *p, MdrHashTree *tree = nullptr) {
+    return mdr_block_open(provider, loop, &p->disk, tree, p->name.c_str());
 }
 
 static void registration(bool failPost) {
@@ -309,25 +425,36 @@ static void registration(bool failPost) {
     assert(mdr_block_register() == !failPost);
     fault = None;
     assert(mdr_block_register() == !failPost && loads == 5 && initializers == 1);
-    assert(live == 2);  // the provider and the loop
-    if (failPost) assert(!open(&provider, partitions[0]));
+    assert(live == 3);  // the provider, the loop and a key
+    if (failPost) {
+        assert(!open(&provider, partitions[0]));
+        int device = 0;
+        uint8_t digest[SHA384_DIGEST_LENGTH];
+        char path[32];
+        assert(!native_verified_block_root_authorized(0) && printed.size() == 1);
+        assert(!native_verified_block_volume_device("x", &device, path, sizeof(path)));
+        assert(!native_verified_block_manifest_sha384(0, "x", digest));
+        printed.clear();
+    }
 }
 
 static void opening() {
     IOService provider;
     Partition &p = *partitions[0];
     const int before = live;
-    assert(!mdr_block_open(nullptr, loop, &p.disk, "x") && !mdr_block_open(&provider, nullptr, &p.disk, "x") &&
-           !mdr_block_open(&provider, loop, nullptr, "x") && !mdr_block_open(&provider, loop, &p.disk, nullptr));
+    assert(!mdr_block_open(nullptr, loop, &p.disk, nullptr, "x") &&
+           !mdr_block_open(&provider, nullptr, &p.disk, nullptr, "x") &&
+           !mdr_block_open(&provider, loop, nullptr, nullptr, "x") &&
+           !mdr_block_open(&provider, loop, &p.disk, nullptr, nullptr));
     MdrDisk empty = p.disk;
     empty.blocks = 0;
-    assert(!mdr_block_open(&provider, loop, &empty, "x"));
+    assert(!mdr_block_open(&provider, loop, &empty, nullptr, "x"));
     for (Fault f : {Init, Page, Attach, Start}) {
         fault = f;
         assert(!open(&provider, &p) && live == before && !attached && !published && !pages && loop->references == 1);
     }
     fault = None;
-    auto *device = mdr_block_open(&provider, loop, &p.disk, std::string(50, 'n').c_str());
+    auto *device = mdr_block_open(&provider, loop, &p.disk, nullptr, std::string(50, 'n').c_str());
     assert(device && device->getProductString() == std::string(36, 'n'));
     assert(mdr_block_close(&device) && live == before && !pages);
 }
@@ -450,9 +577,120 @@ static void run() {
     assert(!published && !attached && !pages);
 }
 
-// block_device post|run NUMBER BLOCK_BYTES IMAGE ...
+static void set(IOService &at, const char *key, OSObject *value) {
+    if (!at.properties) at.properties = OSDictionary::withCapacity(0);
+    assert(at.properties->setObject(key, value));
+    value->release();
+}
+
+// A volume of APFS: the device, its medium, the container and the medium of the volume.
+struct Volume {
+    IOService whole, container, medium;
+    Volume(MdrBlockDevice *device, const char *uuid, int lower, const char *name) {
+        whole.parent = device;
+        container.parent = &whole;
+        medium.parent = &container;
+        set(medium, "UUID", OSString::withCString(uuid));
+        set(medium, kIOBSDMajorKey, OSNumber::withNumber(14, 32));
+        set(medium, kIOBSDMinorKey, OSNumber::withNumber(uint64_t(lower), 32));
+        if (name) set(medium, kIOBSDNameKey, OSString::withCString(name));
+        media.push_back(&medium);
+    }
+};
+
+// What XNU asks about the volume. All answers have to agree.
+static bool authentic(const char *uuid, int lower, const uint8_t *root = nullptr) {
+    printed.clear();
+    const bool yes = native_verified_block_root_authorized(makedev(14, lower));
+    assert(printed.size() == 1 && (printed[0].find("is authenticated") != std::string::npos) == yes);
+    assert(printed[0].find("device 14," + std::to_string(lower) + " ") != std::string::npos);
+    int device = -1;
+    char path[32] = {};
+    uint8_t digest[SHA384_DIGEST_LENGTH] = {}, expected[SHA384_DIGEST_LENGTH];
+    assert(native_verified_block_volume_device(uuid, &device, path, sizeof(path)) == yes);
+    assert(native_verified_block_manifest_sha384(makedev(14, lower), uuid, digest) == yes);
+    assert(!yes == (device == -1));
+    if (!yes) return false;
+    assert(device == makedev(14, lower) && !strcmp(path, ("/dev/disk" + std::to_string(lower)).c_str()));
+    SHA384_CTX sum;
+    SHA384_Init(&sum);
+    SHA384_Update(&sum, root, MDR_TREE_ROOT);
+    SHA384_Final(expected, &sum);
+    assert(!memcmp(digest, expected, sizeof(digest)));
+    return true;
+}
+
+static void trees(const uint8_t root[MDR_TREE_ROOT]) {
+    IOService provider;
+    Partition *data = nullptr, *digests = nullptr, *other = partitions[0];
+    for (Partition *p : partitions) {
+        if (p->name == "ios") data = p;
+        if (p->name == "ios.tree") digests = p;
+    }
+    assert(data && digests);
+    const auto tree = std::make_unique<MdrHashTree>();
+    assert(mdr_tree_open(tree.get(), &data->disk, &digests->disk, root, mdr_block_hash));
+    assert(!open(&provider, other, tree.get()));  // the tree of another disk
+    assert((data->device = open(&provider, data, tree.get())) && (other->device = open(&provider, other)));
+    const int before = live;
+    {
+        Volume first(data->device, "A-1", 4, "disk4"), second(data->device, "A-2", 5, "disk5"),
+               plain(other->device, "B-1", 6, "disk6");
+        assert(authentic("A-1", 4, root));
+        describe(*data);
+        reading(*data);
+        assert(authentic("A-1", 4, root) && authentic("A-2", 5, root) && !authentic("B-1", 6) && !authentic("C-1", 7));
+        int device = -1;
+        char path[32];
+        uint8_t digest[SHA384_DIGEST_LENGTH];
+        // Another volume of the same disk is not the one that was asked for.
+        assert(!native_verified_block_manifest_sha384(makedev(14, 4), "A-2", digest));
+        assert(!native_verified_block_root_authorized(makedev(15, 4)));
+        assert(!native_verified_block_volume_device("A-1", &device, path, strlen("/dev/disk4")));
+        assert(native_verified_block_volume_device("A-1", &device, path, strlen("/dev/disk4") + 1));
+        assert(!native_verified_block_volume_device(nullptr, &device, path, sizeof(path)) &&
+               !native_verified_block_volume_device("A-1", nullptr, path, sizeof(path)) &&
+               !native_verified_block_volume_device("A-1", &device, nullptr, sizeof(path)) &&
+               !native_verified_block_manifest_sha384(makedev(14, 4), nullptr, digest) &&
+               !native_verified_block_manifest_sha384(makedev(14, 4), "A-1", nullptr));
+        fault = Gate;
+        assert(!authentic("A-1", 4));
+        fault = None;
+        {
+            Volume nameless(data->device, "A-3", 8, nullptr);
+            device = -1;
+            assert(!native_verified_block_volume_device("A-3", &device, path, sizeof(path)) && device == -1);
+            media.pop_back();
+            // Two volumes with one name or one number: nobody can say which is meant.
+            Volume twin(data->device, "A-1", 4, "disk4");
+            assert(!authentic("A-1", 4));
+            media.pop_back();
+        }
+        // The storage changes one byte. Nothing of this block arrives, and then nothing at all.
+        printed.clear();
+        for (Unit &u : units)
+            if (u.number == data->disk.unit.number) u.data[size_t(data->data - u.data.data()) + 200 * 4096 + 9] ^= 1;
+        std::vector<uint8_t> out(data->extent.blocks * 4096, 0x5a);
+        Done done = request(data->device, 0, data->extent.blocks, out);
+        assert(done.status == kIOReturnIOError && done.bytes < 201 * 4096);
+        for (size_t i = 200 * 4096; i < out.size(); ++i) assert(out[i] == 0x5a);
+        out.resize(4096);
+        assert(request(data->device, 3, 1, out).status == kIOReturnIOError);
+        assert(printed.size() == 1 && printed[0].find("ios does not match its tree, block ") != std::string::npos);
+        assert(!authentic("A-1", 4) && !authentic("A-2", 5));
+        media.clear();
+    }
+    assert(live == before);
+    assert(mdr_block_close(&data->device) && mdr_block_close(&other->device) && !published && !attached && !pages);
+}
+
+// block_device post|run ROOT NUMBER BLOCK_BYTES IMAGE ...
 int main(int count, char **words) {
-    for (int i = 2; i + 2 < count; i += 3) {
+    uint8_t root[MDR_TREE_ROOT];
+    assert(strlen(words[2]) == 2 * sizeof(root));
+    for (size_t i = 0; i < sizeof(root); ++i)
+        root[i] = uint8_t(std::stoi(std::string(words[2] + 2 * i, 2), nullptr, 16));
+    for (int i = 3; i + 2 < count; i += 3) {
         Unit unit{unsigned(atoi(words[i])), uint32_t(atoi(words[i + 1])), {}};
         FILE *file = fopen(words[i + 2], "rb");
         assert(file);
@@ -468,6 +706,7 @@ int main(int count, char **words) {
     if (!post) {
         opening();
         run();
+        trees(root);
     }
     printf("%zu\n", partitions.size());
     for (Partition *p : partitions) {
@@ -476,5 +715,5 @@ int main(int count, char **words) {
     }
     assert(loop->references == 1);
     loop->release();
-    assert(!live);
+    assert(live == 1);  // the key
 }

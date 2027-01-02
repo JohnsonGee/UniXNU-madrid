@@ -25,8 +25,9 @@ class MdrVirtualStorage : public IOService {
     MdrVirtualUfs ufs{};
     MdrPartitionTable *table = nullptr;
     struct Disk {
-        MdrExtent extent;
-        MdrDisk disk;
+        MdrExtent extent, digests;
+        MdrDisk disk, other;             // the partition and the one with its tree
+        MdrHashTree *tree;
         MdrBlockDevice *device;
     } disks[DISKS]{};
     unsigned count = 0, attempts = 0;
@@ -38,6 +39,7 @@ class MdrVirtualStorage : public IOService {
     static void expired(OSObject *owner, IOTimerEventSource *source);
     bool placeRegisters();
     bool openController();
+    bool authenticate(Disk *d, const char *name);
     void publish(const MdrPartition *partition);
 public:
     bool start(IOService *provider) override;
@@ -51,6 +53,9 @@ enum { ALL = 15, MEMORY_AND_MASTER = 6, IDENTITY = 0x0, CONTROL = 0x4, BASE = 0x
 static const uint32_t QEMU_UFS = 0x00131b36;
 // The partitions that are disks of iOS. The others of a unit stay unpublished.
 static const char prefix[] = "ios_";
+// The partition with this at the end of its name has the tree of links/HashTree.h, and the property of /chosen with the
+// same name has the root of it.
+static const char suffix[] = ".tree";
 
 uint32_t MdrVirtualStorage::read32(void *context, uint32_t at)
 {
@@ -92,27 +97,60 @@ bool MdrVirtualStorage::openController()
     return mdr_virtual_ufs_on(&ufs, &io, &shared, rest, this);
 }
 
-void MdrVirtualStorage::publish(const MdrPartition *partition)
+static bool spell(const MdrPartition *partition, char name[MDR_PARTITION_NAME + 1])
 {
-    char name[MDR_PARTITION_NAME + 1] = {};
-    for (unsigned i = 0; i < MDR_PARTITION_NAME && partition->name[i]; ++i) {
-        if (partition->name[i] < ' ' || partition->name[i] > '~') return;
+    unsigned i = 0;
+    for (; i < MDR_PARTITION_NAME && partition->name[i]; ++i) {
+        if (partition->name[i] < ' ' || partition->name[i] > '~') return false;
         name[i] = char(partition->name[i]);
     }
-    if (strncmp(name, prefix, sizeof(prefix) - 1)) return;
+    name[i] = 0;
+    return true;
+}
+
+// Open the tree if /chosen has its root. False if the disk does not have the tree that the root asks for.
+bool MdrVirtualStorage::authenticate(Disk *d, const char *name)
+{
+    char wanted[MDR_PARTITION_NAME + sizeof(suffix)], found[MDR_PARTITION_NAME + 1];
+    snprintf(wanted, sizeof(wanted), "%s%s", name, suffix);
+    IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
+    OSObject *value = chosen ? chosen->copyProperty(wanted) : nullptr;
+    OSSafeReleaseNULL(chosen);
+    if (!value) return true;
+    auto *root = OSDynamicCast(OSData, value);
+    const MdrPartition *place = nullptr;
+    for (uint32_t i = 0; i < table->count; ++i)
+        if (spell(&table->list[i], found) && !strncmp(found, wanted, sizeof(wanted))) place = &table->list[i];
+    d->tree = static_cast<MdrHashTree *>(IOMallocData(sizeof(*d->tree)));
+    const bool open = root && root->getLength() == MDR_TREE_ROOT && place && d->tree &&
+                      mdr_disk_partition(&d->other, &d->digests, &ufs.queue, table, place) &&
+                      mdr_tree_open(d->tree, &d->disk, &d->other, static_cast<const uint8_t *>(root->getBytesNoCopy()),
+                                    mdr_block_hash);
+    value->release();
+    return open;
+}
+
+void MdrVirtualStorage::publish(const MdrPartition *partition)
+{
+    char name[MDR_PARTITION_NAME + 1];
+    if (!spell(partition, name) || strncmp(name, prefix, sizeof(prefix) - 1)) return;
+    const size_t length = strlen(name);
+    if (length >= sizeof(suffix) && !strncmp(name + length - sizeof(suffix) + 1, suffix, sizeof(suffix))) return;
     if (count == DISKS) {
         IOLog("MdrVirtualStorage: no room for %s\n", name);
         return;
     }
     Disk &d = disks[count];
-    if (!mdr_disk_partition(&d.disk, &d.extent, &ufs.queue, table, partition) ||
-        !(d.device = mdr_block_open(this, loop, &d.disk, name))) {
+    if (!mdr_disk_partition(&d.disk, &d.extent, &ufs.queue, table, partition) || !authenticate(&d, name) ||
+        !(d.device = mdr_block_open(this, loop, &d.disk, d.tree, name))) {
         IOLog("MdrVirtualStorage: %s was not published\n", name);
+        if (d.tree) IOFreeData(d.tree, sizeof(*d.tree));
+        d.tree = nullptr;
         return;
     }
     ++count;
-    IOLog("MdrVirtualStorage: published %s, %llu blocks of %u bytes, read-only\n", name, d.disk.blocks,
-          d.disk.unit.block_bytes);
+    IOLog("MdrVirtualStorage: published %s, %llu blocks of %u bytes, %sread-only\n", name, d.disk.blocks,
+          d.disk.unit.block_bytes, d.tree ? "with a tree, " : "");
 }
 
 bool MdrVirtualStorage::visit(void *context, const MdrPartitionTable *table, MdrTableFault fault)

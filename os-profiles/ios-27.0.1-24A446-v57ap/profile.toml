@@ -48,6 +48,11 @@ crypto-hash-method = "sha2-384"
 [adt.chosen.u32]
 amfi-only-platform-code = 1
 
+# The volumes in the images OS and Cryptex1,SystemOS of that archive, as tools/system_disk.py reads them
+[root]
+os_volume_uuid = "A2237493-68A2-454A-BC51-E8F295BE13DF"
+systemos_volume_uuid = "1FF48D03-2062-45C0-BBAE-8E5634756B19"
+
 # Public headers and build dependencies paired with xnu-12377.121.6 by UniXNU.
 # The IOHIDFamily source pin alone says nothing about the V57AP binary interface.
 [[source]]

@@ -16,7 +16,7 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 
 - **K4 has passed.** The kernel and the system components of V57AP [prelink on macOS](docs/prelink-check.md) without a gap.
 - **K5 has passed.** The same kernel [starts in QEMU](docs/virtual-board.md), enters IOKit and matches the board services. Both passed in [one run](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511).
-- **The current stage is [M3, storage and system start](docs/roadmap.md#m3-存储与系统启动).** S4.1 has passed: in QEMU, the kernel [mounts the system volume of iOS 27.0.1 read-only](docs/system-volume.md) from a virtual disk. Next is S4, which authenticates that volume and starts user space. For now the kernel stops after the mount, because the original image is not sealed.
+- **The current stage is [M3, storage and system start](docs/roadmap.md#m3-存储与系统启动).** S4 has passed: in QEMU, the kernel authenticates the system volume of iOS 27.0.1 on a virtual disk, mounts it read-only and [starts its original `launchd`](docs/system-volume.md). That runs more than twenty boot tasks and then stops, because there is no data volume. Next are S5.3 and S5, a data volume that can be written safely.
 - **The start on a phone in M2 has not been done.** It needs a test device.
 
 `main` often takes in work in progress. It has to build and pass the tests first, which does not mean that a feature is finished. The status above and the [checklist](docs/roadmap.md) say what is.
@@ -26,7 +26,7 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 | Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Verify sleep |
 | Touch on both screens | Power, ten-finger reports, restart after errors; HID publication, retries and reopening with simulated IOKit; [51 thunks match IOHIDFamily of V57AP](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272) | Verify in a kernel that contacts arrive, calibrate on a phone |
 | Battery and charging | Gauge readings. The 40 charging modules of the vendor complete a 100 W charge in an emulator | Verification on a phone |
-| Storage | Controller start, takeover of the firmware's link, read requests, [partition tables, a read-only block device and a disk in a file of the data partition](docs/storage.md) checked on made-up data, [system volume mounted read-only](docs/system-volume.md) in QEMU | Authenticate the system volume, start user space |
+| Storage | Controller start, takeover of the firmware's link, read requests, [partition tables, a read-only block device and a disk in a file of the data partition](docs/storage.md) checked on made-up data, [system volume authenticated and `launchd` started](docs/system-volume.md) in QEMU | A data volume that can be written |
 | USB, PCIe | Controller start | Drivers of iOS, Wi-Fi firmware |
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
 | Amplifiers, haptics | Power and identification | Setup and audio path |
@@ -37,11 +37,11 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 | Preparation of the first boot | Offline check of boot images, last stage of a log without identifiers, [checklist before a test](docs/first-boot.md) | Repeat with a real image and a QEMU log |
 | Dual boot installation | [Design settled](docs/install.md): iOS lives in one large file of the data partition and the partition table stays as it is. The place of the file was checked in a virtual machine | Separate the map from the witness of a switch (S5.3), write the installer |
 | Display, audio, sensors, modem, Wi-Fi, Bluetooth | Supplies only | See the [roadmap](docs/roadmap.md) |
-| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present. [Prelinked, it starts in QEMU](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511) and matches the board services | Assemble an image for a temporary boot (B3), [start user space](docs/roadmap.md#m3-存储与系统启动) in QEMU (S4) |
+| Kernel and boot image | [Linked the arm64e DEVELOPMENT kernel](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279) with both board archives and four IOKit objects; all 62 expected board symbols present. [Prelinked, it starts in QEMU](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511) and matches the board services, then [starts `launchd`](docs/system-volume.md) | Assemble an image for a temporary boot (B3) |
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The current work is [S4.1: mount a system volume in QEMU](docs/roadmap.md#m3-存储与系统启动). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
+The current work is [S5.3: keep the map of a file apart from the witness of a switch](docs/roadmap.md#数据卷与断电保护). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
 
 Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
 

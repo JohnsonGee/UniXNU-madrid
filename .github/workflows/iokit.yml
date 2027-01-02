@@ -157,6 +157,30 @@ jobs:
           cat "$RUNNER_TEMP/damaged.log"
           test "$STATUS" = 1
           grep "^K5: failed: .*no disk was published" "$RUNNER_TEMP/damaged.log"
+      # The same volume with a tree of digests. XNU takes it as its root and then misses SystemOS, which only Apple has, so
+      # launchd cannot start here. The second disk has one wrong byte in the first block of the volume.
+      - name: Authenticate the made-up volume in QEMU, and refuse a changed block (S4)
+        timeout-minutes: 20
+        run: |
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+          python3 tools/system_disk.py "$RUNNER_TEMP/tree.img" ios_system="$RUNNER_TEMP/volume.img" \
+            --roots "$RUNNER_TEMP/roots.json" | tee "$RUNNER_TEMP/disk.txt"
+          ROOT="$(awk '$1 == "volume" {print $2}' "$RUNNER_TEMP/disk.txt")"
+          start() {
+            STATUS=0
+            python3 tools/kernel_boot.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+              --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd" \
+              --disk "$RUNNER_TEMP/tree.img" --root "$ROOT" --roots "$RUNNER_TEMP/roots.json" \
+              > "$RUNNER_TEMP/tree.log" || STATUS=$?
+            cat "$RUNNER_TEMP/tree.log"
+            test "$STATUS" = 1
+          }
+          start
+          grep "^| MdrBlockDevice: the volume on device [0-9]*,[0-9]* is authenticated" "$RUNNER_TEMP/tree.log"
+          grep "^K5: failed: .*SystemOS was not mounted read-only" "$RUNNER_TEMP/tree.log"
+          printf '\001' | dd of="$RUNNER_TEMP/tree.img" bs=1 seek=1052670 conv=notrunc
+          start
+          grep "^K5: failed: ios_system does not match its tree, block 0 " "$RUNNER_TEMP/tree.log"
       - name: Delete the kernels and the Apple files
         if: always()
         run: |

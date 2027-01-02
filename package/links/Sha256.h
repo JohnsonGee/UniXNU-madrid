@@ -23,6 +23,9 @@ void mdr_sha256_add(struct MdrSha256 *sum, const void *data, size_t bytes);
 // Another start has to follow.
 void mdr_sha256_end(struct MdrSha256 *sum, uint8_t digest[MDR_SHA256_BYTES]);
 
+// All at once
+void mdr_sha256(const void *data, size_t bytes, uint8_t digest[MDR_SHA256_BYTES]);
+
 #ifdef __cplusplus
 }
 #endif

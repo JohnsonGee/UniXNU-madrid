@@ -43,7 +43,7 @@ python3 tools/check.py storage_disk block_device
 
 `block_device` 用模拟的 IOKit 运行真实的设备类、分区表和请求队列，逐块比较四个分区，再让多个线程同时读，检查注册、打开、关闭每一步失败时的清理。
 
-**这个类已经在内核里运行，并从 QEMU 的存储[挂载了系统卷](system-volume.md)（QEMU）。** 它的父类在 IOStorageFamily 里，所以把公开的同版本源码一起编入，等组件加载后再登记。
+**这个类已经在内核里运行，并从 QEMU 的存储[挂载了系统卷](system-volume.md)（QEMU）。** 它的父类在 IOStorageFamily 里，所以把公开的同版本源码一起编入，等组件加载后再登记。打开磁盘时可以再给一棵[摘要树](system-volume.md#认证系统卷s4)，之后每个读出的块都先比较再交出去，XNU 也只接受这样的卷作根卷。
 
 ## 文件里的磁盘（S5.1）
 

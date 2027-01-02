@@ -14,11 +14,12 @@ python3 tools/check.py supply links   # 只跑这两项
 - **启动布局**（`boot_layout`）：用合成内存图生成并回读 [Apple 设备树](boot-layout.md)，检查固件、内核、启动参数、帧缓冲和日志的范围。必要地址未知时不输出文件。
 - **目标接口**（`hid_target`）：用合成的内核、组件清单和符号表检查 [K3 核对工具](hid-target.md)，包括 51 个方法分别错位和证据缺失的反例。K3 的正式核对在 macOS 工作流里读取真实的 V57AP 组件。
 - **预链接**（`prelink`、`prelink_check`、`kernel_stack`）：用合成的内核和组件检查 [K4 回读工具](prelink-check.md)和工作流步骤；指定 `MDR_XNU` 后，从 XNU 源码核对栈的对齐。
-- **虚拟板**（`virtual_board`、`kernel_boot`）：把 [QEMU 专用设备树](virtual-board.md)与 QEMU、XNU 源码和发布树比较，再用自造的内核走一遍启动命令，检查通过、崩溃、重启、超时和[挂载根卷](system-volume.md#怎样判定)的判定。XNU 在这里不启动。
+- **虚拟板**（`virtual_board`、`kernel_boot`）：把 [QEMU 专用设备树](virtual-board.md)与 QEMU、XNU 源码和发布树比较，再用自造的内核走一遍启动命令，检查通过、崩溃、重启、超时、[挂载根卷和启动 `launchd`](system-volume.md#怎样判定) 的判定。XNU 在这里不启动。
 - **K5 的工具**（`boot_tools`）：用替身检查在 Mac 上准备 QEMU 和 LLVM 的脚本，以及工作流只缓存这些工具。还从代码里读出 K5 每一步用到的程序，确认工具目录里都有。不下载，也不编译。
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **分区表**（`partition_table`）：用按规范另写的合成分区表检查[读取和拒绝条件](storage.md)，装有 `sfdisk` 时再对照它生成的表。
 - **只读磁盘**（`storage_disk`、`block_device`）：把合成的分区变成[磁盘](storage.md#只读磁盘s2)，用模拟的 IOKit 发布，逐块读回。检查写入、越界、并发、断开和每一步失败。
+- **摘要树**（`hash_tree`）：用 Python 做[摘要树](system-volume.md#认证系统卷s4)，再用内核的代码读取。任意一位改动、换位置、换树根、读取失败或链路断开时，改过的块都不能交出去。
 - **虚拟系统盘**（`virtual_storage`）：用模拟的寄存器检查 [QEMU 存储控制器](system-volume.md)的启动，让每一次访问依次出错；再用自造的镜像做一张盘，按分区逐字节读回。
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的范围表失效](storage.md#文件归属s52)。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。

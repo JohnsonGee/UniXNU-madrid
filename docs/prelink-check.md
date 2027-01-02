@@ -4,7 +4,7 @@ K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[p
 
 **K4 已在 macOS 上通过。** 2027-01-02 的[正式运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)（`2a3a5c0`，`macos-26-intel`）没有缺口，生成 93,814,784 字节的镜像，SHA-256 `14ee5661…`，加载跨度相同，比 `loader_span` 的上限少约 164 MiB。同一份镜像随后在 [QEMU](virtual-board.md) 中启动。在 Linux 上编译的内核[也通过了](linux-kernel.md#k2-到-k5-的结果)。
 
-后来为[挂载系统卷](system-volume.md)加入了 `IOStorageFamily`、`apfs` 和 `AppleEffaceableStorage`。这份镜像目前只在 Linux 上做过，也通过了。
+后来为[挂载系统卷](system-volume.md)加入了 `IOStorageFamily`、`apfs` 和 `AppleEffaceableStorage`，又为启动 `launchd` 加入了 `sandbox`、`AppleMatch` 和 `AppleFSCompressionTypeZlib`。带后面三项的镜像目前只在 Linux 上做过，也通过了。
 
 之前的两次正式运行没有通过：第一次没有[配对表](#配对表)，因 15 个地址没有对应项而停止；[第二次](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53216022218/job/164795516132)因为表里有一项写错而停止，现已[改正](#改正的自动配对)。组件的选择依据见[核对结果](#v57ap-核对结果)。
 
@@ -13,6 +13,8 @@ K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[p
 ```sh
 python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
   --root com.apple.iokit.IOHIDFamily --root com.apple.iokit.IOStorageFamily --root com.apple.filesystems.apfs \
+  --root com.apple.AppleFSCompression.AppleFSCompressionTypeZlib \
+  --root com.apple.driver.AppleMobileFileIntegrity --root com.apple.security.sandbox \
   --root '!com.apple.driver.ApplePMGR' --root '!com.apple.driver.AppleARMWatchdogTimer' \
   --pairs scripts/prelink_pairs.json \
   --max-span 503234560 "QEMU 虚拟板，512 MiB 窗口，没有其他随附文件" \
@@ -131,7 +133,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ## 组件选择
 
-`roots` 写 `IOHIDFamily`、`IOStorageFamily` 和 `apfs`，并用 `!` 去掉 `ApplePMGR` 和 `AppleARMWatchdogTimer`。发射器按 `OSBundleLibraries` 带入其余依赖，共 18 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 11 个有代码的组件。
+`roots` 写 `IOHIDFamily`、`IOStorageFamily`、`apfs`、`AppleFSCompressionTypeZlib`、`AppleMobileFileIntegrity` 和 `sandbox`，并用 `!` 去掉 `ApplePMGR` 和 `AppleARMWatchdogTimer`。发射器按 `OSBundleLibraries` 带入其余依赖，共 21 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 14 个有代码的组件。
 
 | 组件（省略 `com.apple.`） | 为什么在内 |
 | --- | --- |
@@ -139,7 +141,10 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `iokit.IOStorageFamily` | [块设备](storage.md#只读磁盘s2)的父类在里面，它的匹配条件把块设备变成 `IOMedia` |
 | `filesystems.apfs` | 系统卷的文件系统。它的匹配条件接受没有分区表的整块 `IOMedia` |
 | `driver.AppleEffaceableStorage` | `apfs` 的依赖，只提供类和符号 |
-| `driver.AppleMobileFileIntegrity` | IOHIDFamily 的依赖。V57AP 内核缺少 AMFI 接口时会 panic |
+| `driver.AppleMobileFileIntegrity` | IOHIDFamily 的依赖。V57AP 内核缺少 AMFI 接口时会 panic。写进 `roots` 是为了保留匹配条件：执行程序时要用它的服务，服务没有启动时[内核读空指针](#加入沙盒之后) |
+| `security.sandbox` | `launchd` 一开始就查询自己的沙盒容器，没有沙盒策略就退出。它还在模块入口[登记 AMFI 的策略](#early_security_init) |
+| `kext.AppleMatch` | `sandbox` 的依赖，匹配路径用的正则表达式 |
+| `AppleFSCompression.AppleFSCompressionTypeZlib` | 系统卷里的程序文件是压缩的，`/sbin/launchd` 用第 4 型。没有它时执行 `launchd` 返回 `ENOTSUP` |
 | `kext.CoreTrust`、`security.AppleImage4`、`security.Image4` | AMFI 的依赖。它们在模块入口登记接口，不需要匹配条件 |
 | `kec.corecrypto` | 上述组件的依赖。集合里有它时，`source-corecrypto14-bootstrap.patch` 只启动这一份，不启动源码版本 |
 | `iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | AMFI 的直接或间接依赖，只提供类和符号 |
@@ -152,12 +157,12 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 | 候选项（省略 `com.apple.`） | 额外带入的依赖 | 处理 |
 | --- | --- | --- |
-| `driver.AppleMobileFileIntegrity`、`kext.CoreTrust`、`security.AppleImage4`、`kec.corecrypto`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | 无 | 已作为依赖带入，不需要匹配条件 |
+| `kext.CoreTrust`、`security.AppleImage4`、`kec.corecrypto`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | 无 | 已作为依赖带入，不需要匹配条件 |
 | `iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | 无 | 不选，留下的组件不需要 |
 | `driver.AppleARMPlatform`、`driver.ApplePMGR` | 无 | 不选，驱动 Apple 硬件 |
 | `driver.AppleARMWatchdogTimer`、`driver.AppleIISController`、`driver.IODARTFamily`、`driver.AppleM2ScalerCSCDriver` | 前三项无；最后一项需要 `IODARTFamily`、`IOSurface` | 不选，Apple 硬件的驱动 |
 | `iokit.IOHIDEventDriver` | 无，本身没有代码，只有匹配条件 | 不选。触控事件上报时再加 |
-| `security.sandbox`、`kext.AppleMatch`、`AppleFSCompression.AppleFSCompressionTypeZlib` | `sandbox` 需要 `AppleMatch` | 不选，用户态启动时再加 |
+| `driver.AppleMobileFileIntegrity`、`security.sandbox`、`kext.AppleMatch`、`AppleFSCompression.AppleFSCompressionTypeZlib` | `sandbox` 需要 `AppleMatch` | 已选，用于[启动 `launchd`](system-volume.md#认证系统卷s4) |
 | `iokit.IOStorageFamily`、`filesystems.apfs`、`driver.AppleEffaceableStorage` | `apfs` 需要 `AppleARMWatchdogTimer`、`AppleEffaceableStorage` | 已选，用于[挂载系统卷](system-volume.md) |
 | `iokit.IOSurface`、`iokit.IOGPUFamily`、`iokit.IOMobileGraphicsFamily`、`iokit.IOAVFamily`、`iokit.IOAudio2Family`、`iokit.IOCECFamily`、`iokit.IOHDCPFamily`、`driver.AppleAudioClockLibs`、`kec.Libm` | `IOGPUFamily` 需要 `IOSurface`；`IOAVFamily` 需要本行的音频、CEC、HDCP 和 `Libm` 各项以及 `AppleIISController`；`IOMobileGraphicsFamily` 需要 `IOAVFamily` 的全部依赖，再加 `IOAVFamily`、`IOSurface`、`IODARTFamily`、`AppleM2ScalerCSCDriver` | 不选，显示、音频和 GPU 各自的任务再加 |
 
@@ -165,12 +170,12 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ### `early_security_init`
 
-取值 `com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092329cc`。以下都来自 V57AP 自己的二进制，没有用 iPad 地址推算：
+**不再设置。** 选入 `sandbox` 之前，它的取值是 `com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092329cc`。以下都来自 V57AP 自己的二进制，没有用 iPad 地址推算：
 
 - 该地址在 AMFI 的函数起点表中，函数长 32 字节，只调用 `0xfffffe0009232214`，然后返回 0。
 - 被调用的函数引用了自己的名字 `kern_return_t _initializeAppleMobileFileIntegrity()`。它用原子交换保证只执行一次，向内核登记 AMFI 接口，再注册名为 `Apple Mobile File Integrity` 的 MAC 策略，失败时 panic。
 - 唯一引用 `0xfffffe00092329cc` 的是 `sandbox` 的导入槽。`sandbox` 的 `kmod_start` 先调用它并检查返回值为 0，再用同一个内核函数注册自己的策略。
-- AMFI 自己的模块入口不做这次注册。最小集合没有 `sandbox`，AMFI 的匹配条件也会被删除，所以必须设置该值。
+- AMFI 自己的模块入口不做这次注册。没有 `sandbox` 时必须设置该值，有了之后由 `sandbox` 自己调用。去掉设置后，日志里仍有 `Security policy loaded: Apple Mobile File Integrity (AMFI)` 和沙盒的同一行（QEMU）。
 
 ## `[kernel.prelink]` 的取值
 
@@ -181,7 +186,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `tool` | `kernel.py` 的 `prelink()` 直接运行该文件。这里先套用[配对表](#配对表)，再运行官方 iPadOS 24A446 配置使用的 `emit_prelink.py` |
 | `kernel` | 保持 `….unstripped`。`madrid_defconfig` 使用 `XNU_CRYPTO_BOOTSTRAP="source"`，构建脚本只对这个文件写入 corecrypto 校验值，并预先改好 `static_if` 指令。官方配置的 `….noctf` 对应 `"prelinked"`，不能照用 |
 | `kernelcache_sha256` | 见上文。它是解压后的切片，不同于系统配置里原始文件的摘要。[K3](hid-target.md) 解压时也会核对它，用真实文件运行后 51 项仍全部确认 |
-| `roots`、`early_security_init` | 见上一节 |
+| `roots` | 见上一节。`early_security_init` 不设置，原因也在那里 |
 | `extra_args` | `build-fileset-release-reference.py` 固定写到这个路径。它要的四个归档与 `[kernel] archives` 和 `ArmDTPlatform` 的输出路径一致。该文件要在预链接前生成 |
 
 不设置 `slide`（fileset 不使用）、`regression_policy`（只用于 `--allow-missing`）和 `kernelcache`（本机路径）。`--page-size 16384` 由 UniXNU 自动补上。
@@ -213,7 +218,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
 
-表里有 195 项，其中 191 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+表里有 202 项，其中 198 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
 
 ### 证据
 
@@ -233,7 +238,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ### 改正的自动配对
 
-表里有 10 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
+表里有 13 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
 
 | 原始地址 | 自动配对（Linux） | 正确的符号 | 不改的后果 |
 | --- | --- | --- | --- |
@@ -245,6 +250,9 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `0xfffffe000b26529c` | `OSMetaClass` 的析构函数 | `OSMetaClassMeta` 的析构函数 | 没有，两者的代码相同。它占用了 `0xfffffe000b2660a0` 的对应项 |
 | `0xfffffe000b0f863c` | `_proc_use_alternative_symlink_ea` | `_proc_allow_low_space_writes` | 两者读的是同一个字段的不同位。APFS 会按另一个标志决定空间不足时能否写入 |
 | `0xfffffe000adf7b50` | `_fifo_lookup` | `_fifo_inactive` | APFS 的命名管道不再使用时，会执行查找操作的代码 |
+| `0xfffffe000b0f865c` | `_csops` | `_proc_is_rsr` | 沙盒查询一个进程的标志时，会执行整个 `csops` 系统调用 |
+| `0xfffffe000b0f864c` | `_proc_is_rsr` | `_proc_use_alternative_symlink_ea` | 它占用了上一项的对应项。没有组件用到它 |
+| `0xfffffe000b0dbf28` | `_sysctl_libmalloc_experiments` | `_vnode_is_rsr` | 沙盒查询一个文件时，会执行一个 sysctl 的处理函数 |
 
 两张虚表的长度和签名区分值完全相同，配对器分不开。`0xfffffe0007ef7978` 的证据最直接：它与 `IOService` 的虚表只差 5 个槽位，正是原生内核里 `IORootParent` 重写的 5 个，而且它的 `getMetaClass()` 返回以 `IORootParent` 为名登记的类。
 
@@ -265,7 +273,7 @@ Image4 调用 4 个把参数交给 TXM 监视器的函数。它们没有公开�
 | `0xfffffe000b132aec` | 55 | `0xfffffe000a8677f0`，同上 | 同上 |
 
 - **52 和 53 不能写成 panic。** 没有监视器时它们也可能执行：公开源码的 `xnu_image4_copy_nonce()` 说明，这时 nonce 仍由 AppleImage4 管理，可以正常读到。
-- **现在的组件选择下，四处都不会执行。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用，选中的其他组件和内核里也没有这个类名，所以 `Image4::start` 不会运行，用户客户端也打不开。以后如果为用户态恢复匹配，52 在启动时就会执行。
+- **现在的组件选择下，四处都不会执行。** Image4 不在 `roots` 里，发射器删除了它的匹配条件。创建这个类的代码只有它自己的登记入口，没有别处直接调用。沙盒的规则和 APFS 里有它的名字，但都不创建它：沙盒用来限制谁能打开，APFS 在挂载带封印的快照时才等待这个服务。所以 `Image4::start` 不会运行，用户客户端也打不开。启动 `launchd` 的日志里没有出现 52 和 53 的那两行（QEMU）。以后如果恢复匹配，52 在启动时就会执行。
 
 ### 本机结果
 
@@ -299,13 +307,25 @@ Actions 的 15 个地址中，8 个靠补丁（其中 2 个同时在配对表里
 
 Linux 多出的 223 个不需要另想办法：96 个随 `ApplePMGR` 去掉，127 个已由同一张表解决。
 
-UniXNU 的 `darwin26-launch-constraint-kpi.patch` 现在不需要。它没有改变策略回调的参数，只加长了 `launch_constraint_data`，并增加 3 个读取函数。V57AP 的 AMFI 只导入 `_launch_constraint_data_get_launch_type`，读的是结构的第 0 字节，没有用到新增的函数。启动用户态、执行程序时再重新核对。
+UniXNU 的 `darwin26-launch-constraint-kpi.patch` 现在不需要。它没有改变策略回调的参数，只加长了 `launch_constraint_data`，并增加 3 个读取函数。V57AP 的 AMFI 只导入 `_launch_constraint_data_get_launch_type`，读的是结构的第 0 字节，没有用到新增的函数。执行 `launchd` 和它启动的 20 多个程序时，没有这个补丁也没有出错。
 
 ### 加入 APFS 之后
 
 2027-01-02 加入 `IOStorageFamily` 和 `apfs` 后，自动配对多出 50 个地址没有对应项，共 53 处引用：APFS 41 处，IOStorageFamily 12 处。逐个核对后加进了配对表，另外改正了两项配错的。两个组件导入的函数还按导入表的次序检查过：符号名必须递增，不符的除了同一地址的别名，只有上表的 `_proc_use_alternative_symlink_ea`。
 
 结果没有缺口，镜像的文件大小和加载跨度仍是 93,192,192 字节，因为新组件都在原厂集合原有的范围里。QEMU 从它[挂载了系统卷](system-volume.md)。
+
+### 加入沙盒之后
+
+2027-01-02 为启动 `launchd` 又加入 `sandbox`、`AppleMatch` 和 `AppleFSCompressionTypeZlib`，AMFI 改为写进 `roots`。每一项都是先在 QEMU 里停下，再找到原因：
+
+| 停在哪里 | 原因 | 改法 |
+| --- | --- | --- |
+| `Process 1 exec of /sbin/launchd failed, errno 45` | 程序文件是压缩的，没有解压组件 | 选入 `AppleFSCompressionTypeZlib` |
+| AMFI 里的 `Kernel data abort`，读空指针 | AMFI 的服务没有启动，因为依赖组件的匹配条件被删除 | 把 AMFI 写进 `roots` |
+| `initproc failed to start … sandbox_get_container_expected() failed: -1` | 没有沙盒策略 | 选入 `sandbox` |
+
+新组件多出 4 个没有对应项的地址，都由沙盒引用。核对沙盒的导入表时，又发现两项自动配对不符合符号名的次序，连同被占用的一项一起改正。加入后配对表多了 7 项，镜像的文件大小和加载跨度仍是 93,192,192 字节。
 
 ### APFS 指向看门狗的指针
 

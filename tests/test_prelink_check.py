@@ -804,9 +804,10 @@ class Board(unittest.TestCase):
         self.assertEqual(command[1:-2], [
             str(ctx.tree / "scripts/prelink_pairs.py"), "--kernel", str(native), "--prelinked", str(self.cache),
             "--slide=0", "--root", "com.apple.iokit.IOHIDFamily", "--root", "com.apple.iokit.IOStorageFamily",
-            "--root", "com.apple.filesystems.apfs", "--root", "!com.apple.driver.ApplePMGR",
-            "--root", "!com.apple.driver.AppleARMWatchdogTimer",
-            "--early-security-init", "com.apple.driver.AppleMobileFileIntegrity=0xfffffe00092329cc",
+            "--root", "com.apple.filesystems.apfs",
+            "--root", "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+            "--root", "com.apple.driver.AppleMobileFileIntegrity", "--root", "com.apple.security.sandbox",
+            "--root", "!com.apple.driver.ApplePMGR", "--root", "!com.apple.driver.AppleARMWatchdogTimer",
             "--fileset-reference", "build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf",
             "--page-size", str(tool.PAGE)])
         # The reviewed pairs of the pinned kit are for the same collection.

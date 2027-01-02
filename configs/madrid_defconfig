@@ -10,5 +10,17 @@ CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
 CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/madrid/libmdr.a -Wl,-force_load,{tree}/build/madrid/libmdr-charging.a {tree}/build/madrid/MdrPeripherals.o {tree}/build/madrid/MdrBattery.o {tree}/build/madrid/MdrDigitizer.o {tree}/build/madrid/MdrBlockDevice.o {tree}/build/madrid/MdrVirtualStorage.o {tree}/build/madrid/IOHIDBindings.o -Wl,-map,{tree}/build/madrid/kernel.map"
+# XNU takes a volume as its root, and starts programs from it, only if package/iokit/MdrBlockDevice.cpp says that all
+# of it is compared with a tree of digests. SOURCE_STORAGE says that this check is in the sources linked above.
+CONFIG_XNU_SOURCE_STORAGE=y
+CONFIG_XNU_OWNER_ROOT_AUDIT=y
+CONFIG_XNU_OWNER_ROOT_TRUST=y
+# Mount SystemOS over the root, which has the libraries, and tell dyld that both were checked
+CONFIG_XNU_OWNER_CACHE_MOUNT=y
+CONFIG_XNU_OWNER_CACHE_STARTUP=y
+CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
+CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+# Take the trust caches that DarwinBoot hands over
+CONFIG_XNU_TRUST_CACHE_RUNTIME=y
 # CONFIG_XNU_NATIVE_UFS is not set
 # CONFIG_XNU_NATIVE_ADRENO is not set

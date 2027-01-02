@@ -203,6 +203,13 @@
       "evidence": "Body: 10 of 12 instructions are those of the reference build of the same source. Calls: _vnode_setasnamedstream_internal. Signatures: the same discriminators in its calls and pointers, 0xd6ef. Place: between _xattr_protected and _vnode_setasnamedstream_internal. Imports, sorted by name: in 1 of 1 components after _vnode_removefsref and before _vnode_setmountedon."
     },
     {
+      "original": "0xfffffe000ade5cac",
+      "original_size": 44,
+      "original_sha256": "94ed06f53ebdd13c44c9e79b219f105457a7b878bd2a4db30309d5c323443ee9",
+      "native_symbol": "_vfs_name",
+      "evidence": "Read: copies at most 15 characters from offset 8 of the structure that the mount x0 has at 0x30, the name of its file system, to x1. Body: 10 of 10 instructions are those of the reference build of the same source. Calls: ___strncpy_chk. Signatures: the same discriminators in its calls and pointers, 0xfb4a. Place: between _vfs_throttle_mask and _vfs_typenum. Imports, sorted by name: in 1 of 1 components after _vfs_mntlabel and before _vfs_rootvnode."
+    },
+    {
       "original": "0xfffffe000ade5cd8",
       "original_size": 28,
       "original_sha256": "b440438a783bd2e600d90ab1bd6e51f77da976616809d14e931d696a6a525a4e",
@@ -222,6 +229,13 @@
       "original_sha256": "f2870d72e5b1d279b0dbc96d0906f4fae80c28f6b8693a5ae036c2cf9bb37cf1",
       "native_symbol": "_vnode_mount",
       "evidence": "Read: returns v_mount of the vnode, authenticated with the discriminator of that field. Body: 9 of 9 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0xd6ef. Imports, sorted by name: in 6 of 6 components after _vnode_lookup and before _vnode_open."
+    },
+    {
+      "original": "0xfffffe000ade7d44",
+      "original_size": 56,
+      "original_sha256": "08d6ecd1c9399d88c3af228d4fa884967a62b0248794db9494f92a58ff0c767d",
+      "native_symbol": "_vnode_isonexternalstorage",
+      "evidence": "Read: tells for the vnode x0 if bit 6 of a word of its mount is set, at the same offsets as in the reference. Body: 11 of 11 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls and pointers, 0xd6ef. Place: after _vnode_mount. Imports, sorted by name: in 1 of 1 components after _vnode_isdyldsharedcache and before _vnode_isrecycled."
     },
     {
       "original": "0xfffffe000ade7e48",
@@ -295,6 +309,13 @@
       "evidence": "Read: looks for the group x1 in the list of groups in the credential x0 and writes the answer to x2. Place: between _kauth_cred_guid2ntsid and _kauth_cred_ismember_guid. Imports, sorted by name: in 1 of 1 components after _kauth_cred_getuid and before _kauth_cred_issuser."
     },
     {
+      "original": "0xfffffe000b0b749c",
+      "original_size": 132,
+      "original_sha256": "3dc3eaa30da939847d2c0464c05812f0e11c1add2251878781716d102dd6379d",
+      "native_symbol": "_kauth_proc_label_update",
+      "evidence": "Read: hands the process x0 and a block that holds the label x1 to _kauth_cred_proc_update and returns 0. The variant for execve does not take the process. Calls: _kauth_cred_proc_update. Signatures: the same discriminators in its calls and pointers, 0x6ae1. Place: between ___kauth_cred_label_update_block_invoke and ___kauth_proc_label_update_block_invoke. Imports, sorted by name: in 1 of 1 components after _kauth_cred_unref and before _lck_grp_alloc_init."
+    },
+    {
       "original": "0xfffffe000b0b7d2c",
       "original_size": 380,
       "original_sha256": "a4b04dfa24be17d48d75f873d1f77fb4840ac27a6d20dbb247025840a38c993a",
@@ -330,6 +351,14 @@
       "evidence": "Body: 16 of 16 instructions are those of the reference build of the same source. Signatures: the same discriminators in its calls, 0x853c, 0x11b5. Place: between _dupfdopen and _fp_get_pipe_id. Imports, sorted by name: in 2 of 2 components after _extended_research_mode_state and before _file_drop."
     },
     {
+      "original": "0xfffffe000b0dbf28",
+      "original_size": 88,
+      "original_sha256": "ad3ef4c035db432d3327c7fff9d536c17106dea37442f70ba4756f15f22cba12",
+      "native_symbol": "_vnode_is_rsr",
+      "automatic": "_sysctl_libmalloc_experiments",
+      "evidence": "Read: returns whether x0 is a regular file of APFS for which a function that APFS registered (b7921a0) says yes, as in kern_exec.c. Body: 17 of 17 instructions are those of the reference build of the same source. Imports, sorted by name: in 1 of 1 components after _vnode_getparent and before _vnode_isblk."
+    },
+    {
       "original": "0xfffffe000b0f4bf4",
       "original_size": 56,
       "original_sha256": "0aa34d29dcc3fee7d8fb709b5112bb6d9d935ce33b53189c01e052babda90524",
@@ -350,6 +379,29 @@
       "native_symbol": "_proc_allow_low_space_writes",
       "automatic": "_proc_use_alternative_symlink_ea",
       "evidence": "Read: returns bit 8 of the policies at offset 0x616 of the process. The automatic pair returns bit 10 in the reference build, and its name does not fit the order of the imports. Place: between _proc_skip_mtime_update and _proc_is_rsr. Imports, sorted by name: in 1 of 1 components after _printf and before _proc_exiting."
+    },
+    {
+      "original": "0xfffffe000b0f864c",
+      "original_size": 16,
+      "original_sha256": "b630ad8ef5b2c516c6df05e1465d63e40b5ed2be16a0fdcc2699a457f881bc49",
+      "native_symbol": "_proc_use_alternative_symlink_ea",
+      "automatic": "_proc_is_rsr",
+      "evidence": "Read: returns bit 10 of the policies at offset 0x616 of the process, as the reference does. Nothing in the image uses it. The automatic pair belongs to the next function. Place: between _proc_allow_low_space_writes and _proc_is_rsr."
+    },
+    {
+      "original": "0xfffffe000b0f865c",
+      "original_size": 16,
+      "original_sha256": "ae4788f73fe2513c097e2f13df8513f4af4d7ae0684f553be5a8917cf8dc7d57",
+      "native_symbol": "_proc_is_rsr",
+      "automatic": "_csops",
+      "evidence": "Read: returns bit 2 of the word at offset 0x450 of the process. In the source that is P_RSR of p_ladvflag, at 0x460 in the reference. Place: after _proc_use_alternative_symlink_ea. Imports, sorted by name: in 1 of 1 components after _proc_getexecutablevnode_noblock and before _proc_is_translated."
+    },
+    {
+      "original": "0xfffffe000b0fb6ec",
+      "original_size": 160,
+      "original_sha256": "f7350bef9087dacec2f8f83586b60f7c88426c1ca95b9e04cdf73ffe59713881",
+      "native_symbol": "_proc_set_syscall_filter_index",
+      "evidence": "Read: refuses every mask but 2, looks for the number x1 in the table of the MIG routines and writes x2 to its entry, or returns EINVAL. The function before it in the list of imports sets three callbacks, the one after it takes a mask. Place: between _proc_set_syscall_filter_callbacks and _proc_set_sandbox_info_callbacks. Imports, sorted by name: in 1 of 1 components after _proc_set_syscall_filter_callbacks and before _proc_set_syscall_filter_mask."
     },
     {
       "original": "0xfffffe000b1329e8",
