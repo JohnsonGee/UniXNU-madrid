@@ -27,6 +27,7 @@
 [LibraryClasses]
   ArmLib
   ArmMmuLib
+  ArmSmcLib
   BaseLib
   BaseMemoryLib
   CacheMaintenanceLib

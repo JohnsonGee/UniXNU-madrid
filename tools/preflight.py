@@ -66,7 +66,8 @@ def rules(device, release, today):
         "image.path": FILE,
         "image.sha256": SHA256,
         "image.partition_bytes": (number(1 << 20, 1 << 30), "needs the size of the boot partition"),
-        "recovery.fastboot_keys": (yes, "has to be true. Try the keys before the test"),
+        "recovery.fastboot_keys": (yes, "has to be true. Learn both ways into fastboot from docs/first-boot.md, but do "
+                                   "not try the keys on a phone in daily use"),
         "recovery.package": FILE,
         "recovery.package_sha256": SHA256,
         "recovery.package_release": (lambda value: value == release, f"has to be {release}, like the phone"),

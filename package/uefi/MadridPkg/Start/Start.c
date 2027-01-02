@@ -10,6 +10,7 @@
 #include <Guid/FdtHob.h>
 #include <Library/ArmLib.h>
 #include <Library/ArmMmuLib.h>
+#include <Library/ArmSmcLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/CacheMaintenanceLib.h>
@@ -51,6 +52,15 @@ VOID EFIAPI ProcessLibraryConstructorList (VOID);
 #define WATCHDOG_BARK    0x10
 #define WATCHDOG_BITE    0x14
 #define WATCHDOG_HZ      32765
+
+// The calls with which the secure firmware reads and writes a register for us, as the public driver of Qualcomm makes
+// them. The second argument is the number of the others.
+#define SCM_READ         0xc2000501
+#define SCM_WRITE        0xc2000502
+#define SCM_DEBUG        0xc2000109   // 1 and 0: the watchdog restarts the phone without a stage for debugging before it
+#define SCM_INTERRUPTED  1            // The call has to go on. This is its function then.
+#define SCM_ATTEMPTS     1000
+#define DUMP_BITS        0x30         // 0x10: wait for a computer, 0x20: save some of the memory to the storage
 
 // A line in the middle of the screen. Before there are letters it is the first sign of life.
 STATIC VOID Show (UINT32 Colour)
@@ -159,6 +169,57 @@ STATIC VOID FindScreen (VOID)
   }
 }
 
+// Zero, or an error of the secure firmware
+STATIC INT64 CallSecure (UINTN Function, UINTN Count, UINT64 First, UINT32 *Value)
+{
+  ARM_SMC_ARGS  Args    = { Function };
+  UINTN         Attempt = 0;
+
+  do {
+    Args.Arg1 = Count;
+    Args.Arg2 = First;
+    Args.Arg3 = (Count > 1) ? *Value : 0;
+    Args.Arg4 = Args.Arg5 = Args.Arg7 = 0;      // Arg6 stays as an interrupted call has left it.
+    ArmCallSmc (&Args);
+  } while (Args.Arg0 == SCM_INTERRUPTED && ++Attempt < SCM_ATTEMPTS);
+  if (Args.Arg0 == 0 && Count == 1) {
+    *Value = (UINT32)Args.Arg1;
+  }
+  return (INT64)Args.Arg0;
+}
+
+// A restart that keeps the memory also keeps a mark for the boot programs. The boot loader leaves it so that they would
+// wait for a computer without end then, with a black screen. So it is cleared with the same two calls that Linux makes
+// before a normal restart. It is a register, nothing is stored.
+STATIC VOID StopDumps (VOID)
+{
+  INT32         Node = FdtNodeOffsetByCompatible (mTree, -1, "qcom,scm"), Length;
+  CONST UINT32  *Place;
+  UINT32        Offset, Mark = 0;
+  UINT64        Base, Bytes;
+  INT64         Status;
+
+  if (Node < 0 || (Place = FdtGetProp (mTree, Node, "qcom,dload-mode", &Length)) == NULL || Length != 8 ||
+      !NodeRange (mTree, FdtNodeOffsetByPhandle (mTree, Fdt32ToCpu (ReadUnaligned32 (Place))), &Base, &Bytes) ||
+      (Offset = Fdt32ToCpu (ReadUnaligned32 (Place + 1))) % 4 != 0 || Bytes < 4 || Offset > Bytes - 4) {
+    DEBUG ((DEBUG_ERROR, "MADRID: no place of the dump mark\n"));
+    return;
+  }
+  Base       += Offset;
+  mBoot.Dump  = PhoneDumpRefused;
+  if ((Status = CallSecure (SCM_READ, 1, Base, &mBoot.DumpMark)) != 0) {
+    DEBUG ((DEBUG_ERROR, "MADRID: dump mark at 0x%lx: refused to read it, %ld\n", Base, Status));
+    return;
+  }
+  if ((Status = CallSecure (SCM_DEBUG, 2, 1, &Mark)) != 0 || (Status = CallSecure (SCM_WRITE, 2, Base, &Mark)) != 0 ||
+      (Status = CallSecure (SCM_READ, 1, Base, &Mark)) != 0) {
+    DEBUG ((DEBUG_ERROR, "MADRID: dump mark at 0x%lx: 0x%x, refused to change it, %ld\n", Base, mBoot.DumpMark, Status));
+    return;
+  }
+  mBoot.Dump = ((Mark & DUMP_BITS) == 0) ? PhoneDumpOff : PhoneDumpOn;
+  DEBUG ((DEBUG_ERROR, "MADRID: dump mark at 0x%lx: 0x%x, now 0x%x\n", Base, mBoot.DumpMark, Mark));
+}
+
 // From now on the phone restarts after a while, whatever happens to the firmware or the kernel. This restart keeps the
 // memory, while a command for a restart or the power key alone would lose the log.
 STATIC VOID StartWatchdog (VOID)
@@ -167,6 +228,10 @@ STATIC VOID StartWatchdog (VOID)
   UINT64        Base, Bytes;
 
   if (mBoot.Image.Seconds == 0) {
+    return;
+  }
+  if (mBoot.Dump != PhoneDumpOff) {
+    DEBUG ((DEBUG_ERROR, "MADRID: no watchdog, its restart could wait for a computer without end\n"));
     return;
   }
   if (!NodeRange (mTree, FdtNodeOffsetByCompatible (mTree, -1, "qcom,msm-watchdog"), &Base, &Bytes) ||
@@ -230,6 +295,7 @@ UINT64 EFIAPI StartPrepare (CONST VOID *Tree, UINT64 Image)
     Stop ("the image has no valid record");
   }
   Show (BLUE);
+  StopDumps ();
   StartWatchdog ();
   if (mBoot.Image.PayloadBytes != 0) {
     if (mBoot.Image.PayloadOffset != FixedPcdGet32 (PcdFdSize) || mBoot.Image.PayloadBytes > SIZE_1GB) {

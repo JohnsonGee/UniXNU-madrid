@@ -4,7 +4,7 @@
 """A virtual machine that is started like the phone, for the firmware of the phone.
 
 The image, the screen and the log are at the addresses of OS4.0.37.0.XEOCNXM. The banks of memory and most holes in
-them are made up. A few instructions stand in for the boot loader.
+them are made up. tests/phone_board/monitor.S stands in for the boot loader and the secure firmware.
 Timer, interrupt controller and processor are those of QEMU. The firmware gets no serial port and no graphics device:
 its log and its picture are read from the memory of the machine.
 """
@@ -21,10 +21,13 @@ from memory_map import inventory
 from qemu import Machine, Stopped, complete
 
 LOAD = 0xc7880000                     # 512 KiB into the buffer that the boot loader has for a kernel
-TREE, LOADER = 0xd7000000, 0x90000000
+TREE = 0xd7000000
 SCREEN, SCREEN_BYTES = 0xf8c60000, 0x2b00000
 LOG, LOG_BYTES = 0x82e60000, 0x100000
-WATCHDOG, WATCHDOG_HZ = 0xbe000000, 32765   # memory that no bank has. QEMU lacks the real one at 0x17600000.
+# In memory that no bank has. On the phone the watchdog is at 0x17600000 and the mark for dumps at 0x03a72000.
+LOADER, CONTROL, WATCHDOG = 0xbd000000, 0xbc000000, 0xbe000000
+MARK, FULL_DUMP = CONTROL + 0x2000, 0x10
+WATCHDOG_HZ = 32765
 SIZE = (1208, 2624)
 STRIDE = 4 * SIZE[0]
 PAGE = 1 << 14
@@ -60,8 +63,10 @@ def source(memory=MEMORY, reserved=RESERVED, splash=SPLASH, ramoops=RAMOOPS, ext
     reserved-memory {{ #address-cells = <2>; #size-cells = <2>; ranges; {reserved} {splash} {ramoops} }};
     chosen {{ bootargs = "made.up=1"; }};
     psci {{ compatible = "arm,psci-1.0"; method = "smc"; }};
+    firmware {{ qcom_scm {{ compatible = "qcom,scm"; qcom,dload-mode = <&tcsr {MARK - CONTROL:#x}>; }}; }};
     soc {{
         #address-cells = <2>; #size-cells = <2>; ranges;
+        tcsr: syscon@3a70000 {{ compatible = "syscon"; reg = <0 {CONTROL:#x} 0 0x10000>; }};
         watchdog {{ compatible = "qcom,msm-watchdog"; reg = <0 {WATCHDOG:#x} 0 0x1000>; }};
     }};
     timer {{ compatible = "arm,armv8-timer"; interrupts = <1 13 0xff08 1 14 0xff08 1 11 0xff08 1 10 0xff08>; }};
@@ -98,23 +103,40 @@ def compile_tree(text):
                           check=True).stdout
 
 
-def loader(tree=TREE, image=LOAD):
+def loader(image=LOAD):
     """ldr x0, tree; ldr x4, image; br x4"""
-    return struct.pack("<4I2Q", 0x58000080, 0x580000a4, 0xd61f0080, 0xd503201f, tree, image)
+    return struct.pack("<4I2Q", 0x58000080, 0x580000a4, 0xd61f0080, 0xd503201f, TREE, image)
+
+
+def monitor(image=LOAD, behavior=()):
+    """tests/phone_board/monitor.S, which starts the image below a stand-in for the secure firmware."""
+    with tempfile.TemporaryDirectory() as folder:
+        code = Path(folder) / "monitor"
+        macros = {"IMAGE": image, "TREE": TREE, "MARK": MARK} | dict.fromkeys(behavior, 1)
+        subprocess.run(["clang", "--target=aarch64-none-elf", "-nostdlib", "-fuse-ld=lld", "-Wl,--oformat=binary",
+                        *(f"-D{name}={value:#x}" for name, value in macros.items()),
+                        Path(__file__).parent / "phone_board/monitor.S", "-o", code], check=True)
+        return code.read_bytes()
 
 
 class Phone(Machine):
-    """A machine in which the image is already in memory. Use it in a with statement like Machine."""
+    """A machine in which the image is already in memory. Use it in a with statement like Machine.
 
-    def __init__(self, image, tree=None, memory=MEMORY_MIB, cpu="cortex-a72", load=LOAD, level=2):
+    Level 1 is like the phone: the image starts at EL1 below a secure firmware, which answers calls as monitor.S does.
+    behavior names the macros there. With level 2 the image starts at EL2, and QEMU refuses all calls but PSCI.
+    """
+
+    def __init__(self, image, tree=None, memory=MEMORY_MIB, cpu="cortex-a72", load=LOAD, level=1, behavior=(),
+                 mark=FULL_DUMP):
         found = shutil.which("qemu-system-aarch64")
         if not found:
             raise FileNotFoundError("qemu-system-aarch64 is not in PATH")
         self.parts = [(image, load), (compile_tree(source()) if tree is None else tree, TREE),
-                      (loader(image=load), LOADER)]
+                      (struct.pack("<I", mark), MARK),
+                      (monitor(load, behavior) if level == 1 else loader(load), LOADER)]
         self.last = b""
-        self.base = [found, "-M", f"virt,gic-version=3,virtualization={'on' if level == 2 else 'off'}", "-cpu", cpu,
-                     "-m", str(memory), "-nodefaults", "-nic", "none", "-action", "reboot=shutdown,shutdown=pause"]
+        self.base = [found, "-M", "virt,gic-version=3," + ("secure=on" if level == 1 else "virtualization=on"), "-cpu",
+                     cpu, "-m", str(memory), "-nodefaults", "-nic", "none", "-action", "reboot=shutdown,shutdown=pause"]
 
     def __enter__(self):
         self.inputs = tempfile.TemporaryDirectory()
@@ -149,6 +171,11 @@ class Phone(Machine):
         """The seconds until the restart that the firmware asked for, or None if the watchdog is off."""
         clear, enable, _, bark, bite = struct.unpack("<5I", self.memory(WATCHDOG + 4, 20))
         return bite / WATCHDOG_HZ if (clear, enable, bark) == (1, 1, bite) else None
+
+    def mark(self):
+        """What the boot programs would find after a restart that keeps the memory, and what it was when the stage for
+        debugging was turned off."""
+        return struct.unpack("<2I", self.memory(MARK, 8))
 
     def picture(self):
         """Width, height and the RGB bytes of the picture in memory."""

@@ -18,9 +18,17 @@
 
 #include "Phone.h"
 
-#define WAIT     60             // seconds, if there is no watchdog
+#define WAIT     60             // seconds, if the image has no time for the restart
 #define COLUMNS  40             // the longest line here has 35
 #define GRACE    5              // seconds that the watchdog may be late
+
+// What happened to the mark that Start.c clears. Without the watchdog it is the reason.
+STATIC CONST CHAR16  *CONST mDump[] = {
+  [PhoneDumpUnknown] = L"The dump mark was not found.",
+  [PhoneDumpRefused] = L"The dump mark: change refused.",
+  [PhoneDumpOn]      = L"The dump mark is 0x%x: it stays.",
+  [PhoneDumpOff]     = L"The dump mark was 0x%x: cleared.",
+};
 
 STATIC EFI_GRAPHICS_OUTPUT_PROTOCOL  *mScreen;
 STATIC EFI_HII_FONT_PROTOCOL         *mFont;
@@ -69,7 +77,8 @@ VOID PhoneWait (VOID)
   Boot  = GET_GUID_HOB_DATA (Hob);
   Hertz = GetPerformanceCounterProperties (NULL, NULL);
   Now   = GetPerformanceCounter ();
-  End   = (Boot->Restart != 0) ? Boot->Restart : Now + MultU64x32 (Hertz, WAIT);
+  End   = (Boot->Restart != 0) ? Boot->Restart :
+          Now + MultU64x32 (Hertz, (Boot->Image.Seconds != 0) ? Boot->Image.Seconds : WAIT);
   DEBUG ((DEBUG_ERROR, "MADRID: nothing is left to start, waiting for the restart\n"));
   Letters = Boot->ScreenBytes != 0 &&
             !EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&mScreen)) &&
@@ -81,23 +90,24 @@ VOID PhoneWait (VOID)
     Write (2, (Boot->Image.PayloadBytes == 0) ? L"This image has no kernel." : L"The kernel was not started.");
     Write (3, (Boot->LogBytes == 0) ? L"There is no log." : L"The log is at 0x%lx.", Boot->Log);
     Write (4, L"The timer has %ld Hz.", Hertz);
-    Write (8, L"Then the screen can be black for");
-    Write (9, L"minutes. Do not press anything.");
-    Write (11, L"Only if it does not restart at all:");
-    Write (12, L"hold power and volume down for 5 s,");
-    Write (13, L"let go when the screen changes.");
+    Write (5, mDump[Boot->Dump], Boot->DumpMark);
+    Write (9, L"Then the screen can be black for");
+    Write (10, L"minutes. Do not press anything.");
+    Write (12, L"Only if it does not restart at all:");
+    Write (13, L"hold only the power key for 12 s,");
+    Write (14, L"let go when the screen changes.");
   }
   // The seconds change, so a picture that stands still shows that the screen does not refresh.
   for ( ; Now < End + MultU64x32 (Hertz, GRACE); Now = GetPerformanceCounter ()) {
     Left = (Now < End) ? (UINT32)DivU64x64Remainder (End - Now + Hertz - 1, Hertz, NULL) : 0;
     if (Letters && Left != Shown) {
-      Write (6, L"Restart in %3u s", Left);
+      Write (7, L"Restart in %3u s", Left);
       Shown = Left;
     }
     gBS->Stall (50000);
   }
   // This one loses the log, but the phone gets back to its own system.
-  DEBUG ((DEBUG_ERROR, "MADRID: no watchdog came, restarting without it\n"));
+  DEBUG ((DEBUG_ERROR, "MADRID: restarting without the watchdog\n"));
   gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
   CpuDeadLoop ();
 }

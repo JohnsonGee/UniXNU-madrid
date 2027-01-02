@@ -77,8 +77,8 @@ boot.img
 
 QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `ArmVirtPkg` 只认设备树里的第一段内存，也不理会保留区；它给设备树留的 32 KiB 放不下手机上 1.2 MB 的设备树；UniXNU 的 `UniXNURamDiskDxe` 会先读 `0xa70ff000`，这个地址在手机上属于音频 DSP。所以 [MadridPhone.dsc](../package/uefi/MadridPkg/MadridPhone.dsc) 有自己的开头和三个小部件，其余与 QEMU 版相同：
 
-- **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。它还[打开看门狗](boot-log.md#看门狗)，并在屏幕正中画一条蓝线。
-- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。重启时没有断电的话，回到 Android 后[有机会读到](boot-log.md#怎样重启才能留住日志)。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
+- **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。它还清除引导程序的转储标记，[打开看门狗](boot-log.md#看门狗)，并在屏幕正中画一条蓝线。
+- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。回到 Android 后[不一定读得到](boot-log.md#清除标记时内存不一定保留)。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
 - **[ScreenDxe](../package/uefi/MadridPkg/ScreenDxe)**：沿用引导程序留下的画面，不碰显示控制器。
 - **[PayloadDxe](../package/uefi/MadridPkg/PayloadDxe)**：核对 CRC32，再把载荷当作只读磁盘。
 - **[BootManagerLib](../package/uefi/MadridPkg/Library/BootManagerLib)**：没有东西可启动时，在屏幕上写明情况并等待重启。

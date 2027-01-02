@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import struct
 import tempfile
 import time
@@ -65,7 +66,8 @@ class Phone(unittest.TestCase):
         for level in (1, 2):
             with self.subTest(level=level), self.machine(cpu=CPU, level=level) as machine:
                 machine.wait("B1: (PASS|FAIL|REJECT)")
-                self.assertEqual(machine.watchdog(), 120)
+                # At EL2 QEMU is the secure firmware, and it refuses to clear the mark.
+                self.assertEqual((machine.watchdog(), machine.mark()), (120, (0, 0x10)) if level == 1 else (None, (0x10, 0)))
                 log = machine.log()
                 lines = [line for line in log.splitlines() if line.startswith("B1: ")]
                 self.assertEqual([line.split()[1] for line in lines],
@@ -150,15 +152,44 @@ class Phone(unittest.TestCase):
             changed = [y for y in range(height) if pictures[0][y] != pictures[1][y]]
             self.assertTrue(changed and changed[-1] - changed[0] < height // 20)
             self.assertIsNone(machine.reason)
-        for image, text, line in ((self.firmware_only(), None, "no watchdog came, restarting without it"),
-                                  (self.firmware_only(), phone.source(splash=""), "no screen: the boot loader left none")):
-            with self.machine(image, text) as machine:
-                self.assertEqual(machine.end(), "guest-reset")
-                self.assertIn(line, machine.log())
-        with self.machine(self.firmware_only(), phone.source().replace("qcom,msm-watchdog", "none")) as machine:
-            machine.wait(WAITING)
-            self.assertIn("MADRID: no watchdog\n", machine.log())
-            self.assertEqual(machine.memory(phone.WATCHDOG, 0x1000), bytes(0x1000))
+        with self.machine(self.firmware_only(), phone.source(splash="")) as machine:
+            self.assertEqual(machine.end(), "guest-reset")
+            for line in ("no screen: the boot loader left none", "restarting without the watchdog"):
+                self.assertIn(f"MADRID: {line}\n", machine.log())
+
+    def test_dump_mark(self):
+        """The watchdog is only on if the phone would start after it. Otherwise the phone still restarts by itself."""
+        place, tree = f"dump mark at 0x{phone.MARK:X}: ", phone.source()
+        off, lost = "no watchdog, its restart could wait for a computer without end", "no place of the dump mark"
+        offset = f"<&tcsr {phone.MARK - phone.CONTROL:#x}>"
+        self.assertIn(offset, tree)
+        cases = [   # options of the machine, the lines in the log, the mark at the end, seconds of the watchdog
+            ({}, [place + "0x10, now 0x0"], (0, 0x10), 3),
+            ({"mark": 0x21}, [place + "0x21, now 0x0"], (0, 0x21), 3),
+            ({"mark": 0}, [place + "0x0, now 0x0"], (0, 0), 3),
+            ({"behavior": ["INTERRUPTED"]}, [place + "0x10, now 0x0"], (0, 0x10), 3),
+            ({"text": tree.replace("qcom,msm-watchdog", "none")}, [place + "0x10, now 0x0", "no watchdog"], (0, 0x10),
+             None),
+            ({"behavior": ["REFUSE_READ"]}, [place + "refused to read it, -4", off], (0x10, 0), None),
+            ({"behavior": ["REFUSE_DEBUG"]}, [place + "0x10, refused to change it, -4", off], (0x10, 0), None),
+            ({"behavior": ["REFUSE_WRITE"]}, [place + "0x10, refused to change it, -4", off], (0x10, 0x10), None),
+            ({"behavior": ["IGNORE_WRITE"]}, [place + "0x10, now 0x10", off], (0x10, 0x10), None),
+            ({"behavior": ["IGNORE_WRITE"], "mark": 0x20}, [place + "0x20, now 0x20", off], (0x20, 0x20), None)]
+        cases += [({"text": tree.replace(*change)}, [lost, off], (0x10, 0), None) for change in (
+            ("qcom,scm", "none"), ("qcom,dload-mode", "none"), (offset, "<&tcsr>"), (offset, "<0x777 0x2000>"),
+            (offset, "<&tcsr 0xfffe>"), (offset, "<&tcsr 0x10000>"))]
+
+        def start(case):
+            with self.machine(self.firmware_only(), **case[0]) as machine:
+                self.assertEqual(machine.end(60), "guest-reset")
+                lines = re.findall(r"MADRID: ((?:no place|no watchdog|dump mark).*)", machine.log())
+                return lines, machine.mark(), machine.watchdog(), machine.memory(phone.WATCHDOG, 0x1000)
+
+        with ThreadPoolExecutor(WORKERS) as pool:
+            for (options, *wanted), (*found, watchdog) in zip(cases, pool.map(start, cases)):
+                with self.subTest(str(options)[-200:]):
+                    self.assertEqual(found, wanted)
+                    self.assertEqual(any(watchdog), wanted[2] is not None)
 
     def test_menu_is_on_the_screen(self):
         """Files that DarwinBoot refuses bring the menu back. Nobody can press a key, so it stays there."""

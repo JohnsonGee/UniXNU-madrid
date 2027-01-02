@@ -27,12 +27,22 @@ typedef struct {
   UINT32    Zero;
 } PHONE_IMAGE;
 
+// What the boot programs do with the memory after a restart by the watchdog or by keys
+typedef enum {
+  PhoneDumpUnknown,           // The device tree does not tell where they look it up.
+  PhoneDumpRefused,           // The secure firmware does not let us read or change it.
+  PhoneDumpOn,                // It could not be turned off. They save the memory, or wait for a computer without end.
+  PhoneDumpOff                // They start the phone.
+} PHONE_DUMP;
+
 // The data of the HOB gMadridPhoneGuid. A size of zero means that there is none.
 typedef struct {
   UINT64         Log, LogBytes;
   UINT64         Screen, ScreenBytes;
   UINT64         Payload;
-  UINT64         Restart;     // what the timer shows when the watchdog restarts the phone
+  UINT64         Restart;     // what the timer shows when the watchdog restarts the phone, or zero without one
+  UINT32         Dump;        // a PHONE_DUMP
+  UINT32         DumpMark;    // what the boot loader had left
   PHONE_IMAGE    Image;
 } PHONE_BOOT;
 
