@@ -35,7 +35,7 @@ RECORD = 64   # where it starts in the firmware
 def made_up_firmware(size=0x10000):
     """The header, an empty record and a volume, like MADRID_PHONE.fd."""
     head = struct.pack("<2I3Q24x4s4x", 0x10000001, 0x14001fff, 0x80000, size, 10, b"ARM\x64")
-    record = phone_image.RECORD.pack(b"MDRPHONE", 1, size, *[0] * 8)
+    record = phone_image.RECORD.pack(b"MDRPHONE", 2, size, *[0] * 9)
     return (head + record).ljust(0x8000, b"\0") + boot_fixture.volume(size - 0x8000)
 
 
@@ -110,11 +110,12 @@ class PhoneImage(unittest.TestCase):
         self.assertEqual(stream.unused_data[:4], b"\xd0\x0d\xfe\xed")
         load, total = struct.unpack_from("<2Q", data, 8)
         self.assertEqual((load, total, data[56:60]), (0x80000, len(data), b"ARM\x64"))
-        magic, version, firmware, offset, length, crc, *screen, base, bank = struct.unpack_from("<8s2I2Q4I2Q", data, 64)
-        self.assertEqual((magic, version, firmware, offset), (b"MDRPHONE", 1, len(self.firmware), len(self.firmware)))
+        magic, version, firmware, offset, length, crc, *screen, base, bank, handed = struct.unpack_from(
+            "<8s2I2Q4I3Q", data, 64)
+        self.assertEqual((magic, version, firmware, offset), (b"MDRPHONE", 2, len(self.firmware), len(self.firmware)))
         self.assertEqual((length, crc), (len(data) - firmware, zlib.crc32(data[firmware:])))
-        self.assertEqual((*screen, base, bank), (1208, 2624, 4832, 0x100000000, 0x40000000))
-        self.assertEqual(data[128:firmware], self.firmware[128:])
+        self.assertEqual((*screen, base, bank, handed), (1208, 2624, 4832, 0x100000000, 0x40000000, 0))
+        self.assertEqual(data[136:firmware], self.firmware[136:])
         (self.folder / "disk").write_bytes(data[firmware:])
 
         def file(name):
@@ -179,6 +180,25 @@ class PhoneImage(unittest.TestCase):
             self.refuse("where its log goes", tree=tree,
                         layout=self.changed("adt_sha256", value=sha256(tree).hexdigest()))
 
+    def test_record_of_android(self):
+        """XNU, the firmware and Android have to mean the same place. Without it in the plan XNU does not look."""
+        layout, tree = phone.layout(SPAN, VIRTUAL, record=True)
+        image, report = self.build(layout, tree)
+        data = unpack(parse(image).parts["kernel"].data)[1]
+        self.assertEqual(struct.unpack_from("<Q", data, 128), (phone.RECORD,))
+        self.assertEqual(report["memory"]["record"], {"base": phone.RECORD, "size": phone.RECORD_BYTES})
+        place = struct.pack("<2Q", phone.RECORD, phone.RECORD_BYTES)
+        self.assertEqual(read_adt(tree)["/chosen"]["mdr-record"], place)
+        other = struct.pack("<2Q", phone.RECORD - 0x4000, phone.RECORD_BYTES)
+        for rows, start, value in ((layout, tree, None), (layout, tree, other), (self.layout, self.tree, place)):
+            nodes = read_adt(start)
+            nodes["/chosen"].pop("mdr-record", None)
+            if value:
+                nodes["/chosen"]["mdr-record"] = value
+            changed = encode_adt(nodes)
+            self.refuse("another place for the record", tree=changed,
+                        layout={**rows, "adt_sha256": sha256(changed).hexdigest()})
+
     def test_kernel_without_a_good_report(self):
         self.refuse("no result", prelinked={**self.report, "result": "failed"})
         self.refuse("no result", prelinked=[])
@@ -189,7 +209,7 @@ class PhoneImage(unittest.TestCase):
         for reason, firmware in (
                 ("not the firmware", b""), ("not the firmware", b"\0" * 0x10000),
                 ("not the firmware", self.firmware[:64] + bytes(64) + self.firmware[128:]),   # the one for QEMU
-                ("not the firmware", self.firmware[:72] + b"\2" + self.firmware[73:]),
+                ("not the firmware", self.firmware[:72] + b"\1" + self.firmware[73:]),
                 ("cut off", self.firmware[:-1]), ("something behind", self.firmware + b"\0"),
                 ("payload already", self.firmware[:80] + b"\1" + self.firmware[81:]),
                 ("volume", self.firmware[:0x8000 + 40] + b"x" + self.firmware[0x8000 + 41:])):
@@ -230,15 +250,16 @@ class PhoneImage(unittest.TestCase):
         self.assertEqual(len(data), 296 + segments[0][1])
         self.assertEqual([place for place, _ in segments[:3]], [start, tree, record])
         self.assertEqual((tree, segments[1][1]), tuple(memory["device_tree"].values()))
-        self.assertEqual(segments[2][1], 13 << 20)
+        self.assertEqual(segments[2], tuple(memory["record"].values()))
+        self.assertEqual(segments[2], (phone.RECORD, 13 << 20))
         rows = sorted([*segments[:3], tuple(memory["firmware_memory"].values())])
         for (place, size), (after, _) in zip(rows, rows[1:]):
             self.assertLessEqual(place + size, after)
         self.assertTrue(all(value % 4096 == 0 for row in rows for value in row))
         own = memory["firmware_memory"]
         for more, fits in ((0, True), (-4096, False)):
-            end = own["base"] + own["size"] + (13 << 20) + more
-            report["memory"] = {**memory, "device_tree": {**memory["device_tree"], "base": end}}
+            end = own["base"] + own["size"] + more
+            report["memory"] = {**memory, "record": {**memory["record"], "base": end}}
             with self.subTest(more=more), contextlib.nullcontext() if fits else self.assertRaisesRegex(
                     ValueError, "no room for what Android"):
                 phone_image.entry(unpacked, report)

@@ -237,7 +237,8 @@ class IOKit(unittest.TestCase):
             "IOHIDBindings": dict(defined=list(thunks)),
             "MdrBlockDevice": dict(defined=["__ZTV14MdrBlockDevice", iokit.BLOCK_CONSTRUCTOR,
                                             "__ZTV20IOBlockStorageDevice"], undefined=[]),
-            "MdrVirtualStorage": dict(defined=["__ZTV17MdrVirtualStorage"])
+            "MdrVirtualStorage": dict(defined=["__ZTV17MdrVirtualStorage"]),
+            "MdrRestart": dict(defined=["__ZTV10MdrRestart"])
         }
         iokit.audit(entries)
         defined = {s for entry in entries.values() for s in entry["defined"]} | {"_mdr_board_matches", "_linux_installed"}

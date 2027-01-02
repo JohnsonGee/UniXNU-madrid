@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 from pathlib import Path
+import random
 import struct
 import tempfile
 import time
@@ -39,15 +40,20 @@ class Phone(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name)
             kernel = executable(guest(folder, f"-DRAM_END={0x40000000 + (phone.MEMORY_MIB << 20):#x}"))
-            layout, tree = phone.layout(SPAN, VM)
-            (folder / "layout.json").write_text(json.dumps(layout), "utf8")
-            (folder / "kernel.macho.adt").write_bytes(tree)
-            report = {"result": "passed", "sha256": sha256(kernel).hexdigest(), "span": SPAN, "virtual_base": hex(VM),
-                      "components": []}
-            image, cls.report = phone_image.build(folder, kernel, report, cls.firmware, cls.facts, "madrid-b1", True)
-        cls.tree = tree
+            # The second one takes the record of Android.
+            (cls.image, cls.tree, cls.report), (cls.taking, cls.tree_taking, _) = (
+                cls.build(folder, kernel, record) for record in (False, True))
+
+    @classmethod
+    def build(cls, folder, kernel, record):
+        layout, tree = phone.layout(SPAN, VM, record=record)
+        (folder / "layout.json").write_text(json.dumps(layout), "utf8")
+        (folder / "kernel.macho.adt").write_bytes(tree)
+        report = {"result": "passed", "sha256": sha256(kernel).hexdigest(), "span": SPAN, "virtual_base": hex(VM),
+                  "components": []}
+        image, report = phone_image.build(folder, kernel, report, cls.firmware, cls.facts, "madrid-b1", True)
         # What the boot loader does: unpack the kernel of the image to its place.
-        _, cls.image, _ = unpack(parse(image).parts["kernel"].data)
+        return unpack(parse(image).parts["kernel"].data)[1], tree, report
 
     def machine(self, image=None, text=None, **options):
         return phone.Phone(self.image if image is None else image,
@@ -180,6 +186,63 @@ class Phone(unittest.TestCase):
                     if STOPPED in reason:
                         found, = boots(log.splitlines())
                         self.assertEqual((found.stage, found.failure), ("none", reason))
+
+    @staticmethod
+    def record(**parts):
+        """What Android hands over, with contents that only the kernel can judge"""
+        data = bytearray(random.Random(1).randbytes(phone.RECORD_BYTES))
+        for at, magic in ((0, b"MDRPASS1"), (4096, b"MDRFILE2")):
+            data[at:at + 8] = parts.get(f"at{at}", magic)
+        return bytes(data)
+
+    def test_record_of_android(self):
+        """The firmware keeps it as it is, and XNU learns from its tree where it is."""
+        record = self.record()
+        self.assertEqual(struct.unpack("<2Q", read_adt(self.tree_taking)["/chosen"]["mdr-record"]),
+                         (phone.RECORD, phone.RECORD_BYTES))
+        self.assertNotIn("mdr-record", read_adt(self.tree)["/chosen"])
+        with self.machine(self.taking, cpu=CPU, record=record) as machine:
+            machine.wait("B1: (PASS|FAIL|REJECT)")
+            self.assertIn("B1: PASS", machine.log())
+            self.assertIn(f"MADRID: record of Android 0x{phone.RECORD:X}, kept for XNU", machine.log())
+            self.assertEqual(machine.memory(phone.RECORD, phone.RECORD_BYTES), record)
+        # A kernel that does not start from the file of Android does not care.
+        with self.machine(cpu=CPU, record=record) as machine:
+            machine.wait("B1: PASS")
+            self.assertIn(f"MADRID: record of Android 0x{phone.RECORD:X}, which this XNU does not take", machine.log())
+
+    def test_record_of_an_earlier_start(self):
+        """The boot loader started the image, so what is in memory is old. The kernel must not find a pass."""
+        record = self.record()
+        with self.machine(self.taking, cpu=CPU, record=record, handed=0) as machine:
+            machine.wait("B1: PASS")
+            self.assertNotIn("record of Android", machine.log())
+            self.assertEqual(machine.memory(phone.RECORD, 2 * 4096), bytes(4096) + record[4096:8192])
+
+    def test_back_to_android(self):
+        """Who came from Android gets back there with a restart, instead of a phone that hangs."""
+        good = self.record()
+        damaged = bytearray(self.taking)
+        damaged[64] ^= 1
+        cases = {
+            "the record of Android is at another place": {"record": good, "handed": phone.RECORD + 4096},
+            "the record of Android is damaged": {"record": self.record(at0=b"MDRPASS2")},
+            "the record of Android is damaged ": {"record": self.record(at4096=bytes(8))},
+            "there is no room for the record of Android":
+                {"record": good, "text": phone.source(
+                    reserved=phone.RESERVED + f"x {{ reg = <0 {phone.RECORD + 0x800000:#x} 0 0x1000>; }};")},
+            "the image has no valid record": {"record": good, "image": bytes(damaged)}}
+
+        def start(case):
+            with self.machine(**{"image": self.taking, **case}) as machine:
+                return machine.end(), machine.log(), machine.memory(phone.RECORD, phone.RECORD_BYTES) == case["record"]
+
+        with ThreadPoolExecutor(WORKERS) as pool:
+            for reason, (end, log, kept) in zip(cases, pool.map(start, cases.values())):
+                with self.subTest(reason):
+                    self.assertEqual((end, kept), ("guest-reset", True))
+                    self.assertIn(STOPPED + reason.strip(), log)
+                    self.assertNotIn("UNIXNU", log)
 
     def test_no_log_region(self):
         """The log is a help and no condition. Without it the screen still shows the picture."""

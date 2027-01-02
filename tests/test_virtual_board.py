@@ -359,6 +359,10 @@ class VirtualBoard(unittest.TestCase):
         self.assertEqual(found["ArmCpu"]["IOProviderClass"], "IOPlatformDevice")
         mine = [row for path in rows if path.is_relative_to(ROOT) for row in rows[path]
                 if row.get("IOClass", "").startswith("Mdr")]
+        # This one reads no register and only waits until somebody wants to restart.
+        restart = next(row for row in mine if row["IOClass"] == "MdrRestart")
+        self.assertEqual((restart["IOProviderClass"], restart["IOResourceMatch"]), ("IOResources", "IOBSD"))
+        mine.remove(restart)
         for row in mine:
             # Without a name the battery would start on any node and read registers.
             name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger",
@@ -378,9 +382,9 @@ class VirtualBoard(unittest.TestCase):
         rows = patches()
         mine = [path for path in rows if not path.is_relative_to(UNIXNU)]
         self.assertEqual([path.name for path in mine], [
-            "madrid-peripherals-personality.patch", "virtual-storage-personality.patch", "pl011-serial-console.patch",
-            "kernel-stack-shift.patch", "image4-without-monitor.patch", "lockdown-mode-public-state.patch",
-            "spawn-attributes-of-ios-27.patch", "ram-log.patch"])
+            "madrid-peripherals-personality.patch", "virtual-storage-personality.patch", "restart-personality.patch",
+            "pl011-serial-console.patch", "kernel-stack-shift.patch", "image4-without-monitor.patch",
+            "lockdown-mode-public-state.patch", "spawn-attributes-of-ios-27.patch", "ram-log.patch"])
         self.assertEqual(rows[-len(mine):], mine)
         before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
         after = [line[1:] for line in (UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch").read_text(
@@ -509,8 +513,9 @@ class Xnu(unittest.TestCase):
     def test_kernel_table(self):
         table = (self.tree / "iokit/KernelConfigTables.cpp").read_text("utf8")
         rows = personalities(re.sub("^", " ", table, flags=re.M))
-        self.assertEqual([row["IOClass"] for row in rows][:6], [
-            "ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "MdrVirtualStorage", "IOPanicPlatform"])
+        self.assertEqual([row["IOClass"] for row in rows][:7], [
+            "ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "MdrVirtualStorage", "MdrRestart",
+            "IOPanicPlatform"])
 
     def test_start(self):
         """What the command relies on: the names of a boot argument and a property, and the wait for a disk."""

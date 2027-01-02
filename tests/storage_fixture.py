@@ -43,7 +43,7 @@ class Extent(ctypes.Structure):
 
 class Disk(ctypes.Structure):
     _fields_ = [("queue", ctypes.c_void_p), ("unit", Unit), ("blocks", c_uint64), ("extents", POINTER(Extent)),
-                ("count", c_uint32), ("writable", c_bool)]
+                ("count", c_uint32), ("writable", c_bool), ("start", c_uint64)]
 
 
 def load(out, sources, exports):

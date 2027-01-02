@@ -30,7 +30,7 @@ import tomllib
 import zlib
 
 from boot_image import board_name, check, firmware_volume, parse, unpack
-from boot_layout import SIDECARS, add_handles, read_adt
+from boot_layout import RECORD as HANDED, SIDECARS, add_handles, read_adt
 from kernel_boot import CONFIG, check_report, mebibytes
 from preflight import SYNTHETIC
 from qemu import volume
@@ -41,12 +41,11 @@ FACTS = ROOT / "tools/phone.toml"
 FIRMWARE = ROOT / "build/uefi/MADRID_PHONE.fd"
 PAGE, BLOCK = 4096, 2 << 20
 # PHONE_IMAGE in package/uefi/MadridPkg/Include/PhoneBoot.h, behind the 64 bytes of the ARM64 header
-RECORD, MAGIC, VERSION = struct.Struct("<8s2I2Q4I2Q"), b"MDRPHONE", 1
+RECORD, MAGIC, VERSION = struct.Struct("<8s2I2Q4I3Q"), b"MDRPHONE", 2
 UEFI_MEMORY = 64 << 20                # PcdSystemMemoryUefiRegionSize
 ARGUMENTS = "-v debug=0x14e"
 # struct MdrEntryHeader in package/install/Entry.h: the start, three addresses and up to 16 segments
 ENTRY, SEGMENT, SEGMENTS = struct.Struct("<8s3Q2I"), struct.Struct("<2Q"), 16
-HANDED = 13 << 20                     # MDR_RECORD_BYTES in package/links/FileMap.h
 ROOT_FOLDER = "EFI/UniXNU"
 
 
@@ -64,7 +63,7 @@ def record(firmware):
         return None
     magic, version, *rest = RECORD.unpack_from(firmware, 64)
     names = ("firmware", "payload_offset", "payload_bytes", "crc32", "width", "height", "stride", "dram_base",
-             "dram_bytes")
+             "dram_bytes", "record")
     return dict(zip(names, rest)) if (magic, version) == (MAGIC, VERSION) else None
 
 
@@ -91,6 +90,15 @@ def check_layout(layout, tree, kernel, report, facts, synthetic):
             require(place[key] == value, f"{name}.{key} is {place[key]:#x} in the layout and {value:#x} on the phone")
     require(nodes["/chosen"].get("ram-log") == struct.pack("<2Q", facts["log"]["base"], facts["log"]["size"]),
             "kernel.macho.adt does not tell XNU where its log goes")
+    wanted = handed(facts)
+    require(nodes["/chosen"].get("mdr-record") == (struct.pack("<2Q", wanted["base"], wanted["size"])
+                                                   if "record" in rows else None),
+            "kernel.macho.adt tells XNU another place for the record of Android")
+
+
+def handed(facts):
+    """Where Android leaves its record: in front of the place that the boot loader has for the device tree"""
+    return {"base": facts["buffer"] + facts["buffer_size"] - facts["device_tree"] - HANDED, "size": HANDED}
 
 
 def place(unpacked, layout, facts):
@@ -107,7 +115,8 @@ def place(unpacked, layout, facts):
                 for name, row in layout["ranges"].items() if name.startswith("firmware[")),
             f"no firmware range of the layout has {start:#x} to {memory + UEFI_MEMORY:#x}")
     return {"image": {"base": start, "size": unpacked}, "firmware_memory": {"base": memory, "size": UEFI_MEMORY},
-            "device_tree": {"base": tree, "size": facts["device_tree"]}, "unpacked_limit": ramdisk - start}
+            "device_tree": {"base": tree, "size": facts["device_tree"]}, "record": handed(facts),
+            "unpacked_limit": ramdisk - start}
 
 
 def payload(files):
@@ -134,12 +143,13 @@ def unpack_payload(data):
                 for path in sorted((folder / "files").rglob("*")) if path.is_file()}
 
 
-def join(firmware, disk, screen, dram):
-    """The firmware with the payload behind it, as the boot loader unpacks it."""
+def join(firmware, disk, screen, dram, handed=0):
+    """The firmware with the payload behind it, as the boot loader unpacks it. handed is where XNU looks for the record
+    of Android, or 0."""
     data = bytearray(firmware + disk)
     struct.pack_into("<Q", data, 16, len(data))
     RECORD.pack_into(data, 64, MAGIC, VERSION, len(firmware), len(firmware), len(disk), zlib.crc32(disk),
-                     screen["width"], screen["height"], screen["stride"], dram["base"], dram["size"])
+                     screen["width"], screen["height"], screen["stride"], dram["base"], dram["size"], handed)
     return bytes(data)
 
 
@@ -149,7 +159,7 @@ def android(kernel, cmdline):
     return head.ljust(PAGE, b"\0") + kernel.ljust(up(len(kernel)), b"\0")
 
 
-def read_back(image, firmware, files, dram, facts, cmdline):
+def read_back(image, firmware, files, dram, facts, cmdline, handed=0):
     """Take the finished image apart without using anything from its making, and compare it with the inputs."""
     report = check(image, board_name(), facts["partition"])
     require((report["header_version"], report["cmdline"]) == (facts["header_version"], cmdline), "the header is wrong")
@@ -162,6 +172,7 @@ def read_back(image, firmware, files, dram, facts, cmdline):
     require({key: facts["screen"][key] for key in ("width", "height", "stride")}
             == {key: found[key] for key in ("width", "height", "stride")}, "the record has another screen")
     require((found["dram_base"], found["dram_bytes"]) == (dram["base"], dram["size"]), "the record has another bank")
+    require(found["record"] == handed, "the record has another place for what Android hands over")
     clean = bytearray(data[:len(firmware)])
     clean[16:24], clean[64:64 + RECORD.size] = firmware[16:24], firmware[64:64 + RECORD.size]
     require(clean == firmware, "the firmware changed on its way into the image")
@@ -183,10 +194,11 @@ def build(folder, kernel, prelinked, firmware, facts, args=ARGUMENTS, synthetic=
     files = {f"{ROOT_FOLDER}/Payloads/kernel.macho": kernel, f"{ROOT_FOLDER}/Payloads/kernel.macho.adt": tree,
              f"{ROOT_FOLDER}/unixnu.toml": CONFIG.format(args=args).encode("ascii")}
     cmdline = SYNTHETIC if synthetic else ""
-    unpacked = join(firmware, payload(files), facts["screen"], layout["dram"])
+    record = layout["ranges"].get("record", {}).get("base", 0)
+    unpacked = join(firmware, payload(files), facts["screen"], layout["dram"], record)
     memory = place(len(unpacked), layout, facts)
     image = android(gzip.compress(unpacked, 9, mtime=0) + compile_dts(BOARD_DTS), cmdline)
-    report = read_back(image, firmware, files, layout["dram"], facts, cmdline)
+    report = read_back(image, firmware, files, layout["dram"], facts, cmdline, record)
     return image, {"kind": layout["kind"], "release": facts["release"], "source": layout["source"], **report,
                    "arguments": args, "memory": memory, "dram": layout["dram"], "window": layout["window"]}
 
@@ -202,11 +214,10 @@ def entry(unpacked, report):
     image. The tree goes where the boot loader has it, and the record of Android before it."""
     memory, own = report["memory"], report["memory"]["firmware_memory"]
     unpacked = unpacked.ljust(up(len(unpacked)), b"\0")
-    place, tree = memory["image"]["base"], memory["device_tree"]
-    record = tree["base"] - HANDED
-    require(own["base"] + own["size"] <= record, "there is no room for what Android hands over")
-    return entry_header(place, [(place, len(unpacked)), (tree["base"], tree["size"]), (record, HANDED)], tree["base"],
-                        record) + unpacked
+    place, tree, record = memory["image"]["base"], memory["device_tree"], memory["record"]
+    require(own["base"] + own["size"] <= record["base"], "there is no room for what Android hands over")
+    return entry_header(place, [(place, len(unpacked)), *((row["base"], row["size"]) for row in (tree, record))],
+                        tree["base"], record["base"]) + unpacked
 
 
 def main():

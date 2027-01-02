@@ -14,11 +14,11 @@ import tempfile
 import unittest
 
 from sequence import PACKAGE
-from storage_fixture import (PAGE, Device, Disk, Extent, Table, contents, entry, file_map, file_pass, load, table,
-                             witness)
+from storage_fixture import (PAGE, Cached, Device, Disk, Extent, Partition, Table, contents, entry, file_map,
+                             file_pass, load, table, witness)
 
 OK, FORMAT, DIGEST, READ, PARTITION, FLAGS, HOLE, OVERLAP, OUTSIDE, CHANGED, HEAD, PASS, OTHER = range(13)
-DONE, GONE = 0, 2
+DONE, OUTSIDE_DISK, GONE, LOCKED = 0, 1, 2, 5
 LAST, MERGED, UNWRITTEN = 1, 0x1000, 0x800  # flags of FIEMAP
 BLOCK = 4096
 VBMETA = {"vbmeta_a": (7, 22), "vbmeta_b": (23, 38)}  # first and last block in unit 4
@@ -38,12 +38,21 @@ class Base(unittest.TestCase):
         cls.addClassCleanup(temp.cleanup)
         cls.code = code = load(temp.name, ["StorageDisk", "Sha256", "FileMap"],
                                ["mdr_disk_read", "mdr_disk_present", "mdr_sha256_start", "mdr_sha256_add",
-                                "mdr_sha256_end", "mdr_file_open", "mdr_record_open"])
+                                "mdr_sha256_end", "mdr_file_open", "mdr_record_open", "mdr_disk_table",
+                                "mdr_disk_part", "mdr_disk_partition", "mdr_disk_unlock", "mdr_disk_write"])
         code.mdr_disk_read.argtypes = [POINTER(Disk), c_uint64, c_uint64, c_char_p, Sink, c_void_p, POINTER(c_uint64)]
         code.mdr_disk_present.argtypes, code.mdr_disk_present.restype = [POINTER(Disk)], c_bool
         code.mdr_file_open.argtypes = [POINTER(Disk), POINTER(Extent), c_uint32, c_void_p, c_char_p, POINTER(Table),
                                        c_char_p, c_size_t, c_char_p, c_size_t]
         code.mdr_record_open.argtypes = code.mdr_file_open.argtypes[:8]
+        code.mdr_disk_table.argtypes = [POINTER(Disk), c_char_p, POINTER(Table)]
+        code.mdr_disk_part.argtypes = [POINTER(Disk), POINTER(Disk), POINTER(Table), POINTER(Partition)]
+        code.mdr_disk_partition.argtypes = [POINTER(Disk), POINTER(Extent), c_void_p, POINTER(Table), POINTER(Partition)]
+        code.mdr_disk_unlock.argtypes = [POINTER(Disk)]
+        code.mdr_disk_write.argtypes = [POINTER(Disk), c_uint64, c_uint64, c_bool, c_char_p, Sink, c_void_p,
+                                        POINTER(c_uint64)]
+        for name in ("part", "partition", "unlock"):
+            getattr(code, f"mdr_disk_{name}").restype = c_bool
 
     def use(self, unit, name, block=BLOCK):
         """Start a device with this unit and one for the system, and look the partition up."""
@@ -139,6 +148,88 @@ class FileMap(Base):
                 self.assertEqual(opened(record)[0], fault)
         self.unit[50 * BLOCK] ^= 1
         self.assertEqual(opened(whole)[0], CHANGED)
+
+    def inside(self, seed, count=90):
+        """A disk with partitions of its own, in a file in pieces of the partition. Returns the disk, its table, what it
+        holds and where its blocks are."""
+        rand = random.Random(seed)
+        self.unit = contents(table([entry("super", 6, 40), entry("userdata", 41, 240)], 256), BLOCK, 5)
+        whole = contents(table([entry("ios_system", 6, 30), entry("ios_data", 40, 80)], count), BLOCK, seed)
+        cuts = [0, *sorted(rand.sample(range(1, count), 20)), count]
+        sizes = list(zip(cuts, (b - a for a, b in zip(cuts, cuts[1:]))))
+        pieces, at = {}, 1
+        for start, blocks in rand.sample(sizes, len(sizes)):
+            pieces[start] = (start, at, blocks)
+            at += blocks + rand.randrange(3)
+        where = [41 + first + i for start, (_, first, blocks) in sorted(pieces.items()) for i in range(blocks)]
+        for block, place in enumerate(where):
+            self.unit[place * BLOCK:(place + 1) * BLOCK] = whole[block * BLOCK:(block + 1) * BLOCK]
+        self.use(self.unit, "userdata")
+        fault, disk = self.open(self.make([pieces[start] for start in sorted(pieces)], count))
+        self.assertEqual(fault, OK)
+        found = Table()
+        self.assertEqual(self.code.mdr_disk_table(disk, self.page, found), 0)
+        return disk, found, bytes(whole), where
+
+    def test_disk_in_a_file(self):
+        """The table of the disk in the file, and its partitions. The tables reach over the ends of pieces."""
+        for seed in range(40):
+            disk, found, whole, _ = self.inside(seed)
+            names = [bytes(memoryview(p.name)).decode("utf-16-le").rstrip("\0") for p in found.list[:found.count]]
+            self.assertEqual(names, ["ios_system", "ios_data"])
+            for row in found.list[:found.count]:
+                part = Disk()
+                self.assertTrue(self.code.mdr_disk_part(part, disk, found, row))
+                self.assertEqual((part.blocks, part.writable), (row.blocks, False))
+                expected = whole[row.first * BLOCK:(row.first + row.blocks) * BLOCK]
+                self.assertEqual(self.read(part, 0, row.blocks), (DONE, expected))
+                self.assertEqual(self.read(part, 3, 9), (DONE, expected[3 * BLOCK:12 * BLOCK]))
+                for first, blocks in ((row.blocks, 1), (row.blocks - 1, 2), (0, row.blocks + 1)):
+                    self.assertEqual(self.read(part, first, blocks), (OUTSIDE_DISK, b""))
+
+    def test_writes_to_a_disk_in_a_file(self):
+        """A partition of the file takes writes at its own blocks and nowhere else."""
+        disk, found, _, where = self.inside(3)
+        before = bytes(self.unit)
+        self.units[0] = (bytearray(before), BLOCK)
+        self.device = Cached(self.code, self.units)
+        disk.queue, part = self.device.queue, Disk()
+        disk.unit = self.device.unit(0)
+        row = found.list[1]
+        self.assertTrue(self.code.mdr_disk_part(part, disk, found, row))
+        data, done = random.Random(9).randbytes(row.blocks * BLOCK), c_uint64()
+
+        def give(_, offset, out, count):
+            ctypes.memmove(out, data[offset:offset + count], count)
+            return True
+
+        def write():
+            return self.code.mdr_disk_write(part, 0, row.blocks, True, self.page, Sink(give), None, done)
+        self.assertEqual(write(), LOCKED)
+        self.assertTrue(self.code.mdr_disk_unlock(part))
+        self.assertEqual((write(), done.value), (DONE, len(data)))
+        expected = bytearray(before)
+        for i in range(row.blocks):
+            place = where[row.first + i]
+            expected[place * BLOCK:(place + 1) * BLOCK] = data[i * BLOCK:(i + 1) * BLOCK]
+        self.assertEqual(self.units[0][0], expected)
+
+    def test_tables_do_not_mix(self):
+        """The table in the file says nothing about the unit, and the one of the unit nothing about the file."""
+        disk, found, _, _ = self.inside(4)
+        part, extent, unit = Disk(), Extent(), Table()
+        self.assertFalse(self.code.mdr_disk_partition(part, extent, self.device.queue, found, found.list[0]))
+        self.assertEqual(self.code.mdr_table_read(self.device.queue, self.device.unit(0), self.page, unit), 0)
+        self.assertFalse(self.code.mdr_disk_part(part, disk, unit, unit.list[0]))
+        self.assertFalse(self.code.mdr_disk_part(part, disk, found, found.list[2]))
+        self.assertFalse(self.code.mdr_disk_part(part, disk, found, unit.list[0]))
+        self.assertTrue(self.code.mdr_disk_part(part, disk, found, found.list[0]))
+        self.assertFalse(self.code.mdr_disk_part(part, part, found, found.list[0]))     # of another size
+        self.device.reads, self.device.fail_at = [], 0
+        self.assertEqual(self.code.mdr_disk_table(disk, self.page, unit), 1)
+        self.device.restart()
+        self.assertEqual((self.code.mdr_disk_table(disk, self.page, unit), unit.count), (1, 0))
+        self.assertFalse(self.code.mdr_disk_part(part, disk, found, found.list[0]))
 
     def test_sha256(self):
         def digest(*parts):

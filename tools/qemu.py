@@ -124,12 +124,14 @@ class Machine:
         self.folder = tempfile.TemporaryDirectory()
         self.serial = Path(self.folder.name) / "serial.log"
         self.process = subprocess.Popen(
-            [*self.command, "-display", "none", "-serial", f"file:{self.serial}", "-qmp", "stdio"],
+            [*self.command, "-display", "none", "-serial", f"file:{self.serial}", "-qmp", "stdio",
+             "-S"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.replies, self.reason, self.noise = queue.Queue(), None, []
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
         self.ask("qmp_capabilities")
+        self.ask("cont")   # not before, as QEMU does not report what happened earlier
         return self
 
     def __exit__(self, *_):

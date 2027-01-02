@@ -21,7 +21,8 @@ from memory_map import inventory
 from qemu import Machine, Stopped, complete
 
 LOAD = 0xc7880000                     # 512 KiB into the buffer that the boot loader has for a kernel
-TREE, LOADER = 0xd7000000, 0x90000000
+TREE, LOADER = 0xd7600000, 0x90000000
+RECORD, RECORD_BYTES = 0xd6900000, 13 << 20           # of Android, in front of the tree
 SCREEN, SCREEN_BYTES = 0xf8c60000, 0x2b00000
 LOG, LOG_BYTES = 0x82e60000, 0x100000
 SIZE = (1208, 2624)
@@ -69,15 +70,18 @@ def source(memory=MEMORY, reserved=RESERVED, splash=SPLASH, ramoops=RAMOOPS, ext
 """
 
 
-def plan(span, virtual_base, window=256 << 20):
-    """The plan for tools/boot_layout.py that goes with source(). XNU gets the bank above 4 GiB."""
+def plan(span, virtual_base, window=256 << 20, record=False):
+    """The plan for tools/boot_layout.py that goes with source(). XNU gets the bank above 4 GiB. With record it starts
+    from the file of Android."""
+    ends = [0xc5000000, *([RECORD, TREE] if record else []), 0xd7800000]
     return {
         "kind": "synthetic", "source": "phone_board.py", "environment": "main", "sidecars": {},
         "kernel": {"source": "test", "base": (1 << 32) + virtual_base % (32 << 20), "size": span,
                    "virtual_base": virtual_base, "window_size": window},
         "framebuffer": {"source": "test", "base": SCREEN, "size": SCREEN_BYTES, "width": SIZE[0], "height": SIZE[1],
                         "stride": STRIDE, "format": "BGRX8888"},
-        "firmware": [{"source": "test", "base": 0xc5000000, "size": 0xd7800000 - 0xc5000000}],
+        "firmware": [{"source": "test", "base": base, "size": end - base} for base, end in zip(ends[::2], ends[1::2])],
+        **({"record": {"source": "test", "base": RECORD, "size": RECORD_BYTES}} if record else {}),
         "log": {"source": "test", "base": LOG, "size": LOG_BYTES},
         "dynamic": [{"source": "test", "request": "/reserved-memory/pool:size", "base": 0xc0000000, "size": 0x2000000,
                      "alignment": PAGE}]}
@@ -93,20 +97,23 @@ def compile_tree(text):
                           check=True).stdout
 
 
-def loader(tree=TREE, image=LOAD):
-    """ldr x0, tree; ldr x4, image; br x4"""
-    return struct.pack("<4I2Q", 0x58000080, 0x580000a4, 0xd61f0080, 0xd503201f, tree, image)
+def loader(tree=TREE, image=LOAD, record=0):
+    """ldr x0, tree; ldr x4, image; ldr x1, record; br x4"""
+    return struct.pack("<4I3Q", 0x58000080, 0x580000a4, 0x580000c1, 0xd61f0080, tree, image, record)
 
 
 class Phone(Machine):
-    """A machine in which the image is already in memory. Use it in a with statement like Machine."""
+    """A machine in which the image is already in memory. record is what Android leaves at RECORD, and handed the address
+    that it gives to the image. Use it in a with statement like Machine."""
 
-    def __init__(self, image, tree=None, memory=MEMORY_MIB, cpu="cortex-a72", load=LOAD, level=2):
+    def __init__(self, image, tree=None, memory=MEMORY_MIB, cpu="cortex-a72", load=LOAD, level=2, record=b"",
+                 handed=None):
         found = shutil.which("qemu-system-aarch64")
         if not found:
             raise FileNotFoundError("qemu-system-aarch64 is not in PATH")
         self.parts = [(image, load), (compile_tree(source()) if tree is None else tree, TREE),
-                      (loader(image=load), LOADER)]
+                      (loader(image=load, record=(RECORD if record else 0) if handed is None else handed), LOADER),
+                      *([(record, RECORD)] if record else [])]
         self.last = b""
         self.base = [found, "-M", f"virt,gic-version=3,virtualization={'on' if level == 2 else 'off'}", "-cpu", cpu,
                      "-m", str(memory), "-nodefaults", "-nic", "none", "-action", "reboot=shutdown,shutdown=pause"]

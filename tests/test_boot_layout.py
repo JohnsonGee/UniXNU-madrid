@@ -314,6 +314,18 @@ class Layout(unittest.TestCase):
         self.assertEqual(rows["RAMDisk"]["size"], 2 * PAGE)
         self.assertEqual(report["top_of_kernel_data"], TREE + 4 * PAGE)
 
+    def test_record_of_android(self):
+        """XNU learns the place from the tree, and nothing else may be there."""
+        row = {"source": "where Android leaves it", "base": BANK + 0x38000000, "size": 13 << 20}
+        report, data = build(self.found, {**self.plan, "record": row})
+        self.assertEqual(report["ranges"]["record"]["base"], row["base"])
+        self.assertEqual(read_adt(data)["/chosen"]["mdr-record"], struct.pack("<2Q", row["base"], row["size"]))
+        self.assertNotIn("mdr-record", read_adt(build(self.found, self.plan)[1])["/chosen"])
+        self.reject("another size", record={**row, "size": 12 << 20})
+        self.reject("whole 16 KiB pages", record={**row, "base": row["base"] + 4096})
+        self.reject("overlap", record={**row, "base": self.plan["firmware"][0]["base"]})
+        self.reject("missing or unexpected", record={"base": row["base"], "size": row["size"]})
+
     def test_second_bank(self):
         extra = ("cache", {"reg": wide(PAGE, PAGE)}, [])
         banks = memory(wide(PAGE, PAGE, BANK, CAPACITY))

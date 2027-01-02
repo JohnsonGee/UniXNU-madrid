@@ -20,6 +20,7 @@ from unixnu.util import Error
 
 # DarwinBoot.c: AllocateWindow, PlaceImage. BootArgs.h gives the size of the structure in its own page.
 PAGE, BLOCK, ARGS = 1 << 14, 32 << 20, 0x480
+RECORD = 13 << 20                     # MDR_RECORD_BYTES in package/links/FileMap.h
 MAX = (1 << 64) - 1
 SIDECARS = {"RAMDisk": "data", "TrustCache": "trust", "GpuAddon": "addon", "RootPolicies": "root_policies"}
 # Reservations of the phone that exist for the very use this layout has for them. Its boot loader writes the place of
@@ -164,6 +165,9 @@ def external(found, layout):
         name = f"firmware[{i}]"
         rows[name] = allocated(item, name)
     rows["log"] = allocated(layout["log"], "log")
+    if "record" in layout:
+        rows["record"] = allocated(layout["record"], "record")
+        require(rows["record"].size == RECORD, "the record of Android has another size")
     fb = layout["framebuffer"]
     rows["framebuffer"] = allocated(fb, "framebuffer", "width height stride format")
     # BootVideo.h: 32-bit GOP dimensions and pixels per scan line. Stride here is in bytes.
@@ -266,6 +270,13 @@ def add_handles(nodes):
     return nodes
 
 
+def with_record(nodes, base, size):
+    """Tell XNU where Android leaves its record, see package/iokit/Record.h. Such an XNU starts from the file of Android
+    or not at all."""
+    require("mdr-record" not in nodes["/chosen"], "the Apple tree has /chosen/mdr-record already")
+    return {**nodes, "/chosen": {**nodes["/chosen"], "mdr-record": struct.pack("<2Q", base, size)}}
+
+
 def with_log(nodes, base, size):
     """Tell XNU where its log in memory is, see patches/xnu/ram-log.patch."""
     require("ram-log" not in nodes["/chosen"], "the Apple tree has /chosen/ram-log already")
@@ -333,7 +344,7 @@ def image(kernel, tree_bytes, sidecars):
 def build(found: Inventory, layout):
     """Return the checked map and ADT together. An uncertain layout yields neither."""
     fields(layout, "kind source environment kernel framebuffer firmware log dynamic sidecars"
-           + " bank" * ("bank" in layout), "layout")
+           + " bank" * ("bank" in layout) + " record" * ("record" in layout), "layout")
     if "bank" in layout:
         found = with_banks(found, layout["bank"])
     require(layout["kind"] in ("synthetic", "handoff"), "unknown layout kind")
@@ -358,7 +369,10 @@ def build(found: Inventory, layout):
         guarded[name] = replace(guard, source=name)
     apart({**guarded, "window": window})
     nodes = add_handles(read_adt(generate_adt(dram, window, layout)))
-    data = encode_adt(with_log(nodes, rows["log"].base, rows["log"].size))
+    nodes = with_log(nodes, rows["log"].base, rows["log"].size)
+    if "record" in rows:
+        nodes = with_record(nodes, rows["record"].base, rows["record"].size)
+    data = encode_adt(nodes)
     placed, top = image(kernel, len(data), sidecars)
     require(top <= window.end - BLOCK, "image leaves less than one block in the kernel window")
     rows.update(placed)

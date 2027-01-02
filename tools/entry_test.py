@@ -230,14 +230,15 @@ def start_firmware(options, parts):
     os.environ["MDR_FIRMWARE"] = str(options.firmware)
     from test_phone_firmware import Phone as Test
     Test.setUpClass()
-    image = phone_image.entry(Test.image, Test.report)
-    good, machine = android(options, parts, lambda tree: image + tree + random.Random(1).randbytes(RECORD_BYTES))
+    image = phone_image.entry(Test.taking, Test.report)
+    good, machine = android(options, parts, lambda tree: image + tree + Test.record())
     with machine:
         machine.wait("unixnu: starting", seconds=options.timeout)
         machine.ours = False
         machine.wait("B1: (PASS|FAIL|REJECT)", seconds=options.timeout)
         log = machine.log()
-        expect(log, f"MADRID: image 0x{phone.LOAD:X}", "UNIXNU: boot: entry", "B1: PASS")
+        expect(log, f"MADRID: image 0x{phone.LOAD:X}", f"MADRID: record of Android 0x{phone.RECORD:X}, kept for XNU",
+               "UNIXNU: boot: entry", "B1: PASS")
         # The firmware leaves what Android handed over where it is.
         place, size = phone_image.SEGMENT.unpack_from(good, phone_image.ENTRY.size + 32)
         if machine.memory(place, size) != good[-size:]:
