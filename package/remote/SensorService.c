@@ -4,14 +4,17 @@
 #include "remote/SensorService.h"
 
 // The names of the sensors in the order of enum MdrSensor
-static const char *const types[MDR_SENSORS] = {"accel", "gyro", "ambient_light", "proximity"};
+static const char *const types[MDR_SENSORS] = {"accel", "gyro", "ambient_light", "proximity",
+                                                "ambient_light_back"};
 
 bool mdr_sensors_open(struct MdrSensorService *s, const struct MdrSensorOwner *owner)
 {
     if (!s || s->session || !owner || !owner->adsp || !owner->now_ms || !owner->present || !owner->take) return false;
     s->owner = *owner;
     for (unsigned i = 0; i < MDR_SENSORS; ++i) s->queues[i].count = 0;
-    return art_sensors_open(&s->sensors, types, MDR_SENSORS);
+    // The settings of the vendor name no default for the sensors at the back.
+    return art_sensors_open(&s->sensors, types, MDR_SENSORS) &&
+           art_sensors_any(&s->sensors, MDR_SENSOR_REAR_LIGHT);
 }
 
 static void send(struct MdrSensorService *s)
