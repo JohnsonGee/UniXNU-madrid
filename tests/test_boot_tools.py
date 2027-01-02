@@ -284,10 +284,12 @@ class Workflow(unittest.TestCase):
             names = re.findall(r"python3 (?:tools|tests)/(\w+)\.py", step)
             scripts += names
             need = used(*names)
-            absent = need.keys() - SYSTEM - set().union(*(have[folder] for folder in folders))
+            # data_test.py compiles for this computer, and for that the clang of Xcode is the right one.
+            system = SYSTEM | {"clang"} if names == ["data_test"] else SYSTEM
+            absent = need.keys() - system - set().union(*(have[folder] for folder in folders))
             self.assertFalse({name: f"{need[name]}.py" for name in absent}, names)
-        self.assertEqual(scripts, ["firmware", "test_kernel_boot", "test_virtual_board", "kernel_boot", *["system_disk",
-                                   "kernel_boot"] * 2])
+        self.assertEqual(scripts, ["firmware", "test_kernel_boot", "test_virtual_board", "kernel_boot", "system_disk",
+                                   "kernel_boot", "data_test", "system_disk", "kernel_boot"])
         # The reader of the code finds each way in which they are named.
         self.assertLessEqual({"lld-link", "llvm-lib", "llvm-rc", "make"}, used("firmware").keys())
         self.assertLessEqual({"qemu-system-aarch64", "mformat", "mcopy", "dtc"}, used("kernel_boot").keys())

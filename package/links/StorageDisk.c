@@ -27,7 +27,7 @@ bool mdr_disk_partition(struct MdrDisk *d, struct MdrExtent *extent, struct MdrS
 {
     if (!d || !extent || !q || !table || !p || p < table->list || p >= table->list + table->count) return false;
     *extent = (struct MdrExtent){0, p->first, p->blocks};
-    *d = (struct MdrDisk){q, table->unit, p->blocks, extent, 1};
+    *d = (struct MdrDisk){q, table->unit, p->blocks, extent, 1, false};
     return mdr_disk_present(d);
 }
 
@@ -50,24 +50,63 @@ static uint32_t find(const struct MdrDisk *d, uint64_t block)
 
 static uint64_t least(uint64_t a, uint64_t b) { return a < b ? a : b; }
 
-enum MdrDiskResult mdr_disk_read(const struct MdrDisk *d, uint64_t first, uint64_t blocks, uint8_t *page,
-                                 MdrDiskSink *sink, void *context, uint64_t *done)
+// Read into the page and call the sink, or call the source and write, for one piece after the other.
+struct Work {
+    uint8_t *page;
+    MdrDiskSink *sink;
+    MdrDiskSource *source;
+    void *context;
+    bool durable;
+};
+
+static enum MdrDiskResult move(const struct MdrDisk *d, uint64_t first, uint64_t blocks, const struct Work *w,
+                               uint64_t *done)
 {
     if (done) *done = 0;
     if (!mdr_disk_present(d)) return MDR_DISK_GONE;
-    if (!page || !sink || !done || !blocks || first >= d->blocks || blocks > d->blocks - first) return MDR_DISK_OUTSIDE;
+    if (w->source && !d->writable) return MDR_DISK_LOCKED;
+    if (!w->page || (!w->sink && !w->source) || !done || !blocks || first >= d->blocks || blocks > d->blocks - first)
+        return MDR_DISK_OUTSIDE;
     for (uint32_t at = find(d, first); blocks; ++at) {
         const struct MdrExtent *e = &d->extents[at];
         const uint64_t end = e->start + least(e->blocks, first + blocks - e->start);
         while (first < end) {
             const uint32_t n = (uint32_t)least(end - first, MDR_STORAGE_PAGE / d->unit.block_bytes);
-            if (!mdr_queue_read(d->queue, &d->unit, e->first + (first - e->start), n, page))
+            const uint32_t bytes = n * d->unit.block_bytes;
+            const uint64_t place = e->first + (first - e->start);
+            if (w->source && !w->source(w->context, *done, w->page, bytes)) return MDR_DISK_FAILED;
+            if (w->source ? !mdr_queue_write(d->queue, &d->unit, place, n, w->page, w->durable)
+                          : !mdr_queue_read(d->queue, &d->unit, place, n, w->page))
                 return mdr_disk_present(d) ? MDR_DISK_FAILED : MDR_DISK_GONE;
-            if (!sink(context, *done, page, n * d->unit.block_bytes)) return MDR_DISK_FAILED;
-            *done += n * d->unit.block_bytes;
+            if (w->sink && !w->sink(w->context, *done, w->page, bytes)) return MDR_DISK_FAILED;
+            *done += bytes;
             first += n;
             blocks -= n;
         }
     }
     return MDR_DISK_DONE;
+}
+
+enum MdrDiskResult mdr_disk_read(const struct MdrDisk *d, uint64_t first, uint64_t blocks, uint8_t *page,
+                                 MdrDiskSink *sink, void *context, uint64_t *done)
+{
+    const struct Work work = {page, sink, NULL, context, false};
+    return move(d, first, blocks, &work, done);
+}
+
+bool mdr_disk_unlock(struct MdrDisk *d) { return mdr_disk_present(d) && (d->writable = d->queue->writable); }
+
+enum MdrDiskResult mdr_disk_write(const struct MdrDisk *d, uint64_t first, uint64_t blocks, bool durable,
+                                  uint8_t *page, MdrDiskSource *source, void *context, uint64_t *done)
+{
+    const struct Work work = {page, NULL, source, context, durable};
+    return move(d, first, blocks, &work, done);
+}
+
+enum MdrDiskResult mdr_disk_flush(const struct MdrDisk *d)
+{
+    if (!mdr_disk_present(d)) return MDR_DISK_GONE;
+    if (!d->writable) return MDR_DISK_LOCKED;
+    if (mdr_queue_flush(d->queue, &d->unit)) return MDR_DISK_DONE;
+    return mdr_disk_present(d) ? MDR_DISK_FAILED : MDR_DISK_GONE;
 }

@@ -2,7 +2,8 @@
 // Copyright (c) 2027, JohnsonGee
 
 // The UFS host controller of QEMU for links/StorageQueue.h. It follows the standard, but has no PHY, supply or clock,
-// so the port of the phone (links/StoragePort.h) cannot drive it. Only the virtual board has one.
+// so the port of the phone (links/StoragePort.h) cannot drive it. Only the virtual board has one. Its media are files
+// that were made for it, so the queue allows writes.
 #pragma once
 #include "ArtCore/Io.h"
 #include "links/StorageQueue.h"

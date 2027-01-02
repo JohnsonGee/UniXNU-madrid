@@ -2,7 +2,7 @@
 // Copyright (c) 2027, JohnsonGee
 
 // Publishes a disk of links/StorageDisk.h to IOStorageFamily, which finds the file systems on it.
-// The device is read-only. A request to write is refused before it reaches the queue.
+// The device takes writes if its disk was unlocked. Otherwise they are refused before they reach the queue.
 #pragma once
 #include "links/HashTree.h"
 
@@ -20,7 +20,8 @@ void mdr_block_hash(const void *data, size_t bytes, uint8_t digest[MDR_SHA256_BY
 // Publish the disk below the provider. NULL after a failure. The gate of the loop serializes everything that
 // uses the queue of the disk, so all disks of a link and its owner share the loop. The name appears in the name of
 // the media. With a tree, which has to be open for this disk, every read goes through it, and XNU may take a volume of
-// the disk as its root. The disk, the tree and what they point to must stay until mdr_block_close has returned true.
+// the disk as its root. Such a disk cannot be unlocked. XNU may take a volume of an unlocked disk for its data. The
+// disk, the tree and what they point to must stay until mdr_block_close has returned true.
 MdrBlockDevice *mdr_block_open(IOService *provider, IOWorkLoop *loop, const MdrDisk *disk, MdrHashTree *tree,
                                const char *name);
 

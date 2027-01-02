@@ -8,6 +8,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -129,10 +130,16 @@ static void IOLog(const char *format, ...) {
     va_end(list);
     printed.push_back(line);
 }
+static unsigned slept;                       // milliseconds
+static std::function<void()> asleep = [] {};  // what happens meanwhile
+static void IOSleep(unsigned ms) {
+    slept += ms;
+    asleep();
+}
 // The functions of XNU. The second one is not SHA-384, only as long.
 struct SHA256_CTX { MdrSha256 sum; };
 struct SHA384_CTX { MdrSha256 sum; };
-enum { SHA384_DIGEST_LENGTH = 48 };
+enum { SHA256_DIGEST_LENGTH = 32, SHA384_DIGEST_LENGTH = 48 };
 static void SHA256_Init(SHA256_CTX *c) { mdr_sha256_start(&c->sum); }
 static void SHA256_Update(SHA256_CTX *c, const void *data, size_t bytes) { mdr_sha256_add(&c->sum, data, bytes); }
 static void SHA256_Final(uint8_t *digest, SHA256_CTX *c) { mdr_sha256_end(&c->sum, digest); }
@@ -190,6 +197,11 @@ struct IOMemoryDescriptor : Object {
     IOByteCount writeBytes(IOByteCount offset, const void *bytes, IOByteCount size) {
         assert(direction == kIODirectionIn && offset + size <= data.size());
         memcpy(data.data() + offset, bytes, size);
+        return fault == Short ? size - 1 : size;
+    }
+    IOByteCount readBytes(IOByteCount offset, void *bytes, IOByteCount size) {
+        assert(direction == kIODirectionOut && offset + size <= data.size());
+        memcpy(bytes, data.data() + offset, size);
         return fault == Short ? size - 1 : size;
     }
 };
@@ -263,7 +275,8 @@ OSIterator *IOService::getMatchingServices(OSDictionary *matching) {
 }
 
 using IOStorageSynchronizeOptions = unsigned;
-struct IOStorageAttributes;
+enum { kIOStorageOptionForceUnitAccess = 1 };
+struct IOStorageAttributes { unsigned options; };
 struct IOStorageCompletion {
     void *target;
     void (*action)(void *target, void *parameter, IOReturn status, UInt64 bytes);
@@ -326,6 +339,7 @@ struct Unit {
 };
 static std::vector<Unit> units;
 static std::atomic<unsigned> reads;
+static unsigned writes, durable, flushes;
 static bool broken;
 static IOWorkLoop *loop;
 static const Unit *find(unsigned number) {
@@ -345,6 +359,16 @@ static bool fetch(unsigned number, uint64_t first, uint32_t count, uint8_t *out)
     memcpy(out, u->data.data() + first * u->blockBytes, size_t(count) * u->blockBytes);
     return !broken;
 }
+static bool put(unsigned number, uint64_t first, uint32_t count, const uint8_t *data, bool stored) {
+    assert(loop->held());
+    if (!count) return ++flushes, !broken;
+    ++writes;
+    durable += stored;
+    for (Unit &u : units)
+        if (u.number == number && !broken) memcpy(u.data.data() + first * u.blockBytes, data, count * u.blockBytes);
+    return !broken;
+}
+extern "C" void test_storage_writes(bool (*)(unsigned, uint64_t, uint32_t, const uint8_t *, bool));
 extern "C" MdrStorageQueue *test_storage(uint64_t (*)(unsigned, uint32_t *),
                                          bool (*)(unsigned, uint64_t, uint32_t, uint8_t *));
 
@@ -362,13 +386,13 @@ static void finished(void *target, void *parameter, IOReturn status, UInt64 byte
 }
 // One request as IOBlockStorageDriver makes it. It completes what did not start, so the device must not.
 static Done request(MdrBlockDevice *device, uint64_t block, uint64_t count, std::vector<uint8_t> &out,
-                    int direction = kIODirectionIn) {
+                    int direction = kIODirectionIn, IOStorageAttributes *attributes = nullptr) {
     Done done;
     IOMemoryDescriptor buffer;
     buffer.data = std::move(out);
     buffer.direction = direction;
     IOStorageCompletion completion{&done, finished, &units};
-    if (const IOReturn status = device->doAsyncReadWrite(&buffer, block, count, nullptr, &completion)) {
+    if (const IOReturn status = device->doAsyncReadWrite(&buffer, block, count, attributes, &completion)) {
         assert(!done.calls);
         finished(&done, &units, status, 0);
     }
@@ -657,6 +681,22 @@ static void trees(const uint8_t root[MDR_TREE_ROOT]) {
         assert(!authentic("A-1", 4));
         fault = None;
         {
+            // A volume that appears later, and one that never does.
+            std::unique_ptr<Volume> late;
+            slept = 0;
+            asleep = [&] {
+                if (slept == 1000) late = std::make_unique<Volume>(data->device, "A-4", 11, "disk11");
+            };
+            assert(native_verified_block_volume_device("A-4", &device, path, sizeof(path)) && slept == 1000 &&
+                   device == makedev(14, 11) && !strcmp(path, "/dev/disk11"));
+            asleep = [] {};
+            media.pop_back();
+            device = -1;
+            slept = 0;
+            assert(!native_verified_block_volume_device("A-4", &device, path, sizeof(path)) && device == -1 &&
+                   slept == 30000);
+        }
+        {
             Volume nameless(data->device, "A-3", 8, nullptr);
             device = -1;
             assert(!native_verified_block_volume_device("A-3", &device, path, sizeof(path)) && device == -1);
@@ -684,6 +724,71 @@ static void trees(const uint8_t root[MDR_TREE_ROOT]) {
     assert(mdr_block_close(&data->device) && mdr_block_close(&other->device) && !published && !attached && !pages);
 }
 
+// A disk that was unlocked
+static void writing() {
+    IOService provider;
+    queue = test_storage(measure, fetch);
+    scan();
+    Partition &p = *partitions[0], &other = *partitions[1];
+    assert(!mdr_disk_unlock(&p.disk));
+    test_storage_writes(put);
+    assert(mdr_disk_unlock(&p.disk));
+    MdrHashTree tree{};
+    tree.data = &p.disk;
+    assert(!open(&provider, &p, &tree));  // what can be written cannot be authenticated
+    assert((p.device = open(&provider, &p)) && (other.device = open(&provider, &other)));
+    bool flag = true;
+    assert(!p.device->reportWriteProtection(&flag) && !flag && !other.device->reportWriteProtection(&flag) && flag);
+    const uint32_t size = p.disk.unit.block_bytes;
+    const std::vector<uint8_t> before(p.data - size, p.data + (p.extent.blocks + 1) * size);
+    std::vector<uint8_t> data(9 * size);
+    for (size_t i = 0; i < data.size(); ++i) data[i] = uint8_t(i * 5 + (i >> 9));
+    const std::vector<uint8_t> sent = data;
+    Done done = request(p.device, 2, 9, data, kIODirectionOut);
+    assert(!done.status && done.bytes == data.size() && writes == 3 && !durable && !flushes);
+    assert(!p.device->doSynchronize(0, 0, 0) && flushes == 1 && !other.device->doSynchronize(0, 0, 0) && flushes == 1);
+    IOStorageAttributes now{kIOStorageOptionForceUnitAccess}, later{0};
+    assert(!request(p.device, 2, 1, data, kIODirectionOut, &now).status && durable == 1);
+    assert(!request(p.device, 2, 1, data, kIODirectionOut, &later).status && durable == 1);
+    assert(!memcmp(p.data + 2 * size, sent.data(), sent.size()) && !memcmp(p.data - size, before.data(), 3 * size) &&
+           !memcmp(p.data + 11 * size, before.data() + 12 * size, before.size() - 12 * size));
+    // Refusals do not reach the device.
+    const unsigned count = writes;
+    assert(request(p.device, 0, 1, data, kIODirectionInOut).status == kIOReturnNotWritable);
+    assert(request(other.device, 0, 1, data, kIODirectionOut).status == kIOReturnNotWritable);
+    assert(request(p.device, p.extent.blocks - 1, 2, data, kIODirectionOut).status == kIOReturnBadArgument);
+    assert(request(p.device, 0, 10, data, kIODirectionOut).status == kIOReturnBadArgument);
+    fault = Short;
+    assert(request(p.device, 0, 1, data, kIODirectionOut).status == kIOReturnIOError && writes == count);
+    fault = None;
+    broken = true;
+    assert(request(p.device, 0, 1, data, kIODirectionOut).status == kIOReturnIOError);
+    assert(p.device->doSynchronize(0, 0, 0) == kIOReturnIOError);
+    broken = false;
+    {
+        // XNU may take a volume of this disk for its data, but not for its root, and no volume of another one.
+        Volume volume(p.device, "D-1", 9, "disk9"), fixed(other.device, "D-2", 10, "disk10");
+        int device = -1;
+        char path[32] = {};
+        uint64_t base = 1, bytes = 1;
+        uint8_t digest[SHA256_DIGEST_LENGTH];
+        auto ask = [&](const char *uuid) {
+            return native_ram_block_volume_seed(uuid, &device, path, sizeof(path), &base, &bytes, digest);
+        };
+        assert(!ask("D-2") && !ask("D-3") && !ask(nullptr) && device == -1 && bytes == 1);
+        assert(ask("D-1") && device == makedev(14, 9) && !strcmp(path, "/dev/disk9") && !base &&
+               bytes == p.extent.blocks * size);
+        assert(!authentic("D-1", 9));
+        media.clear();
+    }
+    queue = test_storage(measure, fetch);  // the link starts again
+    assert(request(p.device, 0, 1, data, kIODirectionOut).status == kIOReturnNoMedia);
+    assert(p.device->doSynchronize(0, 0, 0) == kIOReturnNoMedia);
+    assert(mdr_block_close(&p.device) && mdr_block_close(&other.device));
+    assert(!published && !attached && !pages);
+    printed.clear();
+}
+
 // block_device post|run ROOT NUMBER BLOCK_BYTES IMAGE ...
 int main(int count, char **words) {
     uint8_t root[MDR_TREE_ROOT];
@@ -707,6 +812,7 @@ int main(int count, char **words) {
         opening();
         run();
         trees(root);
+        writing();
     }
     printf("%zu\n", partitions.size());
     for (Partition *p : partitions) {

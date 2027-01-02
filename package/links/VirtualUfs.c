@@ -55,7 +55,8 @@ bool mdr_virtual_ufs_on(struct MdrVirtualUfs *u, const struct ArtIo *io, const s
     if (link(&u->io, m->descriptors_physical)) {
         u->queue = (struct MdrStorageQueue){
             .generation = ++u->generation, .descriptors_iova = m->descriptors_physical, .data_iova = m->data_physical,
-            .descriptors = m->descriptors, .data = m->data, .submit = submit, .sleep_ms = rest, .context = u};
+            .descriptors = m->descriptors, .data = m->data, .submit = submit, .sleep_ms = rest, .context = u,
+            .writable = true};
         if (mdr_queue_start(&u->queue, true)) return true;
     }
     mdr_virtual_ufs_off(u);

@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""List the units of a made-up device and read disks on them with links/StorageDisk.c."""
+"""List the units of a made-up device, and read and write disks on them with links/StorageDisk.c."""
 import ctypes
+import random
+import re
 import tempfile
 import unittest
 
-from storage_fixture import PAGE, Device, Disk, Extent, Partition, Table, contents, entry, load, table
+from sequence import PACKAGE
+from storage_fixture import PAGE, Cached, Device, Disk, Extent, Partition, Table, contents, entry, load, table
 
-DONE, OUTSIDE, GONE, FAILED = range(4)
+DONE, OUTSIDE, GONE, FAILED, _, LOCKED = range(6)
 Visit = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.POINTER(Table), ctypes.c_uint)
 Sink = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint8),
                         ctypes.c_uint32)
+Source = Sink
 
 
 class StorageDisk(unittest.TestCase):
@@ -20,7 +24,8 @@ class StorageDisk(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temp.cleanup)
         cls.code = code = load(temp.name, ["StorageDisk"],
-                               ["mdr_disk_scan", "mdr_disk_partition", "mdr_disk_present", "mdr_disk_read"])
+                               ["mdr_disk_scan", "mdr_disk_partition", "mdr_disk_present", "mdr_disk_read",
+                                "mdr_disk_unlock", "mdr_disk_write", "mdr_disk_flush"])
         void = ctypes.c_void_p
         code.mdr_disk_scan.argtypes = [void, ctypes.c_char_p, ctypes.POINTER(Table), Visit, void]
         code.mdr_disk_partition.argtypes = [ctypes.POINTER(Disk), ctypes.POINTER(Extent), void, ctypes.POINTER(Table),
@@ -28,7 +33,10 @@ class StorageDisk(unittest.TestCase):
         code.mdr_disk_present.argtypes = [ctypes.POINTER(Disk)]
         code.mdr_disk_read.argtypes = [ctypes.POINTER(Disk), ctypes.c_uint64, ctypes.c_uint64, ctypes.c_char_p, Sink,
                                        void, ctypes.POINTER(ctypes.c_uint64)]
-        for function in (code.mdr_disk_scan, code.mdr_disk_partition, code.mdr_disk_present):
+        code.mdr_disk_unlock.argtypes = code.mdr_disk_flush.argtypes = [ctypes.POINTER(Disk)]
+        code.mdr_disk_write.argtypes = [ctypes.POINTER(Disk), ctypes.c_uint64, ctypes.c_uint64, ctypes.c_bool,
+                                        ctypes.c_char_p, Source, void, ctypes.POINTER(ctypes.c_uint64)]
+        for function in (code.mdr_disk_scan, code.mdr_disk_partition, code.mdr_disk_present, code.mdr_disk_unlock):
             function.restype = ctypes.c_bool
 
     def setUp(self):
@@ -170,6 +178,119 @@ class StorageDisk(unittest.TestCase):
         done = ctypes.c_uint64()
         self.assertEqual(self.code.mdr_disk_read(disk, 0, 12, self.page, Sink(sink), None, done), GONE)
         self.assertEqual(done.value, PAGE)
+
+    def write(self, disk, first, data, blocks=None, durable=False, limit=None):
+        done, size = ctypes.c_uint64(99), disk.unit.block_bytes or 4096
+
+        def source(_, offset, out, count):
+            if limit is not None and offset + count > limit:
+                return False
+            ctypes.memmove(out, data[offset:offset + count], count)
+            return True
+        blocks = len(data) // size if blocks is None else blocks
+        return self.code.mdr_disk_write(disk, first, blocks, durable, self.page, Source(source), None, done), done.value
+
+    def pieces(self, disk, pieces):
+        """Make a disk of these ranges of the unit."""
+        starts = [sum(count for _, count in pieces[:i]) for i in range(len(pieces))]
+        disk.extents = (Extent * len(pieces))(*((start, *piece) for start, piece in zip(starts, pieces)))
+        disk.count, disk.blocks = len(pieces), sum(count for _, count in pieces)
+        return disk
+
+    def test_locked(self):
+        """Nothing is written without the consent of the owner of the queue and that of the owner of the disk."""
+        before = {number: bytes(data) for number, (data, _) in self.units.items()}
+        disk, _ = self.open(0, 1)
+        self.assertFalse(self.code.mdr_disk_unlock(disk))
+        self.assertFalse(disk.writable)
+        self.device = Cached(self.code, self.units)
+        disk, _ = self.open(0, 1)
+        for _ in range(2):
+            self.assertEqual(self.write(disk, 0, bytes(4096), durable=True), (LOCKED, 0))
+            self.assertEqual(self.code.mdr_disk_flush(disk), LOCKED)
+        self.assertEqual(self.device.count, 0)
+        self.assertTrue(self.code.mdr_disk_unlock(disk))
+        other, _ = self.open(0, 0)
+        self.assertEqual(self.write(other, 0, bytes(4096), durable=True), (LOCKED, 0))
+        self.assertEqual({number: bytes(data) for number, (data, _) in self.units.items()}, before)
+        self.device.restart()
+        self.assertEqual(self.write(disk, 0, bytes(4096)), (GONE, 0))
+        self.assertEqual(self.code.mdr_disk_flush(disk), GONE)
+        self.assertFalse(self.code.mdr_disk_unlock(disk) or self.code.mdr_disk_unlock(None))
+
+    def test_phone(self):
+        """Only the storage of the virtual board can be written. The queue of the phone never is."""
+        found = {(path.relative_to(PACKAGE).as_posix(), word) for path in PACKAGE.rglob("*.[ch]*")
+                 for word in re.findall(r"mdr_disk_unlock\(&|\.?\bwritable = (?!false)[^;,}]+", path.read_text("utf8"))}
+        self.assertEqual(found, {
+            ("iokit/VirtualStorage.cpp", "mdr_disk_unlock(&"), ("links/VirtualUfs.c", ".writable = true"),
+            ("links/StorageDisk.c", "writable = d->queue->writable)"),          # both have to agree
+            ("iokit/MdrBlockDevice.cpp", "writable = disk->writable")})
+
+    def test_writes(self):
+        self.device = Cached(self.code, self.units)
+        for number, at in ((0, 1), (1, 0)):
+            disk, data = self.open(number, at)
+            self.assertTrue(self.code.mdr_disk_unlock(disk))
+            unit, size = self.units[number]
+            before, first = bytes(unit), self.found.list[at].first
+            new = random.Random(number).randbytes(len(data))
+            for wrong, count in ((0, 0), (disk.blocks, 1), (disk.blocks - 1, 2), (2**64 - 1, 1), (1, 2**64 - 1)):
+                self.assertEqual(self.write(disk, wrong, new, count), (OUTSIDE, 0))
+            self.assertEqual(self.device.count, 0)
+            self.assertEqual(self.write(disk, 1, new[size:-size]), (DONE, len(new) - 2 * size))
+            self.assertEqual(self.read(disk, 0, disk.blocks), (DONE, data[:size] + new[size:-size] + data[-size:]))
+            self.assertEqual(bytes(unit), before)   # all in the cache
+            self.assertEqual(self.code.mdr_disk_flush(disk), DONE)
+            self.assertEqual(self.write(disk, 0, new[:size], durable=True), (DONE, size))
+            self.assertEqual(bytes(unit), before[:first * size] + new[:-size] +
+                             before[(first + disk.blocks - 1) * size:])
+            self.assertEqual(self.write(disk, 0, new, limit=PAGE), (FAILED, PAGE))
+            self.assertEqual(self.code.mdr_disk_flush(disk), DONE)
+            self.device.count = 0
+
+    def test_power_cuts(self):
+        """Cut the power at every request. What was confirmed stays, and the rest of the unit never changes."""
+        places = [(80, 1), (50, 6), (41, 2), (60, 1), (90, 1), (43, 3)]
+        order = [first + i for first, count in places for i in range(count)]
+        fresh = bytes(self.units[0][0])
+        for seed in range(6):
+            cut = 0
+            while True:
+                cut += 1
+                chance = random.Random(seed)
+                self.units[0] = bytearray(fresh), 4096
+                self.device = Cached(self.code, self.units, cut)
+                disk = self.pieces(self.open(0, 1)[0], places)
+                self.assertTrue(self.code.mdr_disk_unlock(disk))
+                # What each block may hold: the last confirmed contents and everything that was sent since
+                allowed = [[fresh[block * 4096:(block + 1) * 4096]] for block in order]
+                for _ in range(12):
+                    if chance.random() < 0.25:
+                        result = self.code.mdr_disk_flush(disk)
+                        if result == DONE:
+                            allowed = [values[-1:] for values in allowed]
+                    else:
+                        first = chance.randrange(14)
+                        blocks, durable = chance.randint(1, 14 - first), chance.random() < 0.3
+                        data = chance.randbytes(blocks * 4096)
+                        result, done = self.write(disk, first, data, durable=durable)
+                        for i in range(blocks):
+                            new = data[i * 4096:(i + 1) * 4096]
+                            kept = durable and i * 4096 < done
+                            allowed[first + i] = [new] if kept else allowed[first + i] + [new]
+                    self.assertIn(result, (DONE, FAILED))
+                    if result == FAILED:
+                        break
+                self.device.lose(0, random.Random(cut))
+                state = bytes(self.units[0][0])
+                for block, values in zip(order, allowed):
+                    self.assertIn(state[block * 4096:(block + 1) * 4096], values)
+                for block in set(range(96)) - set(order):
+                    self.assertEqual(state[block * 4096:(block + 1) * 4096], fresh[block * 4096:(block + 1) * 4096])
+                if self.device.count < cut:
+                    break
+            self.assertGreater(cut, 12)
 
 
 if __name__ == "__main__":

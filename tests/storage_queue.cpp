@@ -36,6 +36,8 @@ struct Model {
     uint8_t key, code;          // answer of every command if not zero
     uint64_t last;
     uint32_t block;
+    unsigned written, flushed;  // blocks and commands
+    uint8_t urgency;            // that the last write should have
 };
 static Model s;
 static uint8_t list[MDR_STORAGE_PAGE], data[MDR_STORAGE_PAGE], out[MDR_STORAGE_PAGE];
@@ -49,10 +51,14 @@ static bool zero(const uint8_t *p, unsigned from, unsigned to) {
 }
 static uint8_t content(uint64_t block, unsigned i) { return uint8_t(block * 31 + i * 7 + (i >> 8)); }
 
+// What the test writes, which is not what the device has
+static uint8_t change(uint64_t block, unsigned i) { return uint8_t(~content(block, i)); }
+
 static unsigned command(const uint8_t *cmd, uint32_t bytes) {
     const uint8_t *cdb = cmd + 16;
     const unsigned unit = cmd[2] == 0xd0 ? UNITS : cmd[2];
-    RULE(unit <= UNITS && be(cmd + 12, 4) == bytes && cmd[1] == (bytes ? 0x40 : 0) && zero(cmd, 4, 12));
+    RULE(unit <= UNITS && be(cmd + 12, 4) == bytes && zero(cmd, 4, 12));
+    RULE(cmd[1] == (!bytes ? 0 : cdb[0] == 0x2a ? 0x20 : 0x40));
     if (s.attentions[unit]) { --s.attentions[unit]; return 0x62900; }
     if (s.key) return s.key << 16 | s.code << 8;
     if (cdb[0] == 0x1b) {
@@ -71,10 +77,16 @@ static unsigned command(const uint8_t *cmd, uint32_t bytes) {
                                                           : i < 12 ? uint8_t(s.block >> (88 - 8*i)) : 0;
         return 0;
     }
-    const uint64_t first = be(cdb + 2, 8), blocks = be(cdb + 10, 4);
-    RULE(cdb[0] == 0x88 && !cdb[1] && zero(cdb, 14, 16) && blocks && bytes == blocks * s.block);
+    if (cdb[0] == 0x35) { RULE(!bytes && zero(cdb, 1, 16)); ++s.flushed; return 0; }
+    const uint64_t first = be(cdb + 2, 4), blocks = be(cdb + 7, 2);
+    const bool write = cdb[0] == 0x2a;
+    RULE((write || cdb[0] == 0x28) && cdb[1] == (write ? s.urgency : 0) && !cdb[6] && zero(cdb, 9, 16) && blocks &&
+         bytes == blocks * s.block);
     if (first > s.last || blocks > s.last - first + 1) return 0x52100;
-    for (uint32_t i = 0; i < bytes; ++i) data[i] = content(first + i / s.block, i % s.block);
+    for (uint32_t i = 0; i < bytes; ++i)
+        if (write) RULE(data[i] == change(first + i / s.block, i % s.block));
+        else data[i] = content(first + i / s.block, i % s.block);
+    if (write) s.written += unsigned(blocks);
     return 0;
 }
 
@@ -82,7 +94,7 @@ static bool submit(void *context, uint64_t generation, unsigned tag, uint32_t by
     const Damage damage = s.requests++ == s.at ? s.damage : NONE;
     RULE(context == &s && generation == queue.generation && tag < 32 && bytes <= MDR_STORAGE_PAGE && !(bytes & 3));
     uint8_t *slot = list + 32 * tag;
-    RULE(slot[3] == (bytes ? 0x15 : 0x11) && le(slot + 8, 4) == 15 && zero(slot, 0, 3) && zero(slot, 4, 8));
+    RULE(slot[3] == (!bytes ? 0x11 : list[le(slot + 16, 8) - LIST + 1] & 0x20 ? 0x13 : 0x15) && le(slot + 8, 4) == 15 && zero(slot, 0, 3) && zero(slot, 4, 8));
     const uint64_t at = le(slot + 16, 8) - LIST, reply = at + 4 * le(slot + 26, 2), table = at + 4 * le(slot + 30, 2);
     RULE(at >= 1024 && !(at & 127) && reply >= at + 32 && !(reply & 7) && !(table & 7));
     RULE(reply + 4 * le(slot + 24, 2) <= table && table + 16 <= MDR_STORAGE_PAGE && le(slot + 24, 2) * 4 >= 52);
@@ -149,7 +161,16 @@ static void prepare() {
     s.block = 4096;
     for (uint8_t &byte : list) byte = 0xa5;
     for (uint8_t &byte : data) byte = 0xa5;
-    queue = {3, LIST, DATA, list, data, submit, sleep_ms, &s, {}};
+    queue = {3, LIST, DATA, list, data, submit, sleep_ms, &s, false, false, {}};
+}
+static bool writes(const MdrStorageUnit &unit, uint64_t first, uint32_t blocks, bool durable = false) {
+    for (uint32_t i = 0; i < MDR_STORAGE_PAGE; ++i)
+        out[i] = change(first + i / unit.block_bytes, i % unit.block_bytes);
+    s.urgency = durable ? 8 : 0;
+    const unsigned before = s.written;
+    const bool ok = mdr_queue_write(&queue, &unit, first, blocks, out, durable);
+    if (ok) RULE(s.written == before + blocks);
+    return ok;
 }
 static bool reads(const MdrStorageUnit &unit, uint64_t first, uint32_t blocks) {
     for (uint8_t &byte : out) byte = 0x5a;
@@ -183,11 +204,18 @@ static int healthy() {
         prepare();
         s.power = 0x10;
         s.block = block;
-        s.last = 0x123456789a;
+        s.last = ~0u;
         MdrStorageUnit unit = {};
         EXPECT(mdr_queue_unit(&queue, 0, &unit) == (block >= 512 && block <= MDR_STORAGE_PAGE) && !s.broken);
         if (unit.block_bytes) EXPECT(reads(unit, s.last, 1) && reads(unit, 5, MDR_STORAGE_PAGE / block) && !s.broken);
     }
+    // The commands have no room for the number of a block behind the first 2^32.
+    prepare();
+    s.power = 0x10;
+    s.last = 1ull << 32;
+    MdrStorageUnit large = {};
+    EXPECT(mdr_queue_unit(&queue, 0, &large) && reads(large, s.last - 4, 4));
+    EXPECT(!reads(large, s.last, 1) && !reads(large, s.last - 1, 2) && !s.broken);
     static const uint64_t ends[] = {~0ull, 1ull << 63};
     for (const uint64_t last : ends) {
         prepare();
@@ -202,6 +230,52 @@ static int healthy() {
     MdrStorageUnit unit = {};
     EXPECT(!mdr_queue_unit(&queue, 0, &unit) && !mdr_queue_unit(&queue, 32, &unit) &&
            !mdr_queue_unit(&queue, 0, nullptr));
+    return s.broken;
+}
+
+static int writing() {
+    prepare();
+    s.power = 0x10;
+    MdrStorageUnit unit = {};
+    EXPECT(mdr_queue_unit(&queue, 4, &unit));
+    // Nothing leaves for the device unless the owner of the queue allows it.
+    EXPECT(!writes(unit, 0, 1) && !writes(unit, 0, 1, true) && !mdr_queue_flush(&queue, &unit) && s.requests == 1);
+    queue.writable = true;
+    EXPECT(writes(unit, 0, 1) && queue.cached && writes(unit, 997, 4) && writes(unit, 1000, 1) && s.written == 6);
+    EXPECT(writes(unit, 3, 2, true) && queue.cached && mdr_queue_flush(&queue, &unit) && !queue.cached);
+    EXPECT(writes(unit, 3, 2, true) && !queue.cached && s.flushed == 1);
+    const unsigned before = s.requests;
+    EXPECT(!writes(unit, 1001, 1) && !writes(unit, 998, 4) && !writes(unit, 0, 5) && !writes(unit, 0, 0) &&
+           !writes(unit, ~0ull, 1) && !mdr_queue_write(&queue, &unit, 0, 1, nullptr, false) &&
+           !mdr_queue_write(&queue, nullptr, 0, 1, out, false) && !mdr_queue_flush(&queue, nullptr));
+    ++queue.generation;
+    EXPECT(!writes(unit, 0, 1) && !mdr_queue_flush(&queue, &unit) && s.requests == before);
+    --queue.generation;
+    // A reset without anything in the cache loses nothing.
+    s.attentions[4] = 1;
+    EXPECT(writes(unit, 0, 1) && queue.cached == 1u << 4 && !s.broken);
+    // A flush is for one unit.
+    MdrStorageUnit other = {};
+    EXPECT(mdr_queue_unit(&queue, 31, &other) && mdr_queue_flush(&queue, &other) && queue.cached == 1u << 4);
+    // With something in the cache nobody may go on as if it was written, whatever the next request is.
+    for (unsigned request = 0; request < 3; ++request) {
+        prepare();
+        s.power = 0x10;
+        queue.writable = true;
+        EXPECT(mdr_queue_unit(&queue, 4, &unit) && writes(unit, 0, 1));
+        s.attentions[4] = 1;
+        EXPECT(!(request == 0 ? writes(unit, 1, 1) : request == 1 ? mdr_queue_flush(&queue, &unit) : reads(unit, 1, 1)));
+        EXPECT(!queue.generation && !s.flushed && !reads(unit, 0, 1) && s.requests == 3 && !s.broken);
+    }
+    // A write that failed may have arrived. The next flush that works covers it.
+    prepare();
+    s.power = 0x10;
+    queue.writable = true;
+    EXPECT(mdr_queue_unit(&queue, 4, &unit));
+    s.key = 3;
+    EXPECT(!writes(unit, 0, 1, true) && queue.cached && !mdr_queue_flush(&queue, &unit) && queue.cached);
+    s.key = 0;
+    EXPECT(mdr_queue_flush(&queue, &unit) && !queue.cached);
     return s.broken;
 }
 
@@ -268,17 +342,19 @@ static int damaged() {
             const bool started = mdr_queue_start(&queue, true);
             const bool sized = started && mdr_queue_unit(&queue, 0, &unit);
             const bool read = sized && reads(unit, 7, 2);
-            EXPECT(!s.broken && read == !s.wrong);
+            queue.writable = true;
+            const bool stored = read && writes(unit, 9, 3) && mdr_queue_flush(&queue, &unit);
+            EXPECT(!s.broken && stored == !s.wrong && stored == (s.flushed && !queue.cached));
             if (s.requests <= at) break;
             ++runs;
-            failures += !read;
+            failures += !stored;
         }
     return 0;
 }
 
 // Zero or the line of the first failed check. The counts cover the damaged answers.
 extern "C" int mdr_power_test(unsigned counts[2]) {
-    int (*const parts[])() = {healthy, slow, closed, damaged};
+    int (*const parts[])() = {healthy, writing, slow, closed, damaged};
     for (auto part : parts)
         if (const int line = part()) return line;
     counts[0] = runs;

@@ -39,24 +39,29 @@ LOADER = ["UNIXNU: UniXNU 1 starting", LOADED, "DARWINBOOT: inputs validated; ex
 XNU = "Darwin Kernel Version 0.0.0: a made-up kernel, not XNU"
 DRIVER = "MdrPeripherals: no touch controller is confirmed"
 ROOT_ID = "0A1B2C3D-0000-4000-8000-00000000000F"
+DATA_ID = "0A1B2C3D-0000-4000-8000-0000000000DA"
 # What the board, XNU and APFS write until a volume is mounted, shortened
 MOUNT = ["MdrVirtualStorage: published ios_system, 2048 blocks of 4096 bytes, read-only",
          "Got boot device = IOService:/ArmDTPlatform/virtual-storage@8008000/MdrVirtualStorage/MdrBlockDevice/"
          "IOBlockStorageDriver/Madrid ios_system Media/AppleAPFSContainerScheme/AppleAPFSMedia/AppleAPFSContainer/V@1",
          "BSD root: disk2s1, major 14, minor 4",
-         f"handle_mount:893: disk2s1 vol-uuid: {ROOT_ID} block size: 4096 block count: 2048 (unencrypted; flags: 0x1; "
-         "features: 8.0.12)",
+         f"handle_mount:893: disk2s1 vol-uuid: {ROOT_ID} block size: 4096 block count: 2048 (unencrypted; "
+         "flags: 0x1; features: 8.0.12)",
          "apfs_log_op_with_proc:3279: disk2s1 mount-complete volume V, requested by: kernel_task (pid 0)"]
-# And what follows if both volumes are authenticated
+# And what follows if both volumes are authenticated and there is one for data
 LAUNCHD = ["MdrBlockDevice: the volume on device 14,4 is authenticated",
            "handle_mount:893: disk3s1 vol-uuid: 0A1B2C3D-0000-4000-8000-0000000000FF block size: 4096 block count: 1024 "
            "(unencrypted; flags: 0x1; features: 28.0.2)",
            "apfs_log_op_with_proc:3279: disk3s1 mount-complete volume C, requested by: init (pid 1)",
            "MdrBlockDevice: the volume on device 14,5 is authenticated",
+           f"handle_mount:893: disk4s1 vol-uuid: {DATA_ID} block size: 4096 block count: 16384 (unencrypted; "
+           "flags: 0x1; features: 8.0.2)",
+           "apfs_log_op_with_proc:3279: disk4s1 mount-complete volume Data, requested by: init (pid 1)",
            "load_init_program: attempting to load /sbin/launchd",
-           "com.apple.xpc.launchd|2027-01-01 00:00:00.000000 <Notice>: Darwin Bootstrapper Version 7.0.0: made up"]
-CANNOT_WRITE = ("panic(cpu 0 caller 0xfffffe0007040000): tzinit[19] exited -- no exit reason available -- "
-                "(signal 0, exit status 30 )")
+           "com.apple.xpc.launchd|2027-01-01 00:00:00.000000 <Notice>: Darwin Bootstrapper Version 7.0.0: made up",
+           "com.apple.xpc.launchd|2027-01-01 00:00:01.000000 (init-exclavekit) <Notice>: Doing boot task"]
+ABORTED = ("panic(cpu 0 caller 0xfffffe0007040000):  initproc exited -- exit reason namespace 2 subcode 0x6 "
+           "description: none")
 UNSEALED = "panic(cpu 0 caller 0xfffffe0007040000): rootvp not authenticated after mounting @bsd_init.c:1094"
 PANIC = "panic(cpu 0 caller 0xfffffe0007040000): made up"
 
@@ -116,7 +121,7 @@ class Root(unittest.TestCase):
     def test_steps(self):
         """Each missing line has its own reason, before the time is over and after a panic."""
         reasons = ["no disk was published", "no volume was selected", "the volume got no device",
-                   "the volume was not mounted read-only", "the mount did not finish"]
+                   "the volume was not mounted", "the mount did not finish"]
         for at, reason in enumerate(reasons):
             for lines in (MOUNT[:at], MOUNT[:at] + MOUNT[at + 1:]):
                 with self.subTest(reason, lines=len(lines)):
@@ -128,11 +133,10 @@ class Root(unittest.TestCase):
         self.assertEqual(self.judge(*reversed(MOUNT))[0], tool.LATE)
 
     def test_other_volume(self):
-        for old, new in ((ROOT_ID, ROOT_ID[:-1] + "E"), ("893: disk2s1", "893: disk2s2"),
-                         ("flags: 0x1;", "flags: 0x0;"), ("flags: 0x1;", "flags: 0x1000;")):
+        for old, new in (ROOT_ID, ROOT_ID[:-1] + "E"), ("893: disk2s1", "893: disk2s2"):
             lines = [line.replace(old, new) for line in MOUNT]
             with self.subTest(new):
-                self.assertEqual(self.judge(*lines), (tool.LATE, "the volume was not mounted read-only"))
+                self.assertEqual(self.judge(*lines), (tool.LATE, "the volume was not mounted"))
         self.assertEqual(self.judge(*(line.replace("read-only", "writable") for line in MOUNT))[0], tool.LATE)
 
     def test_panic(self):
@@ -151,48 +155,51 @@ class Root(unittest.TestCase):
     def test_launchd(self):
         """Authenticated volumes are not enough, launchd has to write its line. Only one panic is expected then."""
         def judge(*lines):
-            return tool.judge([*LOADER, XNU, DRIVER, *lines], CACHE, ROOT_ID, True)
-        self.assertEqual(judge(*MOUNT, *LAUNCHD), (tool.PASSED, "launchd started from the authenticated volumes"))
-        status, reason = judge(*MOUNT, *LAUNCHD, CANNOT_WRITE)
-        self.assertEqual(status, tool.PASSED, reason)
-        self.assertIn("cannot write", reason)
-        reasons = ["the volume was not authenticated", "SystemOS was not mounted read-only",
+            return tool.judge([*LOADER, XNU, DRIVER, *lines], CACHE, ROOT_ID, DATA_ID)
+        good = "launchd went through its boot tasks with a volume for data"
+        self.assertEqual(judge(*MOUNT, *LAUNCHD), (tool.PASSED, good))
+        self.assertEqual(judge(*MOUNT, *LAUNCHD, ABORTED), (tool.PASSED, good + ", and then ended itself"))
+        reasons = ["the volume was not authenticated", "SystemOS was not mounted",
                    "the mount of SystemOS did not finish", "SystemOS was not authenticated",
-                   "XNU did not load launchd", "launchd wrote nothing"]
+                   "the volume for data was not mounted", "the mount of the volume for data did not finish",
+                   "XNU did not load launchd", "launchd wrote nothing", "launchd did not get to its last boot task"]
         for at, reason in enumerate(reasons):
             for lines in (LAUNCHD[:at], LAUNCHD[:at] + LAUNCHD[at + 1:]):
                 with self.subTest(reason, lines=len(lines)):
                     self.assertEqual(judge(*MOUNT, *lines), (tool.LATE, reason))
-                    for panic in (UNSEALED, CANNOT_WRITE, PANIC):
+                    for panic in (UNSEALED, ABORTED, PANIC):
                         status, text = judge(*MOUNT, *lines, panic)
                         self.assertEqual(status, tool.FAILED)
                         self.assertIn(reason, text)
-        for panic in (UNSEALED, PANIC, CANNOT_WRITE.replace("30 )", "1 )"),
-                      CANNOT_WRITE.replace("signal 0", "signal 9"),
-                      CANNOT_WRITE.replace("no exit reason available", "exit reason namespace 18")):
+        for panic in (UNSEALED, PANIC, ABORTED.replace("0x6", "0xb"), ABORTED.replace("namespace 2", "namespace 18"),
+                      ABORTED.replace("initproc", "tzinit")):
             with self.subTest(panic):
                 self.assertEqual(judge(*MOUNT, *LAUNCHD, panic)[0], tool.FAILED)
-        self.assertEqual(self.judge(*MOUNT, *LAUNCHD, CANNOT_WRITE)[0], tool.FAILED)
+        self.assertEqual(self.judge(*MOUNT, *LAUNCHD, ABORTED)[0], tool.FAILED)
 
     def test_other_device(self):
-        """The root and SystemOS are two volumes, and each of them has to be authenticated."""
+        """The root, SystemOS and the one for data are three volumes, and the first two have to be authenticated."""
         for at, old, new, reason in ((0, "14,4", "14,3", "the volume was not authenticated"),
                                      (0, "is auth", "is not auth", "the volume was not authenticated"),
                                      (3, "14,5", "14,4", "SystemOS was not authenticated"),
                                      (3, "is auth", "is not auth", "SystemOS was not authenticated"),
-                                     (1, "disk3s1", "disk2s1", "SystemOS was not mounted read-only"),
-                                     (1, "flags: 0x1;", "flags: 0x0;", "SystemOS was not mounted read-only"),
-                                     (2, "disk3s1", "disk2s1", "the mount of SystemOS did not finish")):
+                                     (1, "disk3s1", "disk2s1", "SystemOS was not mounted"),
+                                     (1, "0000000000FF", "0000000000DA", "SystemOS was not mounted"),
+                                     (2, "disk3s1", "disk2s1", "the mount of SystemOS did not finish"),
+                                     (4, "0000000000DA", "0000000000DB", "the volume for data was not mounted"),
+                                     (4, "disk4s1", "disk3s1", "the volume for data was not mounted"),
+                                     (5, "disk4s1", "disk3s1", "the mount of the volume for data did not finish")):
             lines = [*MOUNT, *LAUNCHD[:at], LAUNCHD[at].replace(old, new), *LAUNCHD[at + 1:]]
             with self.subTest(reason, new=new):
-                self.assertEqual(tool.judge([*LOADER, XNU, DRIVER, *lines], CACHE, ROOT_ID, True), (tool.LATE, reason))
+                self.assertEqual(tool.judge([*LOADER, XNU, DRIVER, *lines], CACHE, ROOT_ID, DATA_ID),
+                                 (tool.LATE, reason))
 
     def test_changed(self):
         """A block that does not match its tree is a failure at any time, also if launchd runs."""
         text = "ios_system does not match its tree, block 7 or one of its digests"
-        for launchd in (False, True):
+        for data in (None, DATA_ID):
             self.assertEqual(tool.judge([*LOADER, XNU, DRIVER, *MOUNT, *LAUNCHD, f"MdrBlockDevice: {text}",
-                                         CANNOT_WRITE], CACHE, ROOT_ID, launchd), (tool.FAILED, text))
+                                         ABORTED], CACHE, ROOT_ID, data), (tool.FAILED, text))
 
     def test_authentication(self):
         """The loader gives the roots of the trees to the kernel, and DarwinBoot fills in where the trust caches are."""
@@ -314,7 +321,9 @@ class Inputs(unittest.TestCase):
                         ["--report", "r", "--args", 'serial=3 "'], ["--report", "r", "--settle", "-1"],
                         ["--report", "r", "--disk", "d"], ["--report", "r", "--root", ROOT_ID],
                         ["--report", "r", "--disk", "d", "--root", "x"], ["--report", "r", "--roots", "f"],
-                        ["--report", "r", "--trust-cache", "f"]):
+                        ["--report", "r", "--trust-cache", "f"], ["--report", "r", "--data", "f"],
+                        ["--report", "r", "--disk", "d", "--root", ROOT_ID, "--roots", "f"],
+                        ["--report", "r", "--disk", "d", "--root", ROOT_ID, "--data", "f"]):
             with self.subTest(options), patch.object(sys, "argv", ["kernel_boot.py", "kernel", *options]), \
                     redirect_stderr(StringIO()), self.assertRaises(SystemExit) as stopped:
                 tool.main()
@@ -396,7 +405,7 @@ class Boot(unittest.TestCase):
         status, out = self.boot(text, "--disk", disk, "--root", ROOT_ID, settle=300)
         self.assertEqual(status, tool.PASSED, out)
         self.assertIn("| the end\n", out)
-        self.assertRegex(out.splitlines()[-1], "^K5: passed: XNU mounted the volume read-only")
+        self.assertRegex(out.splitlines()[-1], "^K5: passed: XNU mounted the volume, and refused")
         self.assertNotIn(ROOT_ID, out)
         status, out = self.boot(text.replace(MOUNT[4], ""), "--disk", disk, "--root", ROOT_ID)
         self.assertEqual(status, tool.FAILED, out)
@@ -404,17 +413,19 @@ class Boot(unittest.TestCase):
 
     def test_launchd(self):
         """With the roots of the trees, launchd has to start. DarwinBoot gives the trust caches to the kernel."""
-        disk, roots, trust = (self.folder / name for name in ("disk.img", "roots.json", "trust.bundle"))
+        disk, roots, trust, data = (self.folder / name for name in ("disk.img", "roots.json", "trust.bundle", "data"))
         disk.write_bytes(bytes(1 << 20))
+        data.write_bytes(bytes(1 << 20))
         roots.write_text(json.dumps({"ios_system.tree": "00" * 40}), "utf8")
         # One trust cache of version 2 with one entry
         trust.write_bytes(struct.pack("<3I16xI20s4B", 1, 8, 2, 1, b"made up", 2, 0, 0, 0))
-        options = "--disk", disk, "--root", ROOT_ID, "--roots", roots, "--trust-cache", trust
-        text = "\r\n".join([XNU, DRIVER, *MOUNT, *LAUNCHD, CANNOT_WRITE, "\1\1the end"]) + "\r\n"
+        options = "--disk", disk, "--root", ROOT_ID, "--roots", roots, "--trust-cache", trust, "--data", data
+        text = "\r\n".join([XNU, DRIVER, *MOUNT, *LAUNCHD, ABORTED, "\1\1the end"]) + "\r\n"
+        text = text.replace(DATA_ID, str(tool.identity()).upper())
         status, out = self.boot(text, *options, settle=300)
         self.assertEqual(status, tool.PASSED, out)
         self.assertIn("| the end\n", out)
-        self.assertRegex(out.splitlines()[-1], "^K5: passed: launchd started from the authenticated volumes, and then")
+        self.assertRegex(out.splitlines()[-1], "^K5: passed: launchd went through .*, and then")
         status, out = self.boot(text.replace(LAUNCHD[3], ""), *options)
         self.assertEqual(status, tool.FAILED, out)
         self.assertRegex(out.splitlines()[-1], "SystemOS was not authenticated")

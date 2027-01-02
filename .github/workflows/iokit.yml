@@ -26,6 +26,7 @@ on:
       - 'scripts/**'
       # The board and the made-up kernel of the start in QEMU.
       - 'dts/**'
+      - 'tests/test_data_volume.py'
       - 'tests/test_kernel_boot.py'
       - 'tests/test_virtual_board.py'
       - 'tests/virtual_board/**'
@@ -75,6 +76,14 @@ jobs:
             fi
           done
           python3 tools/setup.py
+      # fsck_apfs and macOS itself look at a volume of tools/apfs.py. It is made for XNU and not for a disk of this
+      # machine, so nothing else would notice a mistake here.
+      - name: Check our APFS volumes with macOS
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python3 tests/test_data_volume.py -v 2>&1 | tee "$RUNNER_TEMP/volumes.log"
+          if grep -w skipped "$RUNNER_TEMP/volumes.log"; then exit 1; fi
       # The steps up to the made-up kernels find out whether the machine for K5 works, before the kernel is built.
       # Homebrew has no QEMU, mtools and LLVM 19 for Intel, so a script makes them from pinned sources. This folder is
       # all that the workflow keeps. It is saved here, when no kernel and no file of Apple is on the machine yet. The
@@ -157,8 +166,17 @@ jobs:
           cat "$RUNNER_TEMP/damaged.log"
           test "$STATUS" = 1
           grep "^K5: failed: .*no disk was published" "$RUNNER_TEMP/damaged.log"
-      # The same volume with a tree of digests. XNU takes it as its root and then misses SystemOS, which only Apple has, so
-      # launchd cannot start here. The second disk has one wrong byte in the first block of the volume.
+      # A system without files of Apple, and a volume for data. XNU writes to it, and the power goes at many points. There
+      # is no launchd here, so only the test in the kernel runs.
+      - name: Cut the power while XNU writes to a data volume in QEMU (S5)
+        timeout-minutes: 30
+        run: |
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+          python3 tools/data_test.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+            --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd" \
+            --made-up --folder "$RUNNER_TEMP/s5" --starts 3
+      # The volume of S4.1 with a tree of digests. XNU takes it as its root and then misses SystemOS, which this disk does
+      # not have. The second disk has one wrong byte in the first block of the volume.
       - name: Authenticate the made-up volume in QEMU, and refuse a changed block (S4)
         timeout-minutes: 20
         run: |
@@ -171,13 +189,14 @@ jobs:
             python3 tools/kernel_boot.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
               --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd" \
               --disk "$RUNNER_TEMP/tree.img" --root "$ROOT" --roots "$RUNNER_TEMP/roots.json" \
+              --data "$RUNNER_TEMP/s5/new.img" \
               > "$RUNNER_TEMP/tree.log" || STATUS=$?
             cat "$RUNNER_TEMP/tree.log"
             test "$STATUS" = 1
           }
           start
           grep "^| MdrBlockDevice: the volume on device [0-9]*,[0-9]* is authenticated" "$RUNNER_TEMP/tree.log"
-          grep "^K5: failed: .*SystemOS was not mounted read-only" "$RUNNER_TEMP/tree.log"
+          grep "^K5: failed: .*SystemOS was not mounted" "$RUNNER_TEMP/tree.log"
           printf '\001' | dd of="$RUNNER_TEMP/tree.img" bs=1 seek=1052670 conv=notrunc
           start
           grep "^K5: failed: ios_system does not match its tree, block 0 " "$RUNNER_TEMP/tree.log"

@@ -19,6 +19,7 @@ PAGE = 16384
 LINUX_DATA = uuid.UUID("0fc63daf-8483-4772-8e79-3d69d8477de4")
 Blocks = ctypes.CFUNCTYPE(c_uint64, c_uint, POINTER(c_uint32))
 Read = ctypes.CFUNCTYPE(c_bool, c_uint, c_uint64, c_uint32, POINTER(c_uint8))
+Write = ctypes.CFUNCTYPE(c_bool, c_uint, c_uint64, c_uint32, POINTER(c_uint8), c_bool)
 
 
 class Unit(ctypes.Structure):
@@ -42,7 +43,7 @@ class Extent(ctypes.Structure):
 
 class Disk(ctypes.Structure):
     _fields_ = [("queue", ctypes.c_void_p), ("unit", Unit), ("blocks", c_uint64), ("extents", POINTER(Extent)),
-                ("count", c_uint32)]
+                ("count", c_uint32), ("writable", c_bool)]
 
 
 def load(out, sources, exports):
@@ -50,10 +51,12 @@ def load(out, sources, exports):
     names = ("StorageQueue", "PartitionTable", *sources)
     paths = [*(PACKAGE / f"links/{name}.c" for name in names), ROOT / "tests/storage_fixture.c"]
     objects = compile_all(paths, ["-O2", *HOST_FLAGS], out)
-    exports = ["test_storage", "mdr_queue_unit", "mdr_table_read", *exports]
+    exports = ["test_storage", "test_storage_writes", "mdr_queue_unit", "mdr_table_read", *exports]
     code = ctypes.CDLL(str(shared_library(out, "storage", objects, exports)))
     code.test_storage.argtypes = [Blocks, Read]
     code.test_storage.restype = ctypes.c_void_p
+    code.test_storage_writes.argtypes = [Write]
+    code.test_storage_writes.restype = None
     code.mdr_queue_unit.argtypes = [ctypes.c_void_p, c_uint, POINTER(Unit)]
     code.mdr_queue_unit.restype = c_bool
     code.mdr_table_read.argtypes = [ctypes.c_void_p, POINTER(Unit), ctypes.c_char_p, POINTER(Table)]
@@ -95,6 +98,59 @@ class Device:
     def unit(self, number):
         unit = Unit()
         return unit if self.code.mdr_queue_unit(self.queue, number, unit) else None
+
+
+class Cached(Device):
+    """A device that can be written. It keeps writes in a cache, which it loses in part when its power is cut."""
+
+    def __init__(self, code, units, cut=None):
+        """cut is the number of the write or flush during which the power goes."""
+        self.cut, self.count, self.pending = cut, 0, []
+        self._write_call = Write(self._write)
+        super().__init__(code, units)
+
+    def restart(self):
+        super().restart()
+        self.code.test_storage_writes(self._write_call)
+
+    def _read(self, unit, first, blocks, out):
+        if not super()._read(unit, first, blocks, out):
+            return False
+        size = self.units[unit][1]
+        for block, data in self.pending:            # all for the same unit
+            if first <= block < first + blocks:
+                ctypes.memmove(ctypes.addressof(out.contents) + (block - first) * size, data, size)
+        return True
+
+    def _write(self, unit, first, blocks, data, durable):
+        self.count += 1
+        size = self.units[unit][1]
+        new = [(first + i, ctypes.string_at(ctypes.addressof(data.contents) + i * size, size))
+               for i in range(blocks)]
+        if self.count == self.cut:
+            self.pending += new
+            return False
+        if self.cut and self.count > self.cut:
+            raise AssertionError("a request after the power was cut")
+        if durable:                                 # a flush, or blocks that replace what the cache has for them
+            numbers = range(first, first + blocks)
+            self.settle(unit, new if blocks else self.pending)
+            self.pending = [item for item in self.pending if item[0] not in numbers] if blocks else []
+        else:
+            self.pending += new
+        return True
+
+    def settle(self, unit, items):
+        contents, size = self.units[unit]
+        for block, data in items:
+            contents[block * size:(block + 1) * size] = data
+
+    def lose(self, unit, chance):
+        """Cut the power: some of the blocks in the cache reach the media, in any order."""
+        kept = [item for item in self.pending if chance.random() < 0.5]
+        chance.shuffle(kept)
+        self.settle(unit, kept)
+        self.pending = []
 
 
 def entry(name, first, last, *, kind=LINUX_DATA, identity=None, attributes=0):

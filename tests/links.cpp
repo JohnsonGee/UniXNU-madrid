@@ -637,7 +637,7 @@ static void answer(unsigned tag) {
             for (unsigned i = 0; i < 32; ++i) s.data[i] = 0;
             s.data[6] = 3; s.data[7] = 231; s.data[10] = 16;
         }
-        else if (opcode == 0x88) for (unsigned i = 0; i < 4096; ++i) s.data[i] = uint8_t(i * 7 + cmd[25]);
+        else if (opcode == 0x28) for (unsigned i = 0; i < 4096; ++i) s.data[i] = uint8_t(i * 7 + cmd[21]);
         else RULE(opcode == 0x1b || opcode == 0);
     } else RULE(!cmd[0] && !s.initialized);   // a device that is powered down may not answer this
 }
@@ -739,6 +739,8 @@ static bool read_block() {
     MdrStorageUnit unit;
     if (!mdr_queue_unit(&ufs.queue, 0, &unit) || unit.blocks != 1000 ||
         !mdr_queue_read(&ufs.queue, &unit, 9, 1, buffer)) return false;
+    // The storage of a phone is read-only.
+    if (mdr_queue_write(&ufs.queue, &unit, 9, 1, buffer, true) || mdr_queue_flush(&ufs.queue, &unit)) return false;
     for (unsigned i = 0; i < 4096; ++i) if (buffer[i] != uint8_t(i * 7 + 9)) return false;
     return true;
 }

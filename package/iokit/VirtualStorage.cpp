@@ -12,6 +12,7 @@
 #include <IOKit/IOWorkLoop.h>
 #include <libkern/c++/OSData.h>
 #include "iokit/BlockDevice.h"
+#include "iokit/VirtualStorage.h"
 #include "links/VirtualUfs.h"
 
 class MdrVirtualStorage : public IOService {
@@ -30,6 +31,8 @@ class MdrVirtualStorage : public IOService {
         MdrHashTree *tree;
         MdrBlockDevice *device;
     } disks[DISKS]{};
+    MdrExtent place{};
+    MdrDisk marks{};                    // for the test of iokit/DataTest.cpp
     unsigned count = 0, attempts = 0;
     bool read = false;
 
@@ -37,6 +40,8 @@ class MdrVirtualStorage : public IOService {
     static void write32(void *context, uint32_t at, uint32_t value);
     static bool visit(void *context, const MdrPartitionTable *table, MdrTableFault fault);
     static void expired(OSObject *owner, IOTimerEventSource *source);
+    static IOReturn mark(OSObject *owner, void *number, void *write, void *, void *);
+    friend bool mdr_virtual_mark(uint32_t *number, bool write);
     bool placeRegisters();
     bool openController();
     bool authenticate(Disk *d, const char *name);
@@ -56,6 +61,12 @@ static const char prefix[] = "ios_";
 // The partition with this at the end of its name has the tree of links/HashTree.h, and the property of /chosen with the
 // same name has the root of it.
 static const char suffix[] = ".tree";
+// The only disk that can be written
+static const char writable[] = "ios_data";
+// The partition of the data test. Its first block has the mark. It is no disk of iOS.
+static const char marking[] = "mdr_marks";
+static const uint32_t MARK = 0x4b52414d;
+static MdrVirtualStorage *board;        // the one that has such a partition
 
 uint32_t MdrVirtualStorage::read32(void *context, uint32_t at)
 {
@@ -133,7 +144,10 @@ bool MdrVirtualStorage::authenticate(Disk *d, const char *name)
 void MdrVirtualStorage::publish(const MdrPartition *partition)
 {
     char name[MDR_PARTITION_NAME + 1];
-    if (!spell(partition, name) || strncmp(name, prefix, sizeof(prefix) - 1)) return;
+    if (!spell(partition, name)) return;
+    if (!board && !strncmp(name, marking, sizeof(marking)) &&
+        mdr_disk_partition(&marks, &place, &ufs.queue, table, partition) && mdr_disk_unlock(&marks)) board = this;
+    if (strncmp(name, prefix, sizeof(prefix) - 1)) return;
     const size_t length = strlen(name);
     if (length >= sizeof(suffix) && !strncmp(name + length - sizeof(suffix) + 1, suffix, sizeof(suffix))) return;
     if (count == DISKS) {
@@ -142,6 +156,7 @@ void MdrVirtualStorage::publish(const MdrPartition *partition)
     }
     Disk &d = disks[count];
     if (!mdr_disk_partition(&d.disk, &d.extent, &ufs.queue, table, partition) || !authenticate(&d, name) ||
+        (!strncmp(name, writable, sizeof(writable)) && !mdr_disk_unlock(&d.disk)) ||
         !(d.device = mdr_block_open(this, loop, &d.disk, d.tree, name))) {
         IOLog("MdrVirtualStorage: %s was not published\n", name);
         if (d.tree) IOFreeData(d.tree, sizeof(*d.tree));
@@ -149,8 +164,8 @@ void MdrVirtualStorage::publish(const MdrPartition *partition)
         return;
     }
     ++count;
-    IOLog("MdrVirtualStorage: published %s, %llu blocks of %u bytes, %sread-only\n", name, d.disk.blocks,
-          d.disk.unit.block_bytes, d.tree ? "with a tree, " : "");
+    IOLog("MdrVirtualStorage: published %s, %llu blocks of %u bytes, %sread-%s\n", name, d.disk.blocks,
+          d.disk.unit.block_bytes, d.tree ? "with a tree, " : "", d.disk.writable ? "write" : "only");
 }
 
 bool MdrVirtualStorage::visit(void *context, const MdrPartitionTable *table, MdrTableFault fault)
@@ -159,7 +174,43 @@ bool MdrVirtualStorage::visit(void *context, const MdrPartitionTable *table, Mdr
     if (fault) IOLog("MdrVirtualStorage: no valid partition table, fault %d\n", fault);
     for (uint32_t i = 0; i < table->count; ++i) self->publish(&table->list[i]);
     self->read = true;
-    return false;   // The board has one unit. For any other QEMU reports a failure, not that there is none.
+    return true;    // QEMU reports a failure for the first unit that it does not have. That ends the scan.
+}
+
+struct Mark {
+    uint32_t magic, number;
+};
+
+static bool take(void *context, uint64_t offset, const uint8_t *data, uint32_t)
+{
+    if (!offset) memcpy(context, data, sizeof(Mark));
+    return true;
+}
+
+static bool give(void *context, uint64_t offset, uint8_t *data, uint32_t bytes)
+{
+    bzero(data, bytes);
+    if (!offset) memcpy(data, context, sizeof(Mark));
+    return true;
+}
+
+IOReturn MdrVirtualStorage::mark(OSObject *owner, void *number, void *write, void *, void *)
+{
+    auto *self = static_cast<MdrVirtualStorage *>(owner);
+    auto *page = static_cast<uint8_t *>(self->pages->getBytesNoCopy()) + 2 * MDR_STORAGE_PAGE;
+    auto *value = static_cast<uint32_t *>(number);
+    Mark mark{MARK, *value};
+    uint64_t done = 0;
+    if (write) return mdr_disk_write(&self->marks, 0, 1, true, page, give, &mark, &done) ? kIOReturnError : 0;
+    if (mdr_disk_read(&self->marks, 0, 1, page, take, &mark, &done) || mark.magic != MARK) return kIOReturnError;
+    *value = mark.number;
+    return kIOReturnSuccess;
+}
+
+bool mdr_virtual_mark(uint32_t *number, bool write)
+{
+    return board && board->loop->runAction(MdrVirtualStorage::mark, board, number, write ? number : nullptr) ==
+                        kIOReturnSuccess;
 }
 
 void MdrVirtualStorage::expired(OSObject *owner, IOTimerEventSource *source)

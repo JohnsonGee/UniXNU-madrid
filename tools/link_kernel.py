@@ -16,7 +16,7 @@ from tree import require
 
 LIBRARIES = ("libmdr.a", "libmdr-charging.a")
 OBJECTS = ("MdrPeripherals.o", "MdrBattery.o", "MdrDigitizer.o", "MdrBlockDevice.o", "MdrVirtualStorage.o",
-           "IOHIDBindings.o")
+           "MdrDataTest.o", "IOHIDBindings.o")
 
 
 def check_map(lines):

@@ -101,7 +101,7 @@ static enum MdrFileFault check_witness(const struct Search *s, const struct MdrF
     mdr_sha256_start(&all);
     for (unsigned i = 0; i < PLACES; ++i) {
         const struct Place *p = &s->places[i];
-        const struct MdrDisk disk = {q, p->unit, p->extent.blocks, &p->extent, 1};
+        const struct MdrDisk disk = {q, p->unit, p->extent.blocks, &p->extent, 1, false};
         const uint64_t most = MDR_FILE_WITNESS / p->unit.block_bytes;
         const uint64_t blocks = disk.blocks < most ? disk.blocks : most;
         uint64_t done;

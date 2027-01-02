@@ -24,8 +24,12 @@ void *memcpy(void *to, const void *from, size_t n)
 typedef uint64_t Blocks(unsigned unit, uint32_t *block_bytes);
 typedef bool Read(unsigned unit, uint64_t first, uint32_t blocks, uint8_t *out);
 
+// Blocks to write, and a flush if there are none
+typedef bool Write(unsigned unit, uint64_t first, uint32_t blocks, const uint8_t *data, bool durable);
+
 static Blocks *measure;
 static Read *fetch;
+static Write *store;
 static uint8_t descriptors[MDR_STORAGE_PAGE], data[MDR_STORAGE_PAGE];
 static struct MdrStorageQueue queue;
 static bool running;                      // the queue takes one request at a time
@@ -55,8 +59,15 @@ static bool submit(void *context, uint64_t generation, unsigned tag, uint32_t by
     running = true;
     uint32_t block_bytes = 0;
     const uint64_t blocks = cdb[0] == 0x9e ? measure(unit, &block_bytes) : 1;
-    const bool answers = cdb[0] == 0x9e ? blocks != UINT64_MAX : cdb[0] == 0x88 &&
-                         fetch(unit, get_be(cdb + 2, 8), (uint32_t)get_be(cdb + 10, 4), data);
+    const uint64_t first = get_be(cdb + 2, 4);
+    const uint32_t count = (uint32_t)get_be(cdb + 7, 2);
+    bool answers = false;
+    switch (cdb[0]) {
+    case 0x9e: answers = blocks != UINT64_MAX; break;
+    case 0x28: answers = fetch(unit, first, count, data); break;
+    case 0x2a: answers = store && count && store(unit, first, count, data, cdb[1] & 8); break;
+    case 0x35: answers = store && store(unit, 0, 0, NULL, true); break;
+    }
     running = false;
     if (!answers) return false;
     if (!blocks) {
@@ -79,13 +90,21 @@ static bool submit(void *context, uint64_t generation, unsigned tag, uint32_t by
 
 static void sleep_ms(void *context, uint32_t ms) { (void)context, (void)ms; }
 
-// A new generation, as after each start of the link
+// A new generation, as after each start of the link. It is read-only.
 struct MdrStorageQueue *test_storage(Blocks *blocks, Read *read)
 {
     measure = blocks;
     fetch = read;
+    store = NULL;
     queue = (struct MdrStorageQueue){
         .generation = queue.generation + 1, .descriptors_iova = 0x10000, .data_iova = 0x20000,
         .descriptors = descriptors, .data = data, .submit = submit, .sleep_ms = sleep_ms};
     return &queue;
+}
+
+// Let this generation write.
+void test_storage_writes(Write *write)
+{
+    store = write;
+    queue.writable = true;
 }

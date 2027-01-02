@@ -70,9 +70,11 @@ def volume(folder, image, mebibytes=8):
     return image
 
 
-def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cpu="cortex-a72", gic=None, disk=None):
+def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cpu="cortex-a72", gic=None, disk=None,
+            writable=None, log=None):
     """The virtual machine. screen is a size for a screen like the one of the phone, or None for a plain framebuffer.
-    disk is the file of a UFS unit that the machine can only read."""
+    disk is the file of a UFS unit that the machine can only read, and writable one that it can write. log is a new file
+    for everything that is written there (tools/data_test.py)."""
     found = shutil.which("qemu-system-aarch64")
     if not found:
         raise FileNotFoundError("qemu-system-aarch64 is not in PATH")
@@ -83,14 +85,24 @@ def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cp
     return [found, "-M", board, "-cpu", cpu, "-m", str(memory), "-nodefaults", "-no-reboot", "-nic", "none",
             "-global", "virtio-mmio.force-legacy=false", *graphics, "-device", "virtio-keyboard-device",
             *(["-kernel", str(firmware)] if firmware is not None else []), *(["-initrd", str(initrd)] if initrd else []),
-            *(["-dtb", str(tree)] if tree else []), *(storage(disk) if disk else [])]
+            *(["-dtb", str(tree)] if tree else []), *(storage(disk, writable, log) if disk else [])]
 
 
-def storage(disk):
-    """The UFS controller of QEMU as PCI function 00:01.0 with one unit."""
-    file, form = str(disk).replace(",", ",,"), "qcow2" if str(disk).endswith(".qcow2") else "raw"
-    return ["-drive", f"if=none,id=disk,format={form},readonly=on,file={file}", "-device", "ufs,id=ufs,addr=1",
-            "-device", "ufs-lu,bus=ufs,drive=disk,lun=0"]
+def storage(disk, writable=None, log=None):
+    """The UFS controller of QEMU as PCI function 00:01.0 with the unit 0, and 1 for the disk that can be written."""
+    def drive(file, name, more=""):
+        form = "qcow2" if str(file).endswith(".qcow2") else "raw"
+        return ["-drive", f"if=none,id={name},format={form}{more},file={str(file).replace(',', ',,')}"]
+
+    units = [*drive(disk, "disk", ",readonly=on"), "-device", "ufs,id=ufs,addr=1",
+             "-device", "ufs-lu,bus=ufs,drive=disk,lun=0"]
+    if writable and log:
+        units += ["-blockdev", json.dumps({"driver": "blklogwrites", "node-name": "data", "log-sector-size": 4096,
+                                           "file": {"driver": "file", "filename": str(writable)},
+                                           "log": {"driver": "file", "filename": str(log)}})]
+    elif writable:
+        units += drive(writable, "data")
+    return [*units, *(["-device", "ufs-lu,bus=ufs,drive=data,lun=1"] if writable else [])]
 
 
 def complete(data):

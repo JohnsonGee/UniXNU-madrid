@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2027, JohnsonGee
 
-// Requests to the storage device, one at a time and polled. There is no request that
-// writes to the media.
+// Requests to the storage device, one at a time and polled. Those that write to the media are refused unless the owner
+// of the queue allows them. Only the one of the virtual board does (links/VirtualUfs.h).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -25,7 +25,7 @@ struct MdrStorageSense {
     uint8_t status, key, code, qualifier;
 };
 
-// The owner fills in everything but sense. submit makes the descriptors and the first bytes of the data
+// The owner fills in everything but sense and cached. submit makes the descriptors and the first bytes of the data
 // page visible to the controller, runs the request in slot tag to its end and makes the answer visible
 // to the CPU. It refuses a generation that is not the current one.
 struct MdrStorageQueue {
@@ -35,6 +35,8 @@ struct MdrStorageQueue {
     bool (*submit)(void *context, uint64_t generation, unsigned tag, uint32_t bytes);
     void (*sleep_ms)(void *context, uint32_t ms);
     void *context;
+    bool writable;                           // the media hold nothing that matters
+    uint32_t cached;                         // one bit for each unit that may have writes only in its cache
     struct MdrStorageSense sense;
 };
 
@@ -58,6 +60,15 @@ bool mdr_queue_unit(struct MdrStorageQueue *queue, unsigned number, struct MdrSt
 // Read blocks of a unit, at most MDR_STORAGE_PAGE bytes. out is unchanged after false.
 bool mdr_queue_read(struct MdrStorageQueue *queue, const struct MdrStorageUnit *unit, uint64_t first, uint32_t blocks,
                     void *out);
+
+// Write blocks of a unit, at most MDR_STORAGE_PAGE bytes. The device may keep them in its cache unless they are to be
+// durable. After false they may be written or not, also in part.
+bool mdr_queue_write(struct MdrStorageQueue *queue, const struct MdrStorageUnit *unit, uint64_t first, uint32_t blocks,
+                     const void *data, bool durable);
+
+// Move everything that was written to the unit from the cache of the device to the media. After false the blocks that
+// were written since the last flush may be lost. If the device was reset before that, the queue ends.
+bool mdr_queue_flush(struct MdrStorageQueue *queue, const struct MdrStorageUnit *unit);
 
 #ifdef __cplusplus
 }

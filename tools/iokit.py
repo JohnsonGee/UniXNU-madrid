@@ -141,10 +141,10 @@ def build(tree):
         shutil.copyfile(sdk / "usr/include/TargetConditionals.h", include / "TargetConditionals.h")
         (include / "IOKit/storage").symlink_to(tree / "refer/IOStorageFamily")
         host.hid_headers(tree, include)
-        for filename in ("Peripherals.cpp", "Battery.cpp", "VirtualStorage.cpp", *LATE, hid.PATH.name):
+        for filename in ("Peripherals.cpp", "Battery.cpp", "VirtualStorage.cpp", "DataTest.cpp", *LATE, hid.PATH.name):
             source = PACKAGE / "iokit" / filename
             name = source.stem
-            if name in ("Peripherals", "Battery", "VirtualStorage"):
+            if name in ("Peripherals", "Battery", "VirtualStorage", "DataTest"):
                 name = "Mdr" + name
             obj = out / (name + ".o")
             obj.unlink(missing_ok=True)

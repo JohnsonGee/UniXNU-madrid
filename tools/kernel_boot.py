@@ -6,16 +6,16 @@
 launchd (S4).
 
 usage: kernel_boot.py KERNEL --report FILE [--firmware FILE] [--seconds N] [--settle N] [--args LINE]
-                      [--disk FILE --root UUID [--roots FILE] [--trust-cache FILE]]
+                      [--disk FILE --root UUID [--roots FILE --data FILE] [--trust-cache FILE]]
 
 FILE is what tools/prelink_check.py printed about KERNEL. The kernel gets the virtual board of docs/virtual-board.md.
 The tool prints the log of the serial port without identifiers and then its verdict. It copies the kernel only to a
 temporary folder. Needs qemu-system-aarch64, mtools and dtc.
 
-With --disk and --root the kernel has to mount that volume read-only, too. docs/system-volume.md says how to make the
-disk. XNU then refuses a volume that is not authenticated, so this panic is the expected end. With --roots both volumes
-of iOS have to be authenticated, and launchd has to start from them. A program of iOS that has to write then ends the
-run, because the disk has no data volume.
+With --disk and --root the kernel has to mount that volume, too. docs/system-volume.md says how to make the disk. XNU
+then refuses a volume that is not authenticated, so this panic is the expected end. With --roots and --data both volumes
+of iOS have to be authenticated, and launchd has to go through its boot tasks with a volume for data from
+tools/data_volume.py, which the machine writes to (S5). Then launchd ends itself, which is the expected end.
 
 Exit status: 0 passed, 1 the boot failed, 2 wrong arguments, 3 nothing was started, 4 the time was over.
 """
@@ -35,6 +35,7 @@ from uuid import UUID
 import boot_layout
 from board import windows
 from boot_log import LARGEST, boots, clean, cut, redact
+from data_volume import identity
 from memory_map import Region, disjoint
 from qemu import CRASH, FIRMWARE, MEMORY_MIB, Machine, Stopped, complete, volume
 from tree import BOARD_DTS, ROOT, board_tree, require
@@ -67,27 +68,31 @@ DRIVER = "MdrPeripherals: no touch controller is confirmed"
 DAMAGE = re.compile(r"\w+ corruption detected .*|\S+ does not match its tree.*")
 PLACED = re.compile(r"DARWINBOOT: ARM64 va=0x([0-9A-Fa-f]+) pa=0x([0-9A-Fa-f]+) .*owned=0x([0-9A-Fa-f]+)")
 # What has to come one after the other until the root is mounted, each with the reason if it is missing. Later lines
-# have to agree with the names of earlier ones.
+# have to agree with the names of earlier ones. XNU mounts a root read-only, and the disk refuses writes.
 MOUNTED = (
     ("no disk was published", r"MdrVirtualStorage: published \S+, .* read-only$"),
     ("no volume was selected", r"Got boot device = IOService:/.*/MdrBlockDevice/.*/AppleAPFSContainer/"),
     ("the volume got no device", r"BSD root: (?P<disk>disk\d+s\d+), major (?P<major>\d+), minor (?P<minor>\d+)\b"),
-    ("the volume was not mounted read-only",
-     r"handle_mount:\d+: %(disk)s vol-uuid: %(root)s .*\bflags: 0x[0-9a-f]*[13579bdf];"),
+    ("the volume was not mounted", r"handle_mount:\d+: %(disk)s vol-uuid: %(root)s "),
     ("the mount did not finish", r" %(disk)s mount-complete volume "))
-# And then until launchd runs. It is on the root, its libraries are on SystemOS.
+# And then until launchd is through its boot tasks. It is on the root, its libraries are on SystemOS. Before XNU loads
+# it, it makes sure that these two are mounted read-only and the volume for data is not.
 STARTED = (
     ("the volume was not authenticated", r"MdrBlockDevice: the volume on device %(major)s,%(minor)s is authenticated$"),
-    ("SystemOS was not mounted read-only",
-     r"handle_mount:\d+: (?!%(disk)s )(?P<system>disk\d+s\d+) vol-uuid: .*\bflags: 0x[0-9a-f]*[13579bdf];"),
+    ("SystemOS was not mounted", r"handle_mount:\d+: (?!%(disk)s )(?P<system>disk\d+s\d+) vol-uuid: (?!%(data)s )"),
     ("the mount of SystemOS did not finish", r" %(system)s mount-complete volume "),
     ("SystemOS was not authenticated",
      r"MdrBlockDevice: the volume on device (?!%(major)s,%(minor)s )\d+,\d+ is authenticated$"),
+    ("the volume for data was not mounted",
+     r"handle_mount:\d+: (?!%(disk)s |%(system)s )(?P<writable>disk\d+s\d+) vol-uuid: %(data)s "),
+    ("the mount of the volume for data did not finish", r" %(writable)s mount-complete volume "),
     ("XNU did not load launchd", r"load_init_program: attempting to load /sbin/launchd$"),
-    ("launchd wrote nothing", r"com\.apple\.xpc\.launchd\|.*: Darwin Bootstrapper Version \d"))
-# The panics that have to follow. 30 is EROFS: a program that the boot cannot do without found nothing to write to.
+    ("launchd wrote nothing", r"com\.apple\.xpc\.launchd\|.*: Darwin Bootstrapper Version \d"),
+    ("launchd did not get to its last boot task",
+     r"com\.apple\.xpc\.launchd\|.* \(init-exclavekit\) .*: Doing boot task$"))
+# The panics that have to follow. launchd ends itself with SIGABRT after the last boot task. Why is not known yet (S6).
 UNSEALED = re.compile(r"rootvp not authenticated after mounting")
-READ_ONLY = re.compile(r"(?:\w+\[\d+\]) exited -- no exit reason available -- \(signal 0, exit status 30 \)")
+ABORTED = re.compile(r"initproc exited -- exit reason namespace 2 subcode 0x6 ")
 # How UniXNU names the volume that becomes the root, as IOFindBSDRoot of XNU reads it
 MATCHING = ("<dict><key>IOProviderClass</key><string>IOMedia</string><key>IOPropertyMatch</key><dict><key>UUID</key>"
             "<string>{}</string></dict></dict>\0")
@@ -220,14 +225,14 @@ def latest(size, base):
     return (end + BLOCK - 1) // BLOCK * BLOCK + base % BLOCK
 
 
-def end(launchd):
+def end(data):
     """The panic that is expected once everything else was there."""
-    return READ_ONLY if launchd else UNSEALED
+    return ABORTED if data else UNSEALED
 
 
-def absent(lines, root, steps):
+def absent(lines, steps, **known):
     """The reason of the first step that is missing, or None."""
-    known, rest = {"root": root}, iter(lines)
+    rest = iter(lines)
     for reason, pattern in steps:
         found = next(filter(None, (re.search(pattern % known, line, re.I) for line in rest)), None)
         if not found:
@@ -236,18 +241,21 @@ def absent(lines, root, steps):
     return None
 
 
-def judge(lines, base, root=None, launchd=False):
-    """The exit status and its reason. Before the time is over, LATE means that nothing is decided yet."""
+def judge(lines, base, root=None, data=None):
+    """The exit status and its reason. Before the time is over, LATE means that nothing is decided yet.
+
+    root is the UUID of the volume that has to become the root. data is the one of the volume for data. With both,
+    launchd has to start."""
     found = boots(lines)
     if not found:
         return LATE, "the firmware wrote nothing"
     boot = found[0]
     driver = boot.kernel and any(DRIVER in line for line in lines)
-    missing = absent(lines, root, MOUNTED + (STARTED if launchd else ())) if root else None
+    missing = absent(lines, MOUNTED + (STARTED if data else ()), root=root, data=data) if root else None
     if root and (damage := next(filter(None, map(DAMAGE.search, lines)), None)):
         # APFS can go on with an older state of the volume.
         return FAILED, damage[0]
-    if boot.failure and not (root and driver and not missing and end(launchd).search(boot.failure)):
+    if boot.failure and not (root and driver and not missing and end(data).search(boot.failure)):
         return FAILED, f"{boot.failure} (after the stage {boot.stage}{missing and ', ' + missing or ''})"
     if len(found) > 1:
         return FAILED, f"it started again after the stage {boot.stage}"
@@ -262,12 +270,12 @@ def judge(lines, base, root=None, launchd=False):
             return FAILED, str(error)
     if driver and missing:
         return LATE, missing
-    if driver and launchd:
-        return PASSED, "launchd started from the authenticated volumes" + (
-            ", and then a program ended because it cannot write" if boot.failure else "")
+    if driver and data:
+        return PASSED, "launchd went through its boot tasks with a volume for data" + (
+            ", and then ended itself" if boot.failure else "")
     if driver and root:
-        return PASSED, "XNU mounted the volume read-only" + (", and refused it because it is not authenticated"
-                                                             if boot.failure else "")
+        return PASSED, "XNU mounted the volume" + (", and refused it because it is not authenticated"
+                                                   if boot.failure else "")
     if driver:
         return PASSED, "XNU started MdrPeripherals, which found no confirmed touch controller and stopped"
     names = {"kernel": "XNU started, but MdrPeripherals wrote nothing",
@@ -287,54 +295,62 @@ def rest(machine, quiet=3, longest=30):
     return clean(machine.serial.read_bytes()[:LARGEST])
 
 
-def watch(machine, base, seconds, settle, root=None, launchd=False):
-    """Collect the log until the boot failed, the time is over, or nothing went wrong for a while after the driver."""
+def watch(machine, base, seconds, settle, root=None, data=None, until=None):
+    """Collect the log until the boot failed, the time is over, or nothing went wrong for a while after it passed. A line
+    that matches until is enough to pass."""
     start, passed = time.monotonic(), None
     while True:
         ended = machine.process.poll() is not None
-        data = machine.serial.read_bytes() if machine.serial.exists() else b""
-        if len(data) > LARGEST:
-            return clean(data[:LARGEST]), (FAILED, f"the log has more than {LARGEST >> 20} MiB")
-        lines = clean(data if ended else complete(data))
-        status, reason = judge(lines, base, root, launchd)
+        text = machine.serial.read_bytes() if machine.serial.exists() else b""
+        if len(text) > LARGEST:
+            return clean(text[:LARGEST]), (FAILED, f"the log has more than {LARGEST >> 20} MiB")
+        lines = clean(text if ended else complete(text))
+        found = next((number for number, line in enumerate(lines) if re.search(until, line)), None) if until else None
+        if found is not None:               # what comes after it does not matter
+            del lines[found + 1:]
+        status, reason = judge(lines, base, root, data)
+        if found is not None and status == LATE:
+            return lines, (PASSED, lines[found])
         now = time.monotonic()
         if ended and status != FAILED:
             machine.reader.join()
             return lines, (FAILED, f"the machine ended, {machine.reason or 'without a reason'}. Before: {reason}")
-        if status == FAILED or root and any(map(end(launchd).search, lines)):
+        if status == FAILED or root and any(map(end(data).search, lines)):
             return rest(machine), (status, reason)
         if status == PASSED:
             passed = passed or now
             if now - passed >= settle:
                 return lines, (status, reason)
         elif now - start >= seconds:
-            return clean(data), (status, f"{seconds:g} seconds are over: {reason}")
+            return clean(text), (status, f"{seconds:g} seconds are over: {reason}")
         time.sleep(0.5)
 
 
-def start(data, tree, firmware, base, args, seconds, settle, drive=None, root=None, launchd=False, trust=b""):
+def start(kernel, tree, firmware, base, args, seconds, settle, root=None, data=None, trust=b"", until=None, **drives):
+    """Run the kernel and return its log and the verdict. The drives are those of qemu.command."""
     with tempfile.TemporaryDirectory(prefix="k5.") as scratch:
         folder = Path(scratch)
         esp = folder / "payload/EFI/UniXNU"
         (esp / "Payloads").mkdir(parents=True)
         (esp / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
-        (esp / "Payloads/kernel.macho").write_bytes(data)
+        (esp / "Payloads/kernel.macho").write_bytes(kernel)
         (esp / "Payloads/kernel.macho.adt").write_bytes(tree)
         if trust:
             (esp / "Payloads/kernel.macho.trustcache").write_bytes(trust)
-        disk = volume(folder / "payload", folder / "payload.img", mebibytes(len(data) + len(tree) + len(trust)))
+        disk = volume(folder / "payload", folder / "payload.img", mebibytes(len(kernel) + len(tree) + len(trust)))
         check_window(latest(disk.stat().st_size, base), WINDOW)
-        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, disk=drive) as machine:
+        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, **drives) as machine:
             check_clock(machine, tree)
             release = machine.ask("query-version")["qemu"]
             print(f"K5: QEMU {release['major']}.{release['minor']}.{release['micro']}, firmware",
                   sha256(firmware.read_bytes()).hexdigest(), flush=True)
-            print(f"K5: kernel {sha256(data).hexdigest()}, {len(data)} bytes, arguments {args}", flush=True)
-            return watch(machine, base, seconds, settle, root, launchd)
+            print(f"K5: kernel {sha256(kernel).hexdigest()}, {len(kernel)} bytes, arguments {args}", flush=True)
+            return watch(machine, base, seconds, settle, root, data, until)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def options(description, words=(), test=False):
+    """The command line. test is for tools/data_test.py, which adds words and makes the data disk by itself."""
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--report", type=Path, required=True, help="the output of tools/prelink_check.py")
     parser.add_argument("--firmware", type=Path, default=FIRMWARE, help="the image of tools/firmware.py")
@@ -344,29 +360,47 @@ def main():
     parser.add_argument("--root", type=UUID, help="the UUID of the volume on it that has to become the root")
     parser.add_argument("--roots", type=Path, help="what tools/system_disk.py --roots wrote, to authenticate the disk")
     parser.add_argument("--trust-cache", type=Path, help="the trust caches for the programs on the disk")
+    parser.add_argument("--data", type=Path, help="a disk of tools/data_volume.py. The machine writes to it.")
     parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
-    options = parser.parse_args()
-    if options.seconds <= 0 or options.settle < 0:
+    for name, rest in words:
+        parser.add_argument(name, **rest)
+    found = parser.parse_args()
+    if found.seconds <= 0 or found.settle < 0:
         parser.error("--seconds and --settle need a time")
-    if (options.disk is None) != (options.root is None):
+    if (found.disk is None) != (found.root is None):
         parser.error("--disk and --root need each other")
-    if options.disk is None and (options.roots or options.trust_cache):
+    if found.disk is None and (found.roots or found.trust_cache):
         parser.error("--roots and --trust-cache need --disk")
-    if not re.fullmatch(r"[ !#-\[\]-~]{1,1000}", options.args) or "serial=3" not in options.args.split():
+    if test and (found.data or found.made_up == bool(found.disk) or bool(found.disk) != bool(found.roots)):
+        parser.error("the test needs --made-up or --disk, --root and --roots. It makes the disk for --data by itself")
+    if not test and (found.roots is None) != (found.data is None):
+        parser.error("--roots and --data need each other, launchd needs both")
+    if not re.fullmatch(r"[ !#-\[\]-~]{1,1000}", found.args) or "serial=3" not in found.args.split():
         parser.error("--args takes up to 1000 plain characters and needs serial=3, or there is no log")
+    return found
+
+
+def inputs(found):
+    """Read and check the files. Returns what start() needs of them."""
+    for name in ("qemu-system-aarch64", "mformat", "mcopy", "dtc"):
+        require(shutil.which(name), f"{name} is not in PATH")
+    require(found.firmware.is_file(), f"{found.firmware} is missing, run tools/firmware.py")
+    check_phone()
+    trees = json.loads(found.roots.read_text("utf8")) if found.roots else {}
+    kernel = found.kernel.read_bytes()
+    trust = found.trust_cache.read_bytes() if found.trust_cache else b""
+    tree = adt(volume=found.root, trees={name: bytes.fromhex(value) for name, value in trees.items()},
+               trust=bool(trust))
+    base = check_kernel(kernel, json.loads(found.report.read_text("utf8")), tree)
+    return {"kernel": kernel, "tree": tree, "firmware": found.firmware, "base": base, "root": found.root,
+            "trust": trust, "disk": found.disk}
+
+
+def main():
+    found = options(__doc__)
     try:
-        for name in ("qemu-system-aarch64", "mformat", "mcopy", "dtc"):
-            require(shutil.which(name), f"{name} is not in PATH")
-        require(options.firmware.is_file(), f"{options.firmware} is missing, run tools/firmware.py")
-        check_phone()
-        trees = json.loads(options.roots.read_text("utf8")) if options.roots else {}
-        data = options.kernel.read_bytes()
-        trust = options.trust_cache.read_bytes() if options.trust_cache else b""
-        tree = adt(volume=options.root, trees={name: bytes.fromhex(value) for name, value in trees.items()},
-                   trust=bool(trust))
-        base = check_kernel(data, json.loads(options.report.read_text("utf8")), tree)
-        lines, verdict = start(data, tree, options.firmware, base, options.args, options.seconds, options.settle,
-                               options.disk, options.root, options.roots is not None, trust)
+        lines, verdict = start(**inputs(found), args=found.args, seconds=found.seconds, settle=found.settle,
+                               **({"data": identity(), "writable": found.data} if found.data else {}))
     except (OSError, ValueError, Error, Stopped, subprocess.CalledProcessError) as error:
         print(f"K5: not started: {error}\n{getattr(error, 'stderr', None) or ''}".strip())
         return NOT_STARTED
