@@ -68,6 +68,7 @@ struct Device {
     void (*reset)();   // the pin went low
     uint8_t (*load)(uint8_t reg);
     void (*store)(uint8_t reg, uint8_t value);
+    uint8_t port;      // the register behind which more than one byte is, or 0
 };
 
 // An amplifier or the haptic driver
@@ -837,21 +838,26 @@ inline void i2c_write(void *c, uint32_t at, uint32_t value) {
         bus.events |= I2C_NO_ACK;
     } else if (bus.reading) {
         const unsigned count = bus.se[0x270/4];
-        RULE(at == 0x600 && (b.hit || count == 1 || count == 2));
+        const bool port = slave.device && slave.device->port && slave.pointer == slave.device->port;
+        RULE(at == 0x600 && (b.hit || count == 1 || count == 2 || (port && count <= sizeof(bus.fifo))));
         bus.filled = bus.taken = 0;
         while (bus.filled < count && bus.filled < sizeof(bus.fifo)) {
             // The amplifiers have 16-bit registers.
-            const unsigned index = bus.index ? slave.pointer + bus.filled : 2*slave.pointer + bus.filled;
+            const unsigned index = port ? slave.pointer : bus.index ? slave.pointer + bus.filled
+                                                                    : 2*slave.pointer + bus.filled;
             bus.fifo[bus.filled++] = slave.device ? slave.device->load(uint8_t(index)) : slave.registers[index & 255];
         }
     } else if (at == 0x700) {
         // Without a device nothing but the number of a register is written.
         const unsigned count = bus.se[0x26c/4];
-        RULE(b.hit || (count && count <= (slave.device ? 16 : 1)));
+        RULE(b.hit || (count && count <= (slave.device ? 65 : 1)));
         for (unsigned i = 0; i < 4 && bus.sent < count; ++i, ++bus.sent) {
             const uint8_t byte = uint8_t(value >> 8*i);
             if (!bus.sent) slave.pointer = byte;
-            else if (slave.device) slave.device->store(slave.pointer++, byte);
+            else if (slave.device) {
+                slave.device->store(slave.pointer, byte);
+                if (slave.pointer != slave.device->port) ++slave.pointer;
+            }
         }
         if (bus.sent < count) return;
     } else {
