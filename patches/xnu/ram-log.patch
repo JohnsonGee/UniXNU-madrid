@@ -117,7 +117,7 @@ diff --git a/osfmk/arm64/ram_log.c b/osfmk/arm64/ram_log.c
 new file mode 100644
 --- /dev/null
 +++ b/osfmk/arm64/ram_log.c
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,526 @@
 +/* SPDX-License-Identifier: MPL-2.0 */
 +/* Copyright (c) 2027, JohnsonGee */
 +
@@ -140,6 +140,7 @@ new file mode 100644
 +#include <arm64/ram_log.h>
 +#if SCHED_HYGIENE_DEBUG
 +#include <kern/cpu_data.h>
++#include <kern/thread.h>
 +#endif
 +#include <libkern/section_keywords.h>
 +#include <machine/atomic.h>
