@@ -13,7 +13,8 @@
 // Places of the blocks in tests/remote.py of the kits
 enum { LOCKS = 0x1000000, CONTROLLER = 0x2000000, CHANNEL = 0x3000000, SECURE = 0x4000000, OWNER = 0x5000000 };
 // What the owner says. Each has a register of its own there.
-enum { SUPPLY = 0, STATE = 4, LENT = 8, LOAD = 0xc, CLOCK = 0x10, CONNECTED = 0x14, RECEIVED = 0x18, METADATA = 0x1c };
+enum { SUPPLY = 0, STATE = 4, LENT = 8, LOAD = 0xc, CLOCK = 0x10, CONNECTED = 0x14, RECEIVED = 0x18, METADATA = 0x1c,
+       ENDED = 0x20 };
 enum { INIT = 0x42000201, SHUTDOWN = 0x42000206, FILES = 16 };
 
 #define BLOCK(name, base) \
@@ -155,6 +156,73 @@ static void receive(void *context, uint32_t session, const void *message, uint32
     tell_bytes(RECEIVED, message, bytes);
 }
 
+// Sound. Each route plays a wave of its own or keeps what it has recorded, in frames of two
+// channels with 16 bits.
+enum { KEPT = 48000 };
+static struct MdrAudioService audio;
+static struct MdrAudioOwner audio_owner;
+static struct Player {
+    bool wanted;         // between a start and a stop
+    bool running;        // until the end was reported
+    uint32_t place;      // frames until now
+    uint32_t most;       // that are filled in one period
+    uint32_t stop_at;    // period in which the sound stops itself, or zero
+    bool again;          // starts once more as soon as it has ended
+    struct MdrSound sound;
+    int16_t kept[KEPT][2];
+} players[MDR_AUDIO_ROUTES];
+
+static int16_t wave(uint32_t channel, uint32_t index)
+{
+    const int32_t value = (int32_t)((index*7 + channel*1009) % 0x7ffe) + 1;
+    return (int16_t)(channel % 2 ? -value : value);
+}
+
+static uint32_t samples(void *context, void *data, uint32_t frames)
+{
+    struct Player *const p = context;
+    int16_t (*const pairs)[2] = data;
+    require(p->wanted && frames <= p->sound.frames && !lent);
+    if (p->stop_at && !--p->stop_at) {
+        p->wanted = false;
+        mdr_audio_stop(&audio, (enum MdrAudioRoute)(p - players));
+        return frames;
+    }
+    if (p - players == MDR_AUDIO_MICROPHONES) {
+        require(p->place + frames <= KEPT);
+        memcpy(p->kept[p->place], data, frames*sizeof(*pairs));
+    } else {
+        if (frames > p->most) frames = p->most;
+        for (uint32_t i = 0; i < frames; ++i)
+            for (uint32_t j = 0; j < 2; ++j) pairs[i][j] = wave(j, p->place + i);
+    }
+    p->place += frames;
+    return frames;
+}
+
+static bool play(enum MdrAudioRoute route);
+
+static void ended(void *context, bool failed)
+{
+    struct Player *const p = context;
+    require(p->running && p->wanted == failed && !closed);
+    p->running = p->wanted = false;
+    tell(ENDED, (uint32_t)(p - players));
+    tell(ENDED, failed);
+    // The memory belongs to somebody else from now on.
+    memset(audio_owner.memory[p - players].samples, 0xe5, audio_owner.memory[p - players].bytes);
+    if (p->again) { p->again = false; (void)play((enum MdrAudioRoute)(p - players)); }
+}
+
+static bool play(enum MdrAudioRoute route)
+{
+    struct Player *const p = &players[route];
+    if (!mdr_audio_start(&audio, route, &p->sound)) return false;
+    p->wanted = p->running = true;
+    p->place = 0;
+    return true;
+}
+
 static void result(uint32_t value)
 {
     printf("= %x\n", value);
@@ -266,6 +334,85 @@ int main(void)
             for (uint32_t i = 0; i < bytes; ++i) data[i] = (uint8_t)number();
             result(mdr_adsp_send(&service, user, session, data, bytes));
             free(data);
+        } else if (op == 'e') {
+            // The interface of a route and its memory. Kind zero is one that nobody knows.
+            const uint32_t route = number();
+            struct ArtEndpoint *const e = &audio_owner.endpoints[route];
+            require(closed && route < MDR_AUDIO_ROUTES);
+            e->kind = number();
+            e->index = (uint16_t)number();
+            e->format.rate = number();
+            e->format.bits = (uint16_t)number();
+            e->format.channels = (uint16_t)number();
+            e->lines = 1;
+            e->slots = (1u << e->format.channels) - 1;
+            e->count = e->format.channels;
+            e->width = 32;
+            audio_owner.memory[route].address = wide();
+            audio_owner.memory[route].bytes = number();
+            free(audio_owner.memory[route].samples);
+            audio_owner.memory[route].samples = malloc(audio_owner.memory[route].bytes);
+            owner.audio = &audio;
+            result(mdr_audio_open(&audio, &audio_owner));
+        } else if (op == 'p') {
+            const uint32_t route = number();
+            struct Player *const p = &players[route];
+            p->sound = (struct MdrSound){{number(), 16, 2}, 0, 0, p, samples, ended};
+            p->sound.frames = number();
+            p->sound.periods = number();
+            p->most = number();
+            p->stop_at = number();
+            p->again = number();
+            result(play(route));
+        } else if (op == 'q') {
+            const uint32_t route = number();
+            players[route].wanted = false;
+            mdr_audio_stop(&audio, route);
+            result(players[route].running);
+        } else if (op == 'r') {
+            result(mdr_audio_ready(&audio));
+        } else if (op == 'k') {
+            // What was recorded, as in tests/audio.c of the kits
+            const struct Player *const p = &players[MDR_AUDIO_MICROPHONES];
+            printf("= 1");
+            for (uint32_t i = 0; i < p->place*4; ++i) printf("%02x", ((const uint8_t *)p->kept)[i]);
+            puts("");
+            fflush(stdout);
+        } else if (op == 'M' || op == 'N') {
+            // The ADSP reads or writes samples.
+            const uint32_t route = number(), at = number(), bytes = number();
+            uint8_t *const data = (uint8_t *)audio_owner.memory[route].samples + at;
+            require(players[route].running && at + bytes <= audio_owner.memory[route].bytes);
+            if (op == 'N') require(scanf(" %c", &op) == 1 && op == '1');
+            else printf("= 1");
+            for (uint32_t i = 0; i < bytes; ++i) {
+                unsigned v = data[i];
+                if (op == 'M') printf("%02x", v);
+                else { require(scanf("%2x", &v) == 1); data[i] = (uint8_t)v; }
+            }
+            if (op == 'M') { puts(""); fflush(stdout); }
+            else result(1);
+        } else if (op == 'B') {
+            // One missing thing at a time
+            const struct MdrSound good = {{48000, 16, 2}, 480, 4, &players[0], samples, ended};
+            static struct MdrAudioService none;
+            require(!mdr_audio_open(0, &audio_owner) && !mdr_audio_open(&audio, 0) && !mdr_audio_ready(0));
+            mdr_audio_stop(0, MDR_AUDIO_SPEAKER);
+            mdr_audio_stop(&audio, MDR_AUDIO_ROUTES);
+            require(!mdr_audio_start(0, 0, &good) && !mdr_audio_start(&audio, 0, 0));
+            require(!mdr_audio_start(&audio, MDR_AUDIO_ROUTES, &good) && !mdr_audio_start(&none, 0, &good));
+            for (unsigned i = 0; i < 7; ++i) {
+                struct MdrSound bad = good;
+                if (i == 0) bad.samples = 0;
+                if (i == 1) bad.ended = 0;
+                if (i == 2) bad.frames = UINT32_MAX;
+                if (i == 3) bad.periods = UINT32_MAX;
+                if (i == 4) bad.periods = ART_AUDIO_PERIODS + 1;
+                if (i == 5) bad.periods = 8, bad.frames = 4096;  // more than its memory
+                if (i == 6) bad.format.channels = UINT16_MAX;
+                require(!mdr_audio_start(&audio, MDR_AUDIO_SPEAKER, &bad) && !mdr_audio_busy(&audio));
+            }
+            result(1);
         } else if (op == 's') {
             printf("= %x %x %x %x", mdr_adsp_running(&service), service.starts, service.failures, service.strays);
             for (const char *c = service.reason; *c; ++c) printf(" %x", (uint8_t)*c);
@@ -273,6 +420,7 @@ int main(void)
             fflush(stdout);
         } else abort();
     }
+    for (unsigned i = 0; i < MDR_AUDIO_ROUTES; ++i) free(audio_owner.memory[i].samples);
     for (unsigned i = 0; i < ART_ADSP_PARTS; ++i) {
         for (unsigned k = 0; k <= FILES; ++k) free(files[i][k]);
         if (owner.parts[i].metadata) ASAN_UNPOISON_MEMORY_REGION(owner.parts[i].metadata, owner.parts[i].page_bytes);

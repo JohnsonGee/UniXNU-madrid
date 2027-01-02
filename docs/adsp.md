@@ -16,6 +16,8 @@ mdr_adsp_send(&service, user, session, message, bytes);
 mdr_adsp_close(&service);             // 返回 false 就再调用一次，返回 true 后内存才能收回
 ```
 
+要播放或录音，就在 `owner.audio` 里放一个[音频服务](audio.md)，不需要时留空。
+
 所有调用都在同一个线程里。一次启动或停止可能超过 5 秒，不能放在中断或共用的工作队列里。
 
 ## 启动和停止
@@ -61,7 +63,7 @@ mdr_adsp_close(&service);             // 返回 false 就再调用一次，返�
 - **保留区的地址。** 它们在原厂设备树里，还没有导入 [stock.dtsi](../dts/stock.dtsi)，要在有原厂文件的电脑上运行 [import_stock.py](../tools/import_stock.py)。
 - **固件文件。** 它们在手机的固件分区里，要先能读存储（S3）。仓库不包含固件。
 - **IOKit 一侧。** 线程、看门狗中断、临时映射保留区。`owner` 里的 `load` 每次返回前必须撤销映射，因为 ADSP 启动后再访问会出错。
-- **具体的服务。** 音频是 A2.1，传感器是 A3.1，见[任务清单](roadmap.md)。
+- **具体的服务。** [播放和录音](audio.md)已经接上，但还不知道手机用哪些接口。传感器是 A3.1，见[任务清单](roadmap.md)。
 
 ## 怎样验证
 
