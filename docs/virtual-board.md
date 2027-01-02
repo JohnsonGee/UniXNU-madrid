@@ -3,7 +3,7 @@
 
 # QEMU 虚拟板（K5）
 
-**预链接的 XNU 在本机的虚拟板上启动过，并匹配到 `MdrPeripherals`（QEMU）。** 那个内核是在 [Linux 上编译](linux-kernel.md#k2-到-k5-的结果)的。正式结果要用 macOS 运行机的内核，那里还没有通过，所以 [K5](roadmap.md) 的状态仍是「等待」。这一页说明虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。
+**K5 已通过：macOS 运行机编译的预链接 XNU 在虚拟板上启动，并匹配到 `MdrPeripherals`（QEMU）。** 见 [2027-01-02 的日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)（`2a3a5c0`，QEMU 10.0.13）。[Linux 上编译](linux-kernel.md#k2-到-k5-的结果)的内核结果相同。匹配之后的部分[还没有验证](#未知项)。这一页说明虚拟板的设备树、IOKit 匹配条件、GICv3 交接、XNU 的日志出口，以及[启动并判定的命令](#启动和判定)。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -157,13 +157,15 @@ iPhone 上由 iBoot 在 `/chosen` 写下面三项，缺一项就会 panic。它�
 
 ## 验证到哪一步
 
-| 项目 | 已在本机验证 | 还要在哪里验证 |
+macOS 运行机的内核[走完了下面每一项](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)。
+
+| 项目 | 已验证 | 还要在哪里验证 |
 | --- | --- | --- |
-| 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点。[macOS 构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200)已编译并链接含补丁的原生内核。Linux 编译的预链接内核匹配成功 | macOS 运行机的内核 |
+| 匹配条件 | 补丁能在固定的 XNU 和 UniXNU 全部补丁之后应用。条件只选中虚拟板的节点，不选中发布树的任何节点。[macOS 构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200)已编译并链接含补丁的原生内核。Linux 编译的预链接内核匹配成功 | 无 |
 | GICv3 | 直接加载的客体在 GICv3 上收到 INTID 27。经过 UEFI 和 DarwinBoot 的 `Handoff.test_handoff_gicv3` 也通过，用的是虚拟板的设备树。[Firmware 工作流](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435251)结果相同 | 无 |
-| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。Linux 编译的预链接内核从串口写出完整日志 | macOS 运行机的内核 |
-| 时基 | 固件、交接客体、自造的内核和 Linux 编译的预链接内核都在 19.2 MHz 下运行 | macOS 运行机的内核 |
-| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确。Linux 编译的预链接内核得到退出码 0 | macOS 运行机：整条命令。固件已在 Intel 运行机上编出 |
+| 日志出口 | XNU 的串口驱动在 QEMU 里写出文字，补丁已在同一次 macOS 构建中编译。Linux 编译的预链接内核从串口写出完整日志 | 无 |
+| 时基 | 固件、交接客体、自造的内核和 Linux 编译的预链接内核都在 19.2 MHz 下运行 | 无 |
+| 启动命令 | 自造的内核经过预链接、`prelink_check.py`、UEFI 和 DarwinBoot，成功和各种失败的退出码都正确。Linux 编译的预链接内核得到退出码 0 | 无 |
 
 以后为 `MdrBattery` 添加匹配条件时必须写明 `madrid-charger`。缺少名称时，它会匹配任意平台设备并访问寄存器，因为它自己不核对机型。
 
@@ -214,7 +216,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 内核不能离开构建它的机器，所以 K5 和 K2、K4 在同一个 job 里完成，固件也在那里构建。**内核、固件和载荷都不上传，也不缓存。** 步骤在 [iokit.yml](../.github/workflows/iokit.yml) 里。
 
-[2027-01-02 的第一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53212152373/job/164783289866)（`macos-26-intel`，macOS 26.7.3，`669982d`）编出了工具和固件，`test_virtual_board` 的 11 项在真实的 QEMU 里通过。`test_kernel_boot` 有 8 项因缺 `fdtput` 被跳过，job 就此停下。**启动命令还没有在 macOS 上运行过**，Apple 芯片的运行机也没有排到。
+[2027-01-02 的第一次运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53212152373/job/164783289866)（`macos-26-intel`，macOS 26.7.3，`669982d`）编出了工具和固件，`test_virtual_board` 的 11 项在真实的 QEMU 里通过。`test_kernel_boot` 有 8 项因缺 `fdtput` 被跳过，job 就此停下。补上 `fdtput` 后，[`2a3a5c0` 的运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)走完了全部步骤。Apple 芯片的运行机还没有排到。
 
 `macos-26-intel` 和 `macos-26`（Apple 芯片）做同样的步骤。GitHub 的 Apple 芯片运行机常常排不到，所以以 Intel 的结果为准，不必等另一台。
 
@@ -298,8 +300,7 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 
 ## 未知项
 
-- **Apple clang 编译的内核**是否走到同一个位置。上面的结果都来自 Linux 编译的内核，两者的机器码不同。
 - **IOKit 匹配之后的部分。** 虚拟板没有磁盘，内核等根设备 60 秒后 panic。根设备、用户态和触控以外的驱动都没有验证。
-- **运行机的负载**会不会超过放大后的[计时上限](#计时上限)。本机在 10 个编译任务同时运行时通过。
+- **运行机的负载**会不会超过放大后的[计时上限](#计时上限)。本机在 10 个编译任务同时运行时通过，Intel 运行机上通过一次。
 
 不要使用启动参数 `platform-stage` 和 `platform-panic`。`ArmDTPlatform` 会用 `smc` 复位，这台虚拟机的 PSCI 只接受 `hvc`。测试结束时直接停止 QEMU。
