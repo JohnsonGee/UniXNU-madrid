@@ -35,6 +35,7 @@
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用合成布局[生成并回读 Apple 设备树](docs/boot-layout.md) | 确认 DRAM 范围、动态分配结果和帧缓冲 |
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断 | 在 QEMU 中给 XNU 加上磁盘 |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 用真正的镜像和虚拟机日志复验 |
+| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置 | 拆开范围表和切换凭据（S5.3），编写安装工具 |
 | 显示、音频、传感器、基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
 | 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全；[预链接后在 QEMU 中启动](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)，匹配到板级服务 | 生成临时启动镜像（B3），在 QEMU 中[挂载系统卷](docs/roadmap.md#m3-存储与系统启动)（S4.1） |
 
