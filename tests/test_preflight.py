@@ -70,16 +70,17 @@ class Preflight(unittest.TestCase):
         return [f"{group}.{key}" for group, entries in self.record.items() for key in entries]
 
     def test_the_image_without_a_kernel_comes_first(self):
-        """A kernel may only start on a phone that showed one of the signs. The image that looks for them needs none."""
-        for bytes_of_kernel, found in ((0, 0), (1, 1)):
+        """A kernel may only start on a phone that showed text. The image that looks for it needs none."""
+        for bytes_of_kernel, signs, found in ((0, "not tried", 0), (1, "not tried", 1), (1, "restart", 1),
+                                              (1, "restart, log", 0), (1, "screen", 0)):
             head = made.RECORD.pack(b"MDRPHONE", 2, 0, 0, bytes_of_kernel, *[0] * 6, 60, 0)
             data = made.image(code=made.kernel(firmware=made.shim(made.volume(), record=head)))
             (self.folder / "boot.img").write_bytes(data)
             self.record["image"]["sha256"] = hashlib.sha256(data).hexdigest()
-            self.record["exit"]["signs"] = "not tried"
-            with self.subTest(bytes_of_kernel):
+            self.record["exit"]["signs"] = signs
+            with self.subTest(bytes_of_kernel, signs=signs):
                 self.assertEqual(len(self.problems()), found, self.problems())
-                self.assertEqual("exit.signs has to say what the image without a kernel showed" in
+                self.assertEqual("exit.signs has to have screen or log, seen on this phone" in
                                  " ".join(self.problems()), bool(found))
 
     def test_image_from_a_made_up_layout(self):
@@ -135,7 +136,7 @@ class Preflight(unittest.TestCase):
                 ("recovery.package_release", "OS4.0.36.0.XEOCNXM"),
                 ("exit.forced_restart", False),
                 ("exit.minutes", 0, 31, "5"),
-                ("exit.signs", "nothing", "screen and log", "screen,", "", "not tried"),
+                ("exit.signs", "nothing", "screen and log", "screen,", "", "not tried", "restart"),
                 ("image.sha256", "0" * 64, "A" * 64),
                 ("backup.before_sha256", "0" * 64),
                 ("recovery.package_sha256", "0" * 64)):

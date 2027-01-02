@@ -72,8 +72,8 @@ def rules(device, release, today):
         "recovery.package_release": (lambda value: value == release, f"has to be {release}, like the phone"),
         "exit.forced_restart": (yes, "has to be true. Try the keys before the test"),
         "exit.minutes": (number(1, 30), "has to be a number from 1 to 30"),
-        "exit.signs": (shape(f"{NOTHING}|{SIGN}(, {SIGN})*"), f"has to be '{NOTHING}', or one or more of screen, log and "
-                       "restart, such as 'screen, restart'"),
+        "exit.signs": (shape(f"{NOTHING}|{SIGN}(, {SIGN})*"), f"has to be '{NOTHING}', or one or more of screen, log "
+                       "and restart, such as 'screen, restart'"),
     }
 
 
@@ -127,9 +127,10 @@ def problems(record, folder, today, board, release):
                 found = check(path.read_bytes(), board, fields["image.partition_bytes"])
                 if SYNTHETIC in found["cmdline"].split():
                     wrong[name] = "was made for a test on the computer, from a made-up memory layout"
-                if not found["probe"] and fields.get("exit.signs") == NOTHING:
-                    wrong["exit.signs"] = ("has to say what the image without a kernel showed on this phone. Start that one "
-                                           "first. Without any sign nobody can tell why a kernel stops")
+                if not found["probe"] and not {"screen", "log"} & set(str(fields.get("exit.signs")).split(", ")):
+                    wrong.setdefault("exit.signs", "has to have screen or log, seen on this phone with the image "
+                                     "without a kernel. Start that one first. A restart alone does not tell why a "
+                                     "kernel stops")
             elif name == "backup.before" and not {"slots.current", "slots.after_failure"} & wrong.keys():
                 found = after_failure(path.read_bytes(), fields["slots.current"])
                 if fields["slots.after_failure"] != found:

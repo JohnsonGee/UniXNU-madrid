@@ -66,6 +66,42 @@ class StopTest(unittest.TestCase):
         self.assertFalse(unroll(before["a log with a wrong head"])[1])
         self.assertNotEqual(before["no log yet"][:4], struct.pack("<I", tool.MAGIC))
 
+    def test_screen(self):
+        """The letters are read from the picture in the order of the lines, and have to name the stop."""
+        font = b"".join(bytes([code]) * 16 if code > 32 else bytes(16) for code in range(256))
+        width, height, columns = 1208, 2624, 48
+
+        def picture(rows):
+            pixels = bytearray(3 * width * height)
+            for number, text in enumerate(rows):
+                for column, letter in enumerate(text):
+                    for y in range(height - (27 - number) * 48, height - (26 - number) * 48):
+                        for dot in range(8):
+                            if ord(letter) >> dot & 1 and letter != " ":
+                                at = 3 * (width * y + 24 * (column + 1) + 3 * dot)
+                                pixels[at:at + 9] = b"\xff" * 9
+            return tool.letters((width, height, bytes(pixels)), font)
+
+        case = tool.Case("", "XNU fixups", tool.EARLY, "_f")
+        failure = case.failure.format(at=AT)
+        rows = [STOPPED[at:at + columns] for at in range(0, len(STOPPED), columns)]
+        rest = ["MADRID: XNU mmu", "MADRID: XNU fixups"]
+        # The newest lines are at the top, behind the empty one is the oldest.
+        lines = picture(rows + [""] + ["old"] * (26 - len(rows) - 3) + rest)
+        self.assertEqual(lines[-3:], [*rest, STOPPED])
+        tool.look(lines, case, failure)
+        for wrong in (lines[:-1], lines[:-2], [], [*lines[:-2], STOPPED]):
+            with self.assertRaises(ValueError):
+                tool.look(wrong, case, failure)
+        # A long panic has filled the screen. What came before it is gone.
+        case = tool.Case("", "kernel", tool.PANIC, "_f")
+        rows = [PANIC[at:at + columns] for at in range(0, len(PANIC), columns)]
+        lines = picture(["more", "", "more", *rows] + ["x"] * (23 - len(rows)))
+        self.assertEqual(lines[0], PANIC)
+        tool.look(lines, case, case.failure.format(at=AT))
+        with self.assertRaises(ValueError):
+            tool.look(lines[1:], case, case.failure.format(at=AT))
+
     def test_changed(self):
         data = bytes(range(32))
         self.assertEqual(tool.changed(data, 8, tool.LOOP), data[:8] + b"\0\0\0\x14" + data[12:])

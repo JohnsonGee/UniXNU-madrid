@@ -3,8 +3,9 @@ else would tell why a kernel stopped before it has a screen. There are two ways,
 
 - A copy of the console in memory that outlives a warm restart, where /chosen/ram-log of the Apple device tree says.
   The format is that of the console in ramoops, which Android shows after the next start.
-- The same text in large letters on the lower half of the screen that the boot loader left on, until XNU has its own
-  console there.
+- The same text in large letters on the lower half of the screen that the boot loader left on, until XNU shows its own
+  console there. With a boot picture, which is what DarwinBoot asks for, it never does. A panic that is longer than the
+  screen keeps its beginning.
 
 Each stage of the early start writes a line, and an exception that no handler can take yet writes its address.
 
@@ -116,7 +117,7 @@ diff --git a/osfmk/arm64/ram_log.c b/osfmk/arm64/ram_log.c
 new file mode 100644
 --- /dev/null
 +++ b/osfmk/arm64/ram_log.c
-@@ -0,0 +1,489 @@
+@@ -0,0 +1,525 @@
 +/* SPDX-License-Identifier: MPL-2.0 */
 +/* Copyright (c) 2027, JohnsonGee */
 +
@@ -126,8 +127,8 @@ new file mode 100644
 + * - A copy of the console in memory that outlives a restart. The device tree names the place in /chosen/ram-log, as a
 + *   physical address and a size of 64 bits each. The format is the one in which Linux keeps its console for the next
 + *   start (fs/pstore/ram_core.c), and the firmware of the phone writes the same. A log that is there already goes on.
-+ * - The same text in large letters on the lower half of the screen that the boot loader left on, until the kernel has
-+ *   its own console there.
++ * - The same text in large letters on the lower half of the screen that the boot loader left on, until the kernel shows
++ *   its own console there. If a panic is longer than that, its beginning stays.
 + *
 + * ram_log_entry(), ram_log_map() and ram_log_trap() can run with the MMU off. All memory is device memory then, so they
 + * only make aligned accesses and take every address relative to the program counter.
@@ -137,6 +138,9 @@ new file mode 100644
 +
 +#include <arm64/proc_reg.h>
 +#include <arm64/ram_log.h>
++#if SCHED_HYGIENE_DEBUG
++#include <kern/cpu_data.h>
++#endif
 +#include <libkern/section_keywords.h>
 +#include <machine/atomic.h>
 +#include <machine/machine_routines.h>
@@ -179,7 +183,9 @@ new file mode 100644
 +	uint32_t stride;                /* in pixels */
 +	uint32_t scale;                 /* pixels for a dot of the font */
 +	uint32_t columns, rows;
-+	uint32_t column, row;           /* where the next character goes. The line below is always empty. */
++	uint32_t column, row;           /* where the next character goes. The line below is empty. */
++	uint32_t matched;               /* how many letters of "panic" the line begins with, more if it is another one */
++	uint32_t end;                   /* the row in which a panic begins, which is not drawn over. rows if there is none. */
 +	uint32_t colour;
 +} screen;
 +
@@ -272,9 +278,9 @@ new file mode 100644
 +}
 +
 +static void
-+blank(uint32_t row)
++blank(volatile uint32_t *pixels, uint32_t row)
 +{
-+	volatile uint32_t *const line = screen.pixels + (uint64_t)row * GLYPH_HEIGHT * screen.scale * screen.stride;
++	volatile uint32_t *const line = pixels + (uint64_t)row * GLYPH_HEIGHT * screen.scale * screen.stride;
 +
 +	for (uint32_t y = 0; y < GLYPH_HEIGHT * screen.scale; y++) {
 +		for (uint32_t x = 0; x < screen.columns * GLYPH_WIDTH * screen.scale; x++) {
@@ -290,19 +296,30 @@ new file mode 100644
 +}
 +
 +/* Scrolling would have to read the picture, which is slow. So the lines start again at the top, and a gap ends them. */
-+static void
-+begin_line(void)
++static bool
++begin_line(volatile uint32_t *pixels)
 +{
++	const uint32_t row = below(screen.row);
++
 +	screen.column = 0;
-+	screen.row = below(screen.row);
-+	screen.colour = WHITE;
-+	blank(below(screen.row));
++	screen.row = row;
++	if (row == screen.end) {
++		screen.pixels = NULL;   /* The reason of a panic is worth more than what follows. */
++		return false;
++	}
++	if (below(row) != screen.end) {
++		blank(pixels, below(row));
++	}
++	return true;
 +}
 +
 +static void
 +draw(const char *text, int size)
 +{
-+	if (screen.pixels == NULL) {
++	static const char word[] = "panic";
++	volatile uint32_t *const pixels = screen.pixels;
++
++	if (pixels == NULL) {
 +		return;
 +	}
 +	ram_log.busy = SCREEN;
@@ -310,21 +327,24 @@ new file mode 100644
 +		const uint8_t c = (uint8_t)text[i];
 +
 +		if (c == '\n') {
-+			begin_line();
++			screen.colour = WHITE;
++			screen.matched = 0;
++			if (!begin_line(pixels)) {
++				break;
++			}
 +			__builtin_arm_dsb(DSB_SY);
 +			continue;
 +		}
 +		if (c < ' ') {
 +			continue;
 +		}
-+		if (screen.column >= screen.columns) {
-+			const uint32_t colour = screen.colour;
-+			begin_line();
-+			screen.colour = colour;
++		if (screen.column >= screen.columns && !begin_line(pixels)) {
++			break;
 +		}
 +		/* Another processor can change these at any time. The result is a wrong picture then, but never a wrong place. */
 +		const uint32_t scale = screen.scale, row = screen.row, column = screen.column++ % screen.columns;
-+		volatile uint32_t *pixel = screen.pixels + (uint64_t)row * GLYPH_HEIGHT * scale * screen.stride +
++		const uint32_t matched = screen.matched;
++		volatile uint32_t *pixel = pixels + (uint64_t)row * GLYPH_HEIGHT * scale * screen.stride +
 +		    column * GLYPH_WIDTH * scale;
 +		for (uint32_t y = 0; y < GLYPH_HEIGHT * scale; y++, pixel += screen.stride) {
 +			const uint8_t dots = iso_font[c * GLYPH_HEIGHT + y / scale];
@@ -332,8 +352,24 @@ new file mode 100644
 +				pixel[x] = dots >> x / scale & 1 ? screen.colour : BLACK;
 +			}
 +		}
++		if (matched < sizeof(word) - 1) {
++			screen.matched = c == (uint8_t)word[matched] ? matched + 1 : sizeof(word);
++			if (screen.matched == sizeof(word) - 1 && screen.end == screen.rows) {
++				screen.end = row;
++			}
++		}
 +	}
 +	ram_log.busy = NOTHING;
++#if SCHED_HYGIENE_DEBUG
++	/*
++	 * A DEVELOPMENT kernel panics if interrupts or preemption were off for too long. Drawing can take longer than that,
++	 * which is no fault of the code that wanted to say something. kprintf() and vcputc() do the same.
++	 */
++	if (ram_log.shared && current_thread() != THREAD_NULL) {
++		ml_spin_debug_clear_self();
++		abandon_preemption_disable_measurement();
++	}
++#endif
 +}
 +
 +/* The lower half of the picture, without the round corners of the phone. Above it is what the firmware wrote. */
@@ -362,11 +398,12 @@ new file mode 100644
 +	screen.scale = scale;
 +	screen.columns = (uint32_t)width / (GLYPH_WIDTH * scale) - 2;
 +	screen.rows = (uint32_t)rows;
++	screen.end = screen.rows;
 +	screen.colour = WHITE;
 +	screen.pixels = (volatile uint32_t *)top;
 +	ram_log.busy = SCREEN;
 +	for (uint32_t row = 0; row < screen.rows; row++) {
-+		blank(row);
++		blank(screen.pixels, row);
 +	}
 +	ram_log.busy = NOTHING;
 +}
@@ -633,7 +670,7 @@ new file mode 100644
 +/* Use a mapping of the kernel from now on, on all processors. */
 +void ram_log_open(void);
 +
-+/* The kernel has its own console on the screen now. */
++/* The kernel shows its own console on the screen from now on. With a boot picture it never does. */
 +void ram_log_screen_off(void);
 +
 +void ram_log_write(const char *text, int size);
@@ -785,16 +822,18 @@ diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
  
  #include "iso_font.c"
  #if defined(XNU_TARGET_OS_OSX)
-@@ -2945,6 +2948,9 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
- 		if (gc_acquired) {
- 			break;
- 		}
-+#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
-+		ram_log_screen_off();
-+#endif
+@@ -348,6 +351,11 @@ gc_enable( boolean_t enable )
+ 	uint32_t buffer_rows = 0;
+ 	uint32_t buffer_size = 0;
  
- 		vc_progress_options = vc_user_options;
- 		bzero(&vc_user_options, sizeof(vc_user_options));
++#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
++	if (enable) {
++		ram_log_screen_off();
++	}
++#endif
+ 	if (enable == FALSE) {
+ 		// only disable console output if it goes to the graphics console
+ 		if (console_is_serial() == FALSE) {
 diff --git a/osfmk/kern/printf.c b/osfmk/kern/printf.c
 --- a/osfmk/kern/printf.c
 +++ b/osfmk/kern/printf.c

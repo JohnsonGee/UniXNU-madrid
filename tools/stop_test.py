@@ -11,8 +11,9 @@ or an endless loop instead of its first instruction, from the first page tables 
 name the last stage and the function. Other cases have a CPU with a clock that XNU refuses, a log that is damaged or
 full before the start, and a restart in the middle. The last one compares the log in memory with the serial port.
 
-The phone has no serial port, so the verdicts come from the memory of the machine alone. Until XNU has its own console,
-the last stage and the failure have to be on the screen as well, in the letters of patches/xnu/ram-log.patch.
+The phone has no serial port, so the verdicts come from the memory of the machine alone. The last stage and
+the failure have to be on the screen as well, in the letters of patches/xnu/ram-log.patch. Once XNU writes more than the
+screen can hold, the failure is enough.
 
 Exit status: 0 every stop was found, 1 one was not, 3 nothing was started.
 """
@@ -31,6 +32,7 @@ import time
 
 import kernel_boot
 import prelink_check
+from boot_layout import encode_adt, read_adt
 from boot_log import ENTRY, KERNEL, MAGIC, NAMES, RING, boots, clean, cut, redact, unroll
 from qemu import FIRMWARE, Machine, Stopped
 from tree import require
@@ -56,6 +58,7 @@ class Case:
     clock: int = 0
     args: str = ""
     before: bytes = b""                     # what is in the memory of the log before the first start
+    log: bool = True                        # if the device tree has a place for the log. If not, the screen is read.
 
 
 def ring(text, after=None, size=None, magic=MAGIC):
@@ -79,6 +82,8 @@ def cases():
         Case("the serial port", "XNU memory", PANIC, "_serial_init"),
         Case("the virtual memory", "kernel", PANIC, "_vm_mem_bootstrap"),
         Case("the first thread", "kernel", PANIC, "_kernel_bootstrap_thread"),
+        # XNU has taken the screen by now and shows nothing of its own there.
+        Case("the user space", "kernel", PANIC, "_bsd_init"),
         # This failed for real while the virtual board was made, see docs/virtual-board.md. The serial port was silent.
         Case("a clock of 1 GHz", "XNU thread", "panic: .* timeout exceeded", clock=10 ** 9,
              args=kernel_boot.ARGUMENTS.replace("ml-timeout-global-scale=100", "")),
@@ -86,6 +91,8 @@ def cases():
         Case("a log that is full", "XNU fixups", EARLY, "_cpu_data_init", before=ring(full, after=777)),
         Case("a log with a wrong head", "XNU fixups", EARLY, "_cpu_data_init", before=ring(noise, 1 << 31, 1 << 31)),
         Case("no log yet", "XNU fixups", EARLY, "_cpu_data_init", before=noise),
+        Case("no place for the log, before the page tables are on", "XNU entry", EARLY, "_ram_log_map", log=False),
+        Case("no place for the log, later", "XNU fixups", EARLY, "_cpu_data_init", log=False),
         Case("nothing, then a restart", "board")]
 
 
@@ -130,25 +137,29 @@ def letters(picture, font):
 
     def letter(row, column):
         top, left = height - (rows + 1 - row) * down, (column + 1) * across
-        dots = [[any(pixels[3 * ((top + y * scale) * width + left + x * scale):][:3]) for x in range(FONT[0])]
-                for y in range(FONT[1])]
-        return known.get(bytes(sum(dot << x for x, dot in enumerate(line)) for line in dots), "?")
+        # No colour of the text has a green of 0.
+        starts = [3 * ((top + y * scale) * width + left) + 1 for y in range(FONT[1])]
+        dots = [pixels[start:start + 3 * across:3 * scale] for start in starts]
+        return known.get(bytes(sum((dot != 0) << x for x, dot in enumerate(line)) for line in dots), "?")
 
     found = ["".join(letter(row, column) for column in range(columns)).rstrip() for row in range(rows)]
-    # An empty line follows the newest one. A long line goes on in the next row.
-    gap = next((row for row in range(rows) if not found[row] and found[row - 1]), 0)
-    return "".join(line if len(line) == columns else line + "\n" for line in found[gap:] + found[:gap]).splitlines()
+    # A panic stays when the screen is full. Otherwise an empty line follows the newest one. A long line goes on in the
+    # next row.
+    first = next((row for row in range(rows) if found[row].startswith("panic(")), None)
+    if first is None:
+        first = next((row for row in range(rows) if not found[row] and found[row - 1]), 0)
+    return "".join(line if len(line) == columns else line + "\n" for line in found[first:] + found[:first]).splitlines()
 
 
-def look(machine, font, case, failure):
-    """What the log has must be on the screen, until the console of XNU replaces it."""
-    lines = letters(machine.picture(), font)
+def look(lines, case, failure):
+    """What the log says about the stop must be on the screen."""
     last = (boots(lines) or [None])[-1]
-    require(last and last.stage == case.stage and bool(last.failure) == bool(failure) and
-            re.search(failure, last.failure), "the screen does not show the stop, but: " + " | ".join(lines[-12:]))
+    require(last and (last.stage == case.stage or NAMES.index(case.stage) >= KERNEL) and
+            bool(last.failure) == bool(failure) and re.search(failure, last.failure),
+            "the screen does not show the stop, but: " + " | ".join(lines[-12:]))
 
 
-def follow(machine, done, seconds):
+def follow(machine, done, seconds, read=read):
     """Read the log in memory until done() says so. It gets the lines and how long nothing was added."""
     start = since = time.monotonic()
     last = []
@@ -191,21 +202,30 @@ def start(case, found, inputs, image):
     if case.function:
         address, offset = function(image, case.function)
         data, failure = changed(data, offset, case.code), failure and failure.format(at=address)
-    cpu = kernel_boot.cpu(inputs["tree"])
+    tree = inputs["tree"]
+    if not case.log:
+        nodes = read_adt(tree)
+        del nodes["/chosen"]["ram-log"]
+        tree = encode_adt(nodes)
+    cpu = kernel_boot.cpu(tree)
     if case.clock:
         cpu = re.sub(r"cntfrq=\d+", f"cntfrq={case.clock}", cpu)
     with tempfile.TemporaryDirectory(prefix="l0.") as scratch:
         folder = Path(scratch)
-        disk = kernel_boot.payload(folder, data, inputs["tree"], case.args or found.args)
+        disk = kernel_boot.payload(folder, data, tree, case.args or found.args)
         machine = Machine(found.firmware, initrd=disk, gic=kernel_boot.GIC, cpu=cpu)
         if case.before:
             (folder / "log").write_bytes(case.before)
             machine.command += ["-device", f"loader,file={folder / 'log'},addr={BASE:#x},force-raw=on"]
         with machine:
             try:
-                lines = follow(machine, expected(case, failure), found.seconds)
-                if ENTRY <= NAMES.index(case.stage) < KERNEL:
-                    look(machine, inputs["font"], case, failure)
+                def screen(machine):
+                    return letters(machine.picture(), inputs["font"])
+
+                lines = follow(machine, expected(case, failure), found.seconds, read if case.log else screen)
+                if case.function or case.failure:
+                    look(screen(machine), case, failure)
+                require(case.log or not any(memory(machine)), "XNU wrote a log that nobody asked for")
                 if not case.function and not case.failure:
                     compare(machine, lines)
                     # The memory outlives a restart, and so the log goes on.

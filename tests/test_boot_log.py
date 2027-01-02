@@ -139,6 +139,11 @@ class Damage(unittest.TestCase):
             self.assertEqual(unroll(ring(after, size, text)), (text, False))
         for data in (b"", b"DBG", b"DBGC", ring(1, 2, b"")[:11], ring(40, 40, text, magic=1), text):
             self.assertEqual(unroll(data), (data, True))
+        # The copies that Xiaomi's Android keeps have a line of their own in front.
+        for line in (b"Dump occured at 2027-01-02 12:00:00\n", b"Dump occurred at 1\r\n"):
+            self.assertEqual(unroll(line + ring(40, 100, text)), (text[40:] + text[:40], True))
+            self.assertEqual(unroll(line + text), (line + text, True))
+            self.assertEqual(unroll(line * 2 + ring(40, 100, text)), (line * 2 + ring(40, 100, text), True))
         chance = random.Random(18)
         for _ in range(2000):
             data = ring(chance.choice((chance.randrange(110), chance.randrange(1 << 32))),

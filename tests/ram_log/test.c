@@ -359,27 +359,29 @@ test_map(void)
 #define TOP     (HEIGHT - 27 * 48)
 
 static char shown[ROWS][COLUMNS + 1];
-static int  line, column;
+static int  line, column, end;   /* A panic that begins in the row "end" stays. */
+static bool full;
 
 static void
 next_line(void)
 {
 	line = (line + 1) % ROWS;
 	column = 0;
-	memset(shown[(line + 1) % ROWS], ' ', COLUMNS);
+	full = line == end;
+	if (!full && (line + 1) % ROWS != end) {
+		memset(shown[(line + 1) % ROWS], ' ', COLUMNS);
+	}
 }
 
 /* What has to be on the screen after this text */
 static void
 show(const char *text)
 {
-	for (; *text != 0; text++) {
-		if (*text == '\n') {
+	for (; *text != 0 && !full; text++) {
+		if (*text == '\n' || column == COLUMNS) {
 			next_line();
-		} else {
-			if (column == COLUMNS) {
-				next_line();
-			}
+		}
+		if (*text != '\n' && !full) {
 			shown[line][column++] = *text;
 		}
 	}
@@ -416,6 +418,8 @@ screen_on(void)
 	memset(picture, 0xa5, HEIGHT * STRIDE);
 	memset(shown, ' ', sizeof(shown));
 	line = column = 0;
+	end = -1;
+	full = false;
 }
 
 /* The same text as in the log is on the lower half of the screen, and nothing else of the picture changes. */
@@ -458,6 +462,42 @@ test_screen(void)
 		ram_log_screen_off();
 		ram_log_write("text\n", 5);
 		see();
+	}
+	put((uint64_t)place, SIZE);
+}
+
+/* A long panic ends when the screen is full, so that its reason stays there. The log goes on. */
+static void
+test_panic(void)
+{
+	static const char *const first[] = {"panic(cpu 0 caller 0x1): the reason", "panic"};
+	char text[80];
+
+	for (size_t kind = 0; kind < LENGTH(first); kind++) {
+		put((uint64_t)place, SIZE);
+		memset(place, 0, SIZE);
+		screen_on();
+		start();
+		show("MADRID: XNU entry\n");
+		/* None of these is one. */
+		for (int i = 0; i < 40; i++) {
+			const char *const other[] = {"no panic\n", "pani\n", "\n", "Panic\n", " panic\n", "papanic\n"};
+			ram_log_write(other[i % LENGTH(other)], (int)strlen(other[i % LENGTH(other)]));
+			show(other[i % LENGTH(other)]);
+		}
+		for (const char *c = first[kind]; *c != 0; c++) {
+			ram_log_write(c, 1);
+		}
+		show(first[kind]);
+		end = line;
+		for (int i = 0; i < 40; i++) {
+			const int size = snprintf(text, sizeof(text), "\npanic again %d %.*s", i, (int)chance(60),
+			    "000000000000000000000000000000000000000000000000000000000000");
+			ram_log_write(text, size);
+			show(text);
+			see();
+		}
+		check(full && screen.pixels == NULL && now().next > 40 * 14);
 	}
 	put((uint64_t)place, SIZE);
 }
@@ -708,6 +748,7 @@ main(int argc, char **argv)
 	test_trap();
 	test_processors();
 	test_screen();
+	test_panic();
 	test_other_screens();
 	test_map_screen();
 	test_trap_inside();
