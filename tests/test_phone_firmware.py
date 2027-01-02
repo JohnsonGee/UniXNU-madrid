@@ -91,13 +91,16 @@ class Phone(unittest.TestCase):
         holes = [(0x80000000, 0xe00000), (0x89e00000, 0x1000000), (phone.LOG + phone.LOG_BYTES, 0x100000),
                  (0xc4700000, 0x1000), (0xd7800000, 0x400000), (0xff800000, 0x800000),
                  (phone.SCREEN + phone.STRIDE * phone.SIZE[1], phone.SCREEN_BYTES - phone.STRIDE * phone.SIZE[1])]
-        with self.machine(self.firmware_only()) as machine:
+        # The boot loader of the phone also writes an entry without a size, and one that begins inside a page.
+        banks = phone.MEMORY + ", <0 0xbb000000 0 0>, <0 0xbb000800 0 0x2800>"
+        with self.machine(self.firmware_only(), phone.source(memory=banks)) as machine:
             self.assertEqual(machine.end(), "guest-shutdown")
             for base, size in holes:
                 with self.subTest(hex(base)):
                     self.assertFalse(any(machine.memory(base, size)))
             self.assertEqual(self.ranges(machine), {
                 (0x80e00000, 0x82488000), (0x82489000, 0x82e60000), (0x83060000, 0x89e00000), (0x8ae00000, 0xba000000),
+                (0xbb001000, 0xbb003000),
                 (0xc0000000, 0xc4700000), (0xc4701000, 0xd7800000), (0xd7c00000, 0xf8c60000), (0xfb760000, 0xff800000),
                 (0x100000000, 0x140000000)})
 

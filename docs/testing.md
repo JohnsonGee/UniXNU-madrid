@@ -25,6 +25,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
 - **安装前检查**（`install_check`）：用合成的分区表和数值判断[能不能安装、能装多大](install.md#安装前检查i11)。每个条件单独不满足、读不到或相互矛盾时都要拒绝，空间结果与另写的算法比较。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
+- **双屏显示**（`display`）：对照设备树核对[两屏的模式](display.md)；两块模拟面板从同一块内存读帧，检查行距、范围、回收时机，以及一屏出错时另一屏的画面不变。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
 - **手机镜像**（`phone_image`）：用自造的固件、内核和布局[生成启动镜像](phone-image.md)，按格式说明逐个字段回读，检查容量上限和各种拒绝条件。

@@ -26,6 +26,24 @@ struct MdrScreen {
 };
 const struct MdrScreen *mdr_screen(unsigned connector);  // NULL for any other number
 
+// Link and timing of a panel. Both keep the picture themselves and take whole frames in compressed form, one byte for
+// each pixel. The modes of a panel differ in nothing but their rate.
+enum { MDR_MODES = 5 };
+struct MdrSync {
+    uint16_t front, back, pulse;
+};
+struct MdrPanel {
+    uint8_t link, lanes;        // number of the DSI controller, lanes in use
+    uint32_t lane_hz;           // bits in a second on one lane
+    uint32_t transfer_us;       // time in which a frame is sent
+    uint8_t dsc_version;        // 0x11 is 1.1
+    uint16_t slice_width, slice_height;
+    uint8_t slices;             // in a packet, which holds one line
+    struct MdrSync across, down;
+    uint8_t hz[MDR_MODES];      // the highest first
+};
+const struct MdrPanel *mdr_panel(unsigned connector);  // NULL for any other number
+
 // The chips behind ChipBus.h: three speaker amplifiers, then the driver of the haptic motor
 enum { MDR_CHIPS = 4 };
 struct MdrChip {

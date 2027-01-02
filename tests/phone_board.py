@@ -4,7 +4,7 @@
 """A virtual machine that is started like the phone, for the firmware of the phone.
 
 The image, the screen and the log are at the addresses of OS4.0.37.0.XEOCNXM. The banks of memory and most holes in
-them are made up, because nobody has read those of the phone yet. A few instructions stand in for the boot loader.
+them are made up. A few instructions stand in for the boot loader.
 Timer, interrupt controller and processor are those of QEMU. The firmware gets no serial port and no graphics device:
 its log and its picture are read from the memory of the machine.
 """

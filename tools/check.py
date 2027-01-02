@@ -28,8 +28,9 @@ SOURCES = (".c", ".cpp", ".h", ".inc", ".S", ".py", ".dts", ".dtsi", ".toml", ".
 BINARIES = (".mbn", ".mdt", ".elf", ".img", ".ko", ".dtb", ".fw", ".bin", ".dmg", ".im4p", ".a", ".o")
 # A folder of package/ may include the folders that it is built on. Kits and UniXNU are open to all.
 BUILT_ON = {"board": set(), "power": {"board"}, "links": {"board", "power"}, "touch": {"board", "power"},
-            "charging": {"board", "power"}, "remote": {"board", "power"}, "uefi": set(), "install": {"links"},
-            "iokit": {"board", "power", "links", "touch", "charging", "remote"}}
+            "charging": {"board", "power"}, "uefi": set(), "install": {"links"}, "display": {"board"},
+            "remote": {"board", "power"},
+            "iokit": {"board", "power", "links", "touch", "charging", "display", "remote"}}
 
 
 def source_rules():
