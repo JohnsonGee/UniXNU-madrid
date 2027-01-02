@@ -40,7 +40,7 @@ python3 tools/check.py virtual_board kernel_boot
 | GICv3 | `0x8000000` 起 64 KiB，`0x80a0000` 起 `0xf60000` | ArmCpu 读取 `/arm-io/intc` |
 | 虚拟计时器 | PPI 11，即 INTID 27 | ArmCpu 只启用这一个计时器中断 |
 | 串口 | PL011，`0x9000000`，SPI 1，24 MHz | 节点导出为 `uart0`，是 [XNU 的日志出口](#日志出口) |
-| UFS | PCI 功能 00:01.0，配置空间 `0x4010008000`，寄存器放在 `0x10000000` | 只在给出 `--disk` 时存在，由 [MdrVirtualStorage](system-volume.md#内核里的改动) 使用 |
+| UFS | PCI 功能 00:01.0，配置空间 `0x4010008000`，寄存器放在 `0x10000000` | 只在给出 `--disk` 时存在。第 0 个逻辑单元是系统盘，只读；第 1 个是 `--data` 的数据盘。由 [MdrVirtualStorage](system-volume.md#内核里的改动) 使用 |
 
 **K5 必须用 GICv3。** 固定版本的 ArmCpu 只接受 `compatible` 为 `arm,gic-v3` 的控制器，并使用虚拟计时器。B1 的记录是 GICv2 和物理计时器 PPI 30，不能说明这条路径。[交接客体](../tests/handoff/Mmu.c)因此会识别 GICv3，并在上面用虚拟计时器等到 INTID 27，成功时写 `B1: TIMER IRQ 27 GICV3 OK`。GICv2 的用例和输出不变。
 
@@ -197,7 +197,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
 2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
-3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过，再给 `--roots` 时还要启动 `launchd`。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过，再给 `--roots` 和[数据盘](data-volume.md) `--data` 时，还要让 `launchd` 走完开机任务。
 4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
 | 退出码 | 含义 |
@@ -309,7 +309,7 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 
 ## 未知项
 
-- **`launchd` 开机任务之后的部分。** 原厂的 `launchd` 已[从虚拟磁盘启动](system-volume.md)，在需要数据卷的地方停下。之后的用户态和触控以外的驱动都没有验证。
+- **`launchd` 开机任务之后的部分。** 原厂的 `launchd` 已[从虚拟磁盘启动](system-volume.md)，有[数据卷](data-volume.md)时走完开机任务，然后自己退出。之后的用户态和触控以外的驱动都没有验证。
 - **运行机的负载**会不会超过放大后的[计时上限](#计时上限)。本机在 10 个编译任务同时运行时通过，Intel 运行机上通过一次。
 
 ## 改动内核时要知道的

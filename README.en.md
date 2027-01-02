@@ -16,7 +16,7 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 
 - **K4 has passed.** The kernel and the system components of V57AP [prelink on macOS](docs/prelink-check.md) without a gap.
 - **K5 has passed.** The same kernel [starts in QEMU](docs/virtual-board.md), enters IOKit and matches the board services. Both passed in [one run](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511).
-- **The current stage is [M3, storage and system start](docs/roadmap.md#m3-存储与系统启动).** S4 has passed: in QEMU, the kernel authenticates the system volume of iOS 27.0.1 on a virtual disk, mounts it read-only and [starts its original `launchd`](docs/system-volume.md). That runs more than twenty boot tasks and then stops, because there is no data volume. Next is S5, a data volume that can be written safely.
+- **The current stage is [M3, storage and system start](docs/roadmap.md#m3-存储与系统启动).** S4 has passed: in QEMU, the kernel authenticates the system volume of iOS 27.0.1 on a virtual disk, mounts it read-only and [starts its original `launchd`](docs/system-volume.md). S5 has passed too: `launchd` goes through all of its boot tasks with a [data volume that can be written](docs/data-volume.md), and what was confirmed is still there after the power was cut at random points and after the volume ran full. What is left, S3 and S6, needs a test device.
 - **The start on a phone in M2 has not been done.** It needs a test device.
 
 `main` often takes in work in progress. It has to build and pass the tests first, which does not mean that a feature is finished. The status above and the [checklist](docs/roadmap.md) say what is.
@@ -26,7 +26,7 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 | Supplies, clocks, pins | One table runs 39 hardware blocks in order, checked against the vendor device tree | Verify sleep |
 | Touch on both screens | Power, ten-finger reports, restart after errors; HID publication, retries and reopening with simulated IOKit; [51 thunks match IOHIDFamily of V57AP](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53189435200/job/164711134272) | Verify in a kernel that contacts arrive, calibrate on a phone |
 | Battery and charging | Gauge readings. The 40 charging modules of the vendor complete a 100 W charge in an emulator | Verification on a phone |
-| Storage | Controller start, takeover of the firmware's link, read requests, [partition tables, a read-only block device and a disk in a file of the data partition](docs/storage.md) checked on made-up data, [system volume authenticated and `launchd` started](docs/system-volume.md) in QEMU | A data volume that can be written |
+| Storage | Controller start, takeover of the firmware's link, read requests, [partition tables, a read-only block device and a disk in a file of the data partition](docs/storage.md) checked on made-up data, [system volume authenticated and `launchd` started](docs/system-volume.md) in QEMU, with a [writable data volume that survives losses of power](docs/data-volume.md) | Compare capacity and partition table with a phone (S3) |
 | USB, PCIe | Controller start | Drivers of iOS, Wi-Fi firmware |
 | Cameras | Power sequences of all four, RAW capture | Sensor settings, image processing |
 | Amplifiers, haptics | Power and identification | Setup and audio path |
@@ -41,9 +41,9 @@ Updated 2027-01-02. [M1, the kernel and its boot environment](docs/roadmap.md#m1
 
 The [deployment checklist](docs/roadmap.md) lists prerequisites, repositories, test environments and acceptance criteria. Look for **可接** (ready), **等待** (blocked) or **已验** (verified in the stated environment). [Search open issues](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) by task ID before [claiming a task](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml).
 
-The current work is [S5: a data volume on disposable media](docs/roadmap.md#数据卷与断电保护). **T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
+**T1.1** (Goodix parser boundary tests) is a good first contribution and requires no phone or system components.
 
-Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage code can only read, and no vendor firmware is included.
+Every hardware node is disabled by default. Voltages outside the limits of the device tree are refused, the storage of the phone is read-only, as writing is locked and only the [disposable disk of the virtual board](docs/data-volume.md) unlocks it, and no vendor firmware is included.
 
 ```sh
 git clone https://github.com/JohnsonGee/UniXNU-madrid

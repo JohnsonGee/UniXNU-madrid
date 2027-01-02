@@ -7,8 +7,8 @@
 
 1. 系统卷以只读方式挂载为根卷（S4.1）。
 2. 每个读出的块都与[摘要树](#认证系统卷s4)比较，XNU 因此接受这个卷，再把 SystemOS 叠加在上面（S4）。
-3. 原厂的 `/sbin/launchd` 启动，依次执行 23 项开机任务，包括文件系统检查、挂载、数据保护和 FIPS 自检。
-4. 停在 `tzinit`。它要写时区数据，而这张盘没有数据卷。数据卷属于 [S5](roadmap.md#m3-存储与系统启动)。
+3. 原厂的 `/sbin/launchd` 启动，依次执行开机任务，包括文件系统检查、挂载、数据保护和 FIPS 自检。
+4. 有了[数据卷](data-volume.md)，它走完全部开机任务，最后一项是 `init-exclavekit`，然后自己退出，原因还不清楚。没有数据卷时停在要写时区数据的 `tzinit`。
 
 ```text
 QEMU 的 UFS ── VirtualUfs ── 请求队列 ── 分区表 ── 摘要树 ── MdrBlockDevice ── IOStorageFamily ── APFS ── 根卷
@@ -50,16 +50,23 @@ QEMU 的 UFS ── VirtualUfs ── 请求队列 ── 分区表 ── 摘�
 
    第一份有 3,825 项，第二份有 131 项。信任缓存列出 Apple 放进系统的程序，缺少时内核拒绝执行 `launchd`。
 
-4. 用 [K4](prelink-check.md) 的产物启动，指明哪个卷是根卷：
+4. 做一张[数据盘](data-volume.md#介质布局)，里面是新的数据卷：
+
+   ```sh
+   python3 tools/data_volume.py data.img 128 system.img
+   ```
+
+5. 用 [K4](prelink-check.md) 的产物启动，指明哪个卷是根卷：
 
    ```sh
    python3 tools/kernel_boot.py kernel.macho --report k4/report.json --firmware build/uefi/MADRID_QEMU.fd \
-     --disk system.img --root A2237493-68A2-454A-BC51-E8F295BE13DF --roots roots.json --trust-cache trust.bundle
+     --disk system.img --root A2237493-68A2-454A-BC51-E8F295BE13DF --roots roots.json \
+     --trust-cache trust.bundle --data data.img
    ```
 
-   约一分钟后停在上面说的 `tzinit`。不给 `--roots` 时只检查挂载，也就是 S4.1。
+   约一分钟后走完开机任务。`--roots` 和 `--data` 要一起给；都不给时只检查挂载，也就是 S4.1。
 
-**Apple 的镜像、信任缓存和生成的盘都不能提交。** QEMU 以只读方式打开这张盘。需要 QEMU 10：Ubuntu 24.04 的 8.2.2 对 UFS 的部分查询回答错误，控制器启动不了。
+**Apple 的镜像、信任缓存和生成的盘都不能提交。** QEMU 以只读方式打开系统盘，启动时只会改动数据盘。需要 QEMU 10：Ubuntu 24.04 的 8.2.2 对 UFS 的部分查询回答错误，控制器启动不了。
 
 ## 认证系统卷（S4）
 
@@ -78,7 +85,7 @@ XNU 只从认证过的卷启动。iPhone 上这由 Apple 的封印完成，恢�
 - **给了树根却没有摘要分区、块数不符或树根长度不对**，磁盘不发布。没有给树根时照常发布，但 XNU 不接受它作根卷。
 - **缓存 256 块摘要**，约 1 MiB，顺序读取时每 128 个数据块多读一块。
 
-[HashTree](../package/links/HashTree.h) 读取和比较，[MdrBlockDevice](../package/iokit/MdrBlockDevice.cpp) 在 XNU 询问时从卷向下找到自己的设备再回答。UniXNU 的补丁在根卷挂载之后、SystemOS 挂载前后、执行 `launchd` 之前，以及计算这次启动的标识时询问。对应的[内核选项](../configs/madrid_defconfig)是 `XNU_OWNER_*` 和 `XNU_SOURCE_STORAGE`，两个卷的 UUID 写在[系统配置](../os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)的 `[root]`。
+[HashTree](../package/links/HashTree.h) 读取和比较，[MdrBlockDevice](../package/iokit/MdrBlockDevice.cpp) 在 XNU 询问时从卷向下找到自己的设备再回答。UniXNU 的补丁在根卷挂载之后、SystemOS 挂载前后、执行 `launchd` 之前，以及计算这次启动的标识时询问。几张盘几乎同时出现，内核最多等 SystemOS 30 秒。对应的[内核选项](../configs/madrid_defconfig)是 `XNU_OWNER_*` 和 `XNU_SOURCE_STORAGE`，两个卷的 UUID 写在[系统配置](../os-profiles/ios-27.0.1-24A446-v57ap/profile.toml)的 `[root]`。
 
 **它能证明什么，不能证明什么：**
 
@@ -104,8 +111,10 @@ python3 tools/check.py hash_tree block_device virtual_storage
 | 发布块设备 | `MdrVirtualStorage: published ios_system, 2525696 blocks of 4096 bytes, read-only` | `no disk was published` |
 | 选择系统卷 | `Got boot device = IOService:/…/MdrBlockDevice/…/AppleAPFSContainer/Rave24A446.V57OS@1` | `no volume was selected` |
 | 得到设备号 | `BSD root: disk2s1, major 14, minor 4` | `the volume got no device` |
-| 只读挂载 | `handle_mount:893: disk2s1 vol-uuid: … flags: 0x1;`，最低位是只读标志 | `the volume was not mounted read-only` |
+| 挂载 | `handle_mount:893: disk2s1 vol-uuid: …`，是 `--root` 的 UUID | `the volume was not mounted` |
 | 挂载完成 | `disk2s1 mount-complete volume Rave24A446.V57OS` | `the mount did not finish` |
+
+挂载是否只读，看的是第一行：磁盘以 `read-only` 发布，写请求不会到达芯片。启动 `launchd` 之前，XNU 还会自己检查根卷和 SystemOS 是只读的、数据卷不是。`handle_mount` 那一行的 `flags: 0x1` 表示卷没有加密，与只读无关。
 
 五行齐全，并且之后没有崩溃，或者只停在 `rootvp not authenticated after mounting`，才算通过。其他崩溃都算失败，并写明缺的是哪一步。
 
@@ -113,18 +122,21 @@ python3 tools/check.py hash_tree block_device virtual_storage
 
 ### 认证和 `launchd`（S4）
 
-再给 `--roots` 时，后面还要依次有：
+再给 `--roots` 和 `--data` 时，后面还要依次有：
 
 | 步骤 | 日志 | 缺少时的原因 |
 | --- | --- | --- |
 | 根卷通过认证 | `MdrBlockDevice: the volume on device 14,4 is authenticated`，设备号与根卷相同 | `the volume was not authenticated` |
-| 只读挂载 SystemOS | `handle_mount:893: disk3s1 … flags: 0x1;`，不是根卷的设备 | `SystemOS was not mounted read-only` |
+| 挂载 SystemOS | `handle_mount:893: disk3s1 …`，不是根卷的设备 | `SystemOS was not mounted` |
 | 挂载完成 | `disk3s1 mount-complete volume Rave24A446.V57SystemCryptex` | `the mount of SystemOS did not finish` |
 | SystemOS 通过认证 | 另一个设备号的 `… is authenticated` | `SystemOS was not authenticated` |
+| 挂载数据卷 | `handle_mount:893: disk4s1 vol-uuid: …`，是[固定的 UUID](data-volume.md#数据卷从哪里来) | `the volume for data was not mounted` |
+| 挂载完成 | `disk4s1 mount-complete volume Data` | `the mount of the volume for data did not finish` |
 | 装入 `launchd` | `load_init_program: attempting to load /sbin/launchd` | `XNU did not load launchd` |
 | `launchd` 运行 | `com.apple.xpc.launchd\|… Darwin Bootstrapper Version 7.0.0` | `launchd wrote nothing` |
+| 开机任务走完 | `(init-exclavekit) … Doing boot task`，最后一项 | `launchd did not get to its last boot task` |
 
-**只有一种崩溃是预期的**：上面全部出现之后，某个开机任务以状态 30（`EROFS`，只读文件系统）退出。现在是 `tzinit`。任何 `does not match its tree` 都算失败，不论出现在什么时候。
+**只有一种崩溃是预期的**：上面全部出现之后，`launchd` 自己以 `SIGABRT` 退出，日志是 `initproc exited -- exit reason namespace 2 subcode 0x6`。任何 `does not match its tree` 都算失败，不论出现在什么时候。
 
 ## 坏镜像
 
@@ -164,7 +176,7 @@ python3 tools/check.py hash_tree block_device virtual_storage
 
 ## 还没有解决的
 
-- **数据卷。** 没有可写的卷，`launchd` 走不完开机任务，见 [S5](roadmap.md#m3-存储与系统启动)。
+- **`launchd` 走完开机任务后自己退出。** 见[数据卷](data-volume.md#还没有解决的)，之后的启动属于 [S6](roadmap.md#m3-存储与系统启动)。
 - **树根放进手机的启动镜像。** 现在只有虚拟板的设备树带树根，由 `kernel_boot.py` 写入。
 - **正式的 macOS 内核启动 `launchd`。** 工作流没有 Apple 的镜像，只用 `newfs_apfs` 自造的卷。S4.1 的挂载和拒绝坏盘[已经在那里通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53234324064/job/164854577132)；S4 在那里只检查认证和拒绝，[同样通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53239154791/job/164870106094)，但走不到 `launchd`。
 - **真机的看门狗。** APFS 引用的 `AppleARMWatchdogTimer` [没有放进镜像](prelink-check.md#apfs-指向看门狗的指针)。虚拟机不会走到那里，手机会。

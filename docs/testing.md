@@ -18,9 +18,10 @@ python3 tools/check.py supply links   # 只跑这两项
 - **K5 的工具**（`boot_tools`）：用替身检查在 Mac 上准备 QEMU 和 LLVM 的脚本，以及工作流只缓存这些工具。还从代码里读出 K5 每一步用到的程序，确认工具目录里都有。不下载，也不编译。
 - **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **分区表**（`partition_table`）：用按规范另写的合成分区表检查[读取和拒绝条件](storage.md)，装有 `sfdisk` 时再对照它生成的表。
-- **只读磁盘**（`storage_disk`、`block_device`）：把合成的分区变成[磁盘](storage.md#只读磁盘s2)，用模拟的 IOKit 发布，逐块读回。检查写入、越界、并发、断开和每一步失败。
+- **磁盘**（`storage_disk`、`block_device`）：把合成的分区变成[磁盘](storage.md#只读磁盘s2)，用模拟的 IOKit 发布，逐块读回。检查默认只读、解锁后的写入和缓存、越界、并发、断开和每一步失败，并确认手机的代码从不解锁。
 - **摘要树**（`hash_tree`）：用 Python 做[摘要树](system-volume.md#认证系统卷s4)，再用内核的代码读取。任意一位改动、换位置、换树根、读取失败或链路断开时，改过的块都不能交出去。
 - **虚拟系统盘**（`virtual_storage`）：用模拟的寄存器检查 [QEMU 存储控制器](system-volume.md)的启动，让每一次访问依次出错；再用自造的镜像做一张盘，按分区逐字节读回。
+- **数据卷**（`data_volume`）：检查自己写出的 [APFS 数据卷](data-volume.md)，并用 Python 的假文件系统在每一步断电，运行内核里的同一份测试。在 macOS 上还由 Apple 的 `fsck_apfs` 和挂载来核对。
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
@@ -50,13 +51,13 @@ python3 tools/iokit.py
 
 脚本使用 UniXNU 的首轮构建生成 XNU 12377.121.6 的头文件和 `IOPlatformExpert.cpo.json` 编译记录。这一轮没有板级库，可能在链接时报未定义符号；保留 `iokit-bootstrap.log`。已有构建目录可用 `python3 tools/iokit.py --tree 路径` 复用。
 
-检查编译 `Peripherals.cpp`、`Battery.cpp`、`MdrDigitizer.cpp`、`VirtualStorage.cpp`、`MdrBlockDevice.cpp` 和跳板，核对 Mach-O 架构、iOS 部署版本、接口的引用和定义、触控和块设备两个类的延迟初始化和 51 个跳板。运行日志列出工具链和符号，结果在构建树的 `build/madrid/iokit.json`。不下载 IPSW，不发布二进制。`python3 tools/check.py iokit` 只在主机验证版本、编译命令和符号检查逻辑。K2 的最终内核链接和 K3 的 V57AP 二进制核对各自验收。
+检查编译 `Peripherals.cpp`、`Battery.cpp`、`MdrDigitizer.cpp`、`VirtualStorage.cpp`、`DataTest.cpp`、`MdrBlockDevice.cpp` 和跳板，核对 Mach-O 架构、iOS 部署版本、接口的引用和定义、触控和块设备两个类的延迟初始化和 51 个跳板。运行日志列出工具链和符号，结果在构建树的 `build/madrid/iokit.json`。不下载 IPSW，不发布二进制。`python3 tools/check.py iokit` 只在主机验证版本、编译命令和符号检查逻辑。K2 的最终内核链接和 K3 的 V57AP 二进制核对各自验收。
 
 [`b916caf` 的干净构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53176428141/job/164670228207)使用 macOS 26.7.3（x86_64）、Xcode 26.6（17F113）、Apple clang 21.0.0 和 Python 3.13.17。`MdrPeripherals.o`、`MdrBattery.o`、`MdrDigitizer.o` 和 `IOHIDBindings.o` 分别为 26472、30136、25008 和 6840 字节，均通过 `arm64e-apple-ios27.0` 检查。首轮 XNU 在未链接外部库时报告未定义符号，这是 K2.1 生成编译记录的阶段。
 
 ## 链接原生内核（K2）
 
-同一工作流使用 `python3 tools/link_kernel.py`，在准备好依赖后调用 `./unixnu defconfig madrid_defconfig` 和 `./unixnu build kernel --skip-prelink`。驱动在生成编译记录后调用 `tools/build.py` 和 `tools/iokit.py --tree .`，最终链接使用 `configs/madrid_defconfig` 指定的两个库和六个目标文件。
+同一工作流使用 `python3 tools/link_kernel.py`，在准备好依赖后调用 `./unixnu defconfig madrid_defconfig` 和 `./unixnu build kernel --skip-prelink`。驱动在生成编译记录后调用 `tools/build.py` 和 `tools/iokit.py --tree .`，最终链接使用 `configs/madrid_defconfig` 指定的两个库和七个目标文件。
 
 [`c3d0cdf` 的干净构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)用时 18 分 37 秒。主机为 macOS 26.7.3（x86_64），使用 Xcode 26.6（17F113）、SDK 26.5、Apple clang 21.0.0 和 Python 3.13.17。以下摘要仅标识该次构建：
 
@@ -78,7 +79,7 @@ work=build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid
 
 [`00588bd` 的链接日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53178793101/job/164677508844)列出了 ArmCpu 的七个可选弱引用。静态内核缺少三个平台睡眠与空闲回调，以及其他机型的四个状态接口。[Madrid 编译步骤](../tools/armcpu.py)在临时副本中将这七处存在性判断固定为假，编译后再次检查符号。ArmCpu 保留 GIC、计时器和多核启动逻辑；传入启动参数也不能注册这些睡眠和 PSCI 空闲回调。依赖版本或判断条件改变时须重新核对。主机测试需要 UniXNU 的 `drivers/ArmCpu` 子模块。
 
-检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、六个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。还会核对 `kernel.json` 标记和摘要，回读 51 个跳板，确认其引用 `_vm_kernel_slide` 并与仓库的地址表一致。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
+检查读取构建树的 `build/madrid/kernel.map`、`build/madrid/iokit.json` 和输出目录的 `kernel/kernel.macho`。两个库、七个目标文件、类表和跳板有缺项，或内核仍有未定义符号，都会使检查失败。还会核对 `kernel.json` 标记和摘要，回读 51 个跳板，确认其引用 `_vm_kernel_slide` 并与仓库的地址表一致。输出留在构建机上。这个阶段只生成原生内核，不加入 Apple 系统组件，不生成启动镜像。
 
 [`0fb338e` 的构建](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53180602145/job/164683227298)完成了原生链接和暂存校验，但映射文件中含有无法按 UTF-8 解码的字节。检查现在以二进制方式只读取 `# Object files:` 段。意外的字节保留在名字中，防止误认同名文件或符号。
 
