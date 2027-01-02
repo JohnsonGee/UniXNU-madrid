@@ -24,17 +24,26 @@ static Setup s;
 static Board &b = s.board;
 #define RULE(ok) rule(b, (ok), __LINE__)
 
-enum { EXPECTED_HZ = 170, LOG = 16, FORGET_US = 1000 };
+enum { EXPECTED_HZ = 130, LOG = 16 };
 
-// The chip after its public data sheet. It counts the half waves of a pulse at
-// the resonance of the motor, brakes for eight more and then rests.
+// The chip after docs/haptic-hardware.md. It counts the half waves of a pulse at
+// the resonance of the motor, brakes for as many as it was told and then rests.
+// Bits without an explanation may have any value and have to keep it.
 struct Motor {
     struct Pulse { uint64_t from, to; uint8_t level; };
+    struct Setting { uint8_t reg, mask, value, before; };
+    static constexpr Setting settings[] = {
+        {0x19, 0xff, 24000/EXPECTED_HZ, 0x8d}, {0x06, 0x3f, 0x0f, 0xd1}, {0x08, 0x0f, 0x0e, 0xb4},
+        {0x18, 0x60, 0, 0xfe}, {0x1c, 0x0f, 8, 0x53}, {0x21, 0xff, 1, 8}, {0x22, 0x1f, 15, 0xac},
+        {0x4a, 0xff, 0xb2, 0xbf}, {0x4b, 0xff, 0x3f, 0x32}, {0x4c, 0x77, 0x30, 0xc8}, {0x4d, 0xf0, 0xb0, 0x24},
+        {0x4e, 0x07, 3, 0x84}, {0x5b, 0x70, 0x40, 0x9a}, {0x45, 0x20, 0, 0x83}};
     uint8_t registers[256];
     Pulse pulses[LOG];     // everything that moved the motor
     unsigned count, hertz;
     uint64_t still;        // when the brake ends
     bool endless, late;    // faults: a stop that never comes, or only after 100 ms
+    bool stubborn;         // and that cannot be forced either
+    bool unmeasured;       // no resonance was found
     uint8_t trouble;       // event of the next pulse
 
     bool driving() const { return count && b.us < pulses[count - 1].to; }
@@ -42,13 +51,13 @@ struct Motor {
     void defaults() {
         for (uint8_t &byte : registers) byte = 0;
         static const uint8_t values[][2] = {
-            {0x02, 0x10}, {0x03, 0xff}, {0x06, 0x11}, {0x07, 0x80}, {0x08, 0x14}, {0x0a, 0x01}, {0x18, 0x1e},
-            {0x19, 0x8d}, {0x1a, 0x6a}, {0x1c, 0x58}, {0x1d, 0xff}, {0x1e, 0x50}, {0x1f, 4}, {0x20, 6}, {0x21, 8},
-            {0x22, 0x0c}, {0x4d, 0x24}, {0x4e, 0x04}};
+            {0x02, 0x10}, {0x03, 0xff}, {0x07, 0x80}, {0x0a, 0x01}, {0x1a, 0x6a}, {0x1d, 0xff}, {0x1e, 0x50}, {0x1f, 4},
+            {0x20, 6}};
         for (const auto &value : values) registers[value[0]] = value[1];
+        for (const Setting &one : settings) registers[one.reg] = one.before;
     }
     void brake() {
-        still = pulses[count - 1].to + 8000000/(2*hertz);
+        still = pulses[count - 1].to + registers[0x21]*500000ull/hertz;
         if (late) still += 100000;
         if (endless) still = UINT64_MAX;
     }
@@ -66,6 +75,7 @@ struct Motor {
             if (count && !moving()) { events |= 1 | trouble; trouble = 0; }
             return events;
         }
+        case 0x85: return count && !unmeasured;
         case 0x27: return uint8_t((count ? 384000/hertz : 0) >> 8);
         case 0x28: return uint8_t(count ? 384000/hertz : 0);
         case 0x3f: return driving() || (moving() && endless) ? 6 : moving() ? 11 : 0;
@@ -73,12 +83,17 @@ struct Motor {
         }
     }
     void store(uint8_t reg, uint8_t value) {
-        static const uint8_t known[] = {0x06, 0x08, 0x09, 0x18, 0x19, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x4c, 0x4d};
-        bool listed = false;
-        for (uint8_t one : known) listed = listed || one == reg;
+        bool listed = reg == 0x09 || (reg >= 0x1d && reg <= 0x20);
+        for (const Setting &one : settings)
+            listed = listed || (one.reg == reg && ((registers[reg] ^ value) & ~one.mask & 0xff) == 0);
         RULE(listed || b.hit);   // the engine may have missed the length of the transfer
         registers[reg] = value;
-        if (reg != 0x09) return RULE(!moving() || b.hit);
+        if (reg == 0x45 && value & 0x20) {
+            RULE(count && !driving());   // only once a stop had no effect
+            if (!stubborn) endless = false, still = b.us;
+            return;
+        }
+        if (reg != 0x09) return RULE(!moving() || b.hit || reg == 0x45);
         RULE(value == 1 || value == 2);
         if (value == 2) {
             if (!driving()) return;
@@ -86,28 +101,30 @@ struct Motor {
             return brake();
         }
         // Neither a pulse on top of another nor one of a chip without its settings
-        RULE(!moving() && registers[0x08] == 0x1e && registers[0x06] == 0x11 && registers[0x4c] == 0x40 &&
-             registers[0x4d] == 4 && registers[0x19] == 24000/EXPECTED_HZ && registers[0x21] == 8);
-        const unsigned first = registers[0x1f], second = registers[0x20];
-        RULE(first && second && first < 255 && second < 255 && count < LOG);
-        RULE(registers[0x1d] >> 7 && (registers[0x1d] & 127) == registers[0x1e] && registers[0x1e] &&
-             registers[0x1e] < 128);
-        pulses[count++] = {b.us, b.us + (first + second)*500000ull/hertz, registers[0x1e]};
+        RULE(!moving() && count < LOG);
+        for (const Setting &one : settings) RULE((registers[one.reg] & one.mask) == one.value);
+        const unsigned first = registers[0x1f], second = registers[0x20], kick = registers[0x1d] & 127;
+        const unsigned level = registers[0x1e];
+        RULE(first && second && first < 255 && second < 255 && registers[0x1d] >> 7 && level && level <= 81);
+        RULE(first <= 2 ? kick == level*127/81 : kick == level);
+        pulses[count++] = {b.us, b.us + (first + second)*500000ull/hertz, uint8_t(level)};
         brake();
     }
 };
 static Motor motor;
-static uint8_t deaf;   // a register that takes another value than the one written
+static const Motor::Setting *deaf;   // takes another value than the one written
 static void motor_reset() { motor.reset(); }
 static uint8_t motor_load(uint8_t reg) { return motor.load(reg); }
-static void motor_store(uint8_t reg, uint8_t value) { motor.store(reg, deaf == reg ? uint8_t(~value) : value); }
+static void motor_store(uint8_t reg, uint8_t value) {
+    motor.store(reg, deaf && deaf->reg == reg ? uint8_t(value ^ deaf->mask) : value);
+}
 static const Device device = {motor_reset, motor_load, motor_store};
 static MdrHaptic h;
 
 static uint64_t now() { return b.us/1000; }
 static bool ready(unsigned running = 0) {
     motor = {};
-    motor.hertz = 175;
+    motor.hertz = 134;
     motor.defaults();
     h = {};
     if (!prepare(s, running)) return false;
@@ -115,7 +132,7 @@ static bool ready(unsigned running = 0) {
     return mdr_haptic_open(&h, &s.i2c_owner[MOTOR], EXPECTED_HZ);
 }
 static bool started(unsigned running = 0) { return ready(running) && mdr_haptic_on(&h); }
-static bool play(uint64_t at, unsigned ms, unsigned level = 100) {
+static bool play(uint64_t at, unsigned ms, unsigned level = 60) {
     const MdrHapticPulse pulse = {at, uint16_t(ms), uint8_t(level)};
     return mdr_haptic_play(&h, &pulse);
 }
@@ -136,23 +153,23 @@ static bool near(uint64_t value, uint64_t want, uint64_t margin) {
 static uint64_t length(unsigned pulse) { return motor.pulses[pulse].to - motor.pulses[pulse].from; }
 
 static int on_time() {
-    for (unsigned hertz = 150; hertz <= 190; hertz += 20)
+    for (unsigned hertz = 117; hertz <= 143; hertz += 13)
         for (unsigned running = 0; running <= MOTOR_RUNS; running += MOTOR_RUNS) {
             EXPECT(started(running) && h.state == MDR_HAPTIC_READY && !motor.count && !b.broken);
             motor.hertz = hertz;
             const uint64_t first = now() + 5;
-            static const unsigned at[] = {0, 100, 400, 1200}, ms[] = {20, 200, 700, 1}, level[] = {127, 64, 1, 90};
+            static const unsigned at[] = {0, 100, 400, 2000}, ms[] = {20, 200, 1500, 1}, level[] = {81, 40, 1, 60};
             for (unsigned i = 0; i < 4; ++i) EXPECT(play(first + at[i], ms[i], level[i]));
             EXPECT(mdr_haptic_run(&h, now()) == first && !motor.count);
             EXPECT(settle() && motor.count == 4 && h.state == MDR_HAPTIC_READY && !h.dropped && !b.broken);
             for (unsigned i = 0; i < 4; ++i) {
                 // A motor below the expected resonance is stopped on time, and one above it ends its waves
                 // earlier. One wave is the shortest pulse.
-                const uint64_t want = 1000ull*(ms[i] == 1 ? 6 : ms[i]), drift = hertz > EXPECTED_HZ ? want/8 : 0;
+                const uint64_t want = ms[i] == 1 ? 7700 : 1000ull*ms[i], drift = hertz > EXPECTED_HZ ? want/8 : 0;
                 EXPECT(near(motor.pulses[i].from, 1000*(first + at[i]), 1000) && motor.pulses[i].level == level[i]);
-                EXPECT(length(i) + drift + 3500 >= want && length(i) <= want + 3500);
+                EXPECT(length(i) + drift + 4500 >= want && length(i) <= want + 4500);
             }
-            EXPECT(h.hertz == hertz && h.events == 0x01 && !motor.moving());
+            EXPECT(near(h.hertz, hertz, 1) && h.events == 0x01 && !h.forced && !motor.moving());
             EXPECT(mdr_haptic_run(&h, now() + 100000) == MDR_HAPTIC_IDLE && motor.count == 4);
             EXPECT(mdr_haptic_off(&h) && bus_off(b, MOTOR) && !b.broken);
         }
@@ -161,10 +178,10 @@ static int on_time() {
 
 // Without any further call the chip ends the longest pulse itself.
 static int nobody_calls() {
-    EXPECT(started() && play(now(), 1490) && !play(now() + 3000, 1500) && !play(now() + 3000, 65535));
-    EXPECT(mdr_haptic_run(&h, now()) > now() + 1480 && motor.count == 1);
-    b.us += 1700000;
-    EXPECT(!motor.moving() && length(0) < 1500000);
+    EXPECT(started() && play(now(), 1950) && !play(now() + 3000, 1960) && !play(now() + 3000, 65535));
+    EXPECT(mdr_haptic_run(&h, now()) > now() + 1940 && motor.count == 1);
+    b.us += 2100000;
+    EXPECT(!motor.moving() && length(0) < 1960000);
     EXPECT(play(now(), 20) && mdr_haptic_run(&h, now()) != MDR_HAPTIC_IDLE && motor.count == 2 && !b.broken);
     return 0;
 }
@@ -193,32 +210,34 @@ static int cancelled() {
     return 0;
 }
 
-// The chip confirms the stop late or never.
+// The chip confirms the stop late, only when it is forced, or never.
 static int unconfirmed() {
-    for (unsigned i = 0; i < 6; ++i) {
+    for (unsigned i = 0; i < 8; ++i) {
         EXPECT(started());
         motor.late = i < 2;
         motor.endless = i >= 2;
-        const uint64_t at = now();
-        EXPECT(play(at, 30) && play(at + 60, 20, 50) && mdr_haptic_run(&h, now()) == at + 30);
+        motor.stubborn = i >= 4;
+        const uint64_t at = now(), end = at + 31;   // eight half waves
+        EXPECT(play(at, 30) && play(at + 60, 20, 50) && mdr_haptic_run(&h, now()) == end);
         if (i & 1) mdr_haptic_cancel(&h, now());
-        if (i >= 4) b.silent_vote = b.votes + 1;   // and the supply does not confirm its end
-        b.us = (at + 30)*1000;
+        if (i >= 6) b.silent_vote = b.votes + 1;   // and the supply does not confirm its end
+        b.us = end*1000;
         while (h.state == MDR_HAPTIC_PLAYING || h.state == MDR_HAPTIC_STOPPING) {
             EXPECT(motor.count == 1 && now() < at + 300 && !b.broken);
             const uint64_t next = mdr_haptic_run(&h, now());
             if (next != MDR_HAPTIC_IDLE) b.us = next*1000;
         }
-        if (i < 2) {
+        EXPECT(h.forced == (i >= 2));
+        if (i < 4) {
             // The second pulse came too late for its time.
             EXPECT(h.state == MDR_HAPTIC_READY && motor.count == 1 && h.dropped == !(i & 1));
-            EXPECT(play(now(), 20) && settle() && motor.count == 2 && !b.broken);
+            EXPECT(play(now(), 20) && settle() && motor.count == 2 && !h.forced && !b.broken);
             continue;
         }
         EXPECT(h.state == MDR_HAPTIC_FAILED && !h.count && !motor.moving() && b.slaves[AMPS].low);
         EXPECT(!play(now() + 10, 20) && mdr_haptic_run(&h, now() + 20) == MDR_HAPTIC_IDLE && !mdr_haptic_on(&h));
         EXPECT(mdr_haptic_cancel(&h, now()) == MDR_HAPTIC_IDLE);
-        if (i >= 4) {
+        if (i >= 6) {
             EXPECT(!mdr_haptic_off(&h) && !mdr_haptic_on(&h) && h.state == MDR_HAPTIC_FAILED);
             repair(b);
         }
@@ -233,7 +252,7 @@ static int refused() {
     EXPECT(ready() && !play(now(), 20) && mdr_haptic_run(&h, now()) == MDR_HAPTIC_IDLE && mdr_haptic_on(&h));
     EXPECT(!mdr_haptic_on(&h) && !mdr_haptic_open(&h, &s.i2c_owner[MOTOR], EXPECTED_HZ));
     const uint64_t at = now() + 10;
-    EXPECT(!play(at, 0) && !play(at, 20, 0) && !play(at, 20, 128) && !play(UINT64_MAX, 20));
+    EXPECT(!play(at, 0) && !play(at, 20, 0) && !play(at, 20, 82) && !play(UINT64_MAX, 20));
     EXPECT(!mdr_haptic_play(&h, nullptr) && !h.count && play(at, 20) && !play(at + 19, 20) && !play(at - 5, 20));
     for (unsigned i = 1; i < MDR_HAPTIC_PULSES; ++i) EXPECT(play(at + 50*i, 20));
     EXPECT(!play(at + 2000, 20));
@@ -245,12 +264,13 @@ static int refused() {
     // A stop forgets what waited.
     EXPECT(mdr_haptic_on(&h) && play(now() + 20, 20) && mdr_haptic_off(&h) && mdr_haptic_on(&h));
     EXPECT(settle() == 1 && motor.count == 2 && !b.broken);
-    static const unsigned wrong[] = {0, 99, 301, 65536 + 170};
+    static const unsigned wrong[] = {0, 116, 144, 170, 65536 + 130};
     for (unsigned hertz : wrong) {
         h = {};
         EXPECT(!mdr_haptic_open(&h, &s.i2c_owner[MOTOR], hertz) && !mdr_haptic_on(&h));
     }
-    EXPECT(!mdr_haptic_open(nullptr, &s.i2c_owner[MOTOR], 170) && !mdr_haptic_on(nullptr) && !mdr_haptic_off(nullptr));
+    EXPECT(!mdr_haptic_open(nullptr, &s.i2c_owner[MOTOR], EXPECTED_HZ) && !mdr_haptic_on(nullptr));
+    EXPECT(!mdr_haptic_off(nullptr));
     EXPECT(mdr_haptic_run(nullptr, 0) == MDR_HAPTIC_IDLE && mdr_haptic_cancel(nullptr, 0) == MDR_HAPTIC_IDLE);
     return 0;
 }
@@ -259,9 +279,11 @@ static int refused() {
 static int trouble() {
     for (unsigned bit = 0; bit < 8; ++bit) {
         EXPECT(started());
-        const bool fatal = bit == 1 || bit == 2 || bit == 5;
+        const bool fatal = bit == 1 || bit == 2 || bit >= 5;
         motor.trouble = uint8_t(1u << bit);
+        motor.unmeasured = bit == 0;
         EXPECT(play(now(), 20) && settle() && !b.broken && h.events >> bit & 1 && motor.count == 1);
+        EXPECT(near(h.hertz, bit ? motor.hertz : 0, bit ? 1 : 0));
         EXPECT(h.state == (fatal ? MDR_HAPTIC_FAILED : MDR_HAPTIC_READY) && play(now(), 20) == !fatal);
         EXPECT(mdr_haptic_off(&h) && mdr_haptic_on(&h) && settle() == 1 && motor.count == 1);
         EXPECT(play(now(), 20) && settle() && motor.count == 2);
@@ -276,12 +298,12 @@ static int trouble() {
         EXPECT(mdr_haptic_off(&h) && mdr_haptic_on(&h) && settle() == 1 && motor.count == 1);
     }
     // A revision that does not take a setting is not driven.
-    static const uint8_t registers[] = {0x06, 0x08, 0x18, 0x19, 0x1c, 0x21, 0x4c, 0x4d};
-    for (uint8_t reg : registers) {
+    for (const Motor::Setting &setting : Motor::settings) {
+        if (setting.reg == 0x45) continue;
         EXPECT(ready());
-        deaf = reg;
+        deaf = &setting;
         EXPECT(!mdr_haptic_on(&h) && h.state == MDR_HAPTIC_OFF && bus_off(b, MOTOR) && !motor.count && !b.broken);
-        deaf = 0;
+        deaf = nullptr;
         EXPECT(mdr_haptic_on(&h));
     }
     return 0;

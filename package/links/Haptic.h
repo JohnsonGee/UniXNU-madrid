@@ -12,7 +12,8 @@ extern "C" {
 
 enum {
     MDR_HAPTIC_PULSES = 8,   // that wait
-    MDR_HAPTIC_FULL = 127,   // level of 3.3 V without load
+    MDR_HAPTIC_FULL = 81,    // level that the vendor uses for a long vibration
+    MDR_HAPTIC_HERTZ = 130,  // resonance that the vendor expects, see docs/haptic-hardware.md
     MDR_HAPTIC_LATE_MS = 50  // a pulse that could not start by then is dropped
 };
 #define MDR_HAPTIC_IDLE UINT64_MAX
@@ -41,6 +42,7 @@ struct MdrHaptic {
     enum ArtI2cStatus status;  // of the last transfer
     uint8_t events;            // register 0x02 after the last pulse
     uint16_t hertz;            // that the chip measured during the last pulse, or 0
+    bool forced;               // the last pulse did not stop when it was told to
     unsigned dropped;          // pulses that came too late
 
     // Private
@@ -51,8 +53,8 @@ struct MdrHaptic {
     unsigned count;
 };
 
-// No register is accessed. The resonance of the motor is between 100 and 300 Hz.
-// The chip follows the real one.
+// No register is accessed. hertz is the resonance of this motor, which may be a
+// tenth away from MDR_HAPTIC_HERTZ. The chip follows the real one.
 bool mdr_haptic_open(struct MdrHaptic *haptic, const struct MdrChipBusOwner *owner, unsigned hertz);
 
 // Power, identify and set up the chip. A failure is undone. If that is not
@@ -60,7 +62,7 @@ bool mdr_haptic_open(struct MdrHaptic *haptic, const struct MdrChipBusOwner *own
 bool mdr_haptic_on(struct MdrHaptic *haptic);
 
 // Add a pulse, which may not start before the end of the one added last. The
-// chip brakes the motor for about four waves after each pulse. Then call
+// chip brakes the motor for half a wave after each pulse. Then call
 // mdr_haptic_run.
 bool mdr_haptic_play(struct MdrHaptic *haptic, const struct MdrHapticPulse *pulse);
 
