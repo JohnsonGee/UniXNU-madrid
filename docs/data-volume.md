@@ -94,7 +94,9 @@ python3 tools/data_test.py kernel.macho --report k4/report.json --firmware build
 
 最后两行的盘依次相连：断电、重新启动、`launchd`、写满、`launchd`、释放，内容始终都在。
 
-Apple 的 `fsck_apfs` 在 macOS 26 上检查了 `apfs.py` 写出的卷，没有发现问题；macOS 挂载后，3,000 多个文件的内容、权限、时间和扩展属性都与写入的相同。整套断电测试在 macOS 上的复验还在进行。
+Apple 的 `fsck_apfs` 在 macOS 26 上检查了 `apfs.py` 写出的卷，没有发现问题；macOS 挂载后，3,000 多个文件的内容、权限、时间和扩展属性都与写入的相同。
+
+**GitHub 的 Intel Mac 已复验自造系统卷的全部步骤**，内核也在那里编译和预链接，见[日志](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53247145022/job/164895861580)：8,523 个写请求没有越界，300 次断电没有丢失，对照组查出 246 次，3 次重新启动都找回全部内容。那里没有 Apple 的系统镜像，所以 `launchd` 这一行只有 Linux 上的结果。同一次运行里 Apple 芯片的任务没有分到主机，一步也没有执行。
 
 ## 平时的检查
 
