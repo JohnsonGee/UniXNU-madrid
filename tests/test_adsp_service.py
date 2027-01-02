@@ -27,7 +27,7 @@ IDLE, POLL, RETRY, STABLE = 0xffffffff, 10, 1000, 60000
 NEVER, LATER, SENT = range(3)
 PAGE, ROOM = 0x4000, {DTB: 0x10000, CODE: 0x40000}
 KIT = [f"ArtCore/{name}.c" for name in ("Scm", "Image")] + [f"ArtRemote/{name}.c" for name in (
-    "Smem", "Ipcc", "Aoss", "Smp2p", "Pipe", "Glink", "Message", "Qrtr", "Adsp")] + [
+    "Smem", "Ipcc", "Aoss", "Smp2p", "Pipe", "Glink", "Message", "Qrtr", "Adsp", "Rpc", "Files")] + [
     f"ArtAudio/{name}.c" for name in ("Audio", "Gpr", "Graph")] + [
     "ArtRemote/Qmi.c", "ArtSensor/Fields.c", "ArtSensor/Sensor.c"]
 # Service, instance and port of ours for each user, then the services of the firmware
@@ -52,6 +52,7 @@ class Talker(Router):
         self.services = SERVICES
         self.echoes = False
         self.sound = None        # the services for audio on the second channel
+        self.files = None        # the program that reads files, on a channel of its own
         self.hubs = {}           # port: a service that answers with a list of messages
 
     @property
@@ -65,29 +66,35 @@ class Talker(Router):
             raise Violation("the rings have records of the last run")
         self.clear()
         self.records.clear()
-        if self.sound:
-            self.sound.restart()
+        for other in self.others().values():
+            other.records.clear()
+            other.restart()
+
+    def others(self):
+        """What is behind the other channels, by the number that the kernel has for each"""
+        return dict(enumerate((other for other in (self.sound, self.files) if other), 2))
 
     def signal(self):
         self.signals += 1
         if self.alive:
             self.read()
-            if self.sound:
-                self.sound.read()
+            for other in self.others().values():
+                other.read()
 
     def take(self):
-        records = super().take()
-        if self.sound:
-            self.sound.records += [r for r in records if r[1] == 2]
-            records = [r for r in records if r[1] != 2]
+        records, others = super().take(), self.others()
+        for record in records:
+            if record[1] in others:
+                others[record[1]].records.append(record)
+        records = [r for r in records if r[1] not in others]
         for command, number, _, data in records:
             if command == glink.VERSION:
                 self.say(glink.VERSION_SEEN, 1, 1)
                 self.say(glink.VERSION, 1, 1)
             elif command == glink.VERSION_SEEN:
                 self.name(self.number, "IPCRTR")
-                if self.sound:
-                    self.sound.connect()
+                for other in self.others().values():
+                    other.connect()
             elif command == glink.OPEN:
                 if (number, data) != (1, b"IPCRTR\0"):
                     raise Violation(f"channel {data}")
@@ -280,7 +287,7 @@ class AdspServiceTest(Bridge):
                         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *HOST_FLAGS,
                         *(f"-I{path}" for path in (*INCLUDE, SOC / "tests")), *(KITS / name for name in KIT),
                         *(PACKAGE / f"remote/{name}.c" for name in (
-                            "AdspService", "AudioService", "SensorReports", "SensorService")),
+                            "AdspService", "AudioService", "SensorFiles", "SensorReports", "SensorService")),
                         ROOT / "tests/adsp_service.c", "-o", cls.exe], check=True)
 
     def attach(self, users=(SENSORS, AUDIO), build=mdt):

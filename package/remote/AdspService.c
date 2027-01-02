@@ -10,12 +10,13 @@ enum {
     DONE       // off for good
 };
 enum {
-    POLL_MS = 10, SOUND_POLL_MS = 2, RETRY_MS = 1000,
+    POLL_MS = 10, BUSY_POLL_MS = 2, RETRY_MS = 1000,
     FAILURES = 3,       // in a row
     STABLE_MS = 60000,  // a run that ends such a row
     RECORDS = 256,      // that are handled in one go
     // That the public device trees of other Qualcomm phones lend to the channels
     BUFFERS = 10, SOUND_BUFFERS = 20,
+    FILE_BUFFERS = 16,  // instead of 64, because no more than two answers are on their way
     PAGE = 0x4000,      // of the kernel
     SMALL_PAGE = 0x1000
 };
@@ -182,23 +183,33 @@ static void report(struct MdrAdspService *s)
     }
 }
 
-// An event belongs to one channel, and the end of the link to both.
+// Number of the channel for files, or zero without any
+static uint32_t file_channel(const struct MdrAdspService *s)
+{
+    return !s->owner.file_count ? 0 : s->owner.audio ? 2 : 1;
+}
+
+// An event belongs to one channel, and the end of the link to all.
 static bool follow(struct MdrAdspService *s)
 {
     struct MdrAudioService *const audio = s->owner.audio;
+    const uint32_t files = file_channel(s);
     const uint64_t now = s->owner.now_ms(s->owner.context);
     for (uint32_t i = 0; i < RECORDS; ++i) {
         uint32_t channel = 0, bytes = 0;
         report(s);
         if (audio && !mdr_audio_run(audio, now)) return false;
+        if (files) art_files_run(&s->files, now);
         const enum ArtGlinkEvent event = art_glink_next(&s->link, &channel, &bytes);
         const bool all = event == ART_GLINK_NOTHING || event == ART_GLINK_FAILED;
         if ((all || channel == 0) && !art_qrtr_feed(&s->qrtr, event, bytes)) return false;
         if (audio && (all || channel == 1) && !mdr_audio_feed(audio, event, bytes)) return false;
+        if (files && (all || channel == files) && !art_files_feed(&s->files, event, bytes)) return false;
         if (event == ART_GLINK_FAILED) return false;
         if (event == ART_GLINK_NOTHING) break;
     }
     report(s);
+    if (files) art_files_run(&s->files, now);
     return !audio || mdr_audio_run(audio, now);
 }
 
@@ -216,22 +227,30 @@ static bool attach(struct MdrAdspService *s)
     return s->attached && art_aoss_open(&s->aoss, &o->aoss, &s->ipcc);
 }
 
+static void offer(struct MdrAdspService *s, uint32_t channel, const char *name, uint32_t bytes, uint32_t buffers)
+{
+    s->channels[channel].name = name;
+    s->channels[channel].bytes = bytes;
+    s->channels[channel].buffers = buffers;
+}
+
 // Forget everything of the last run. Both rings are emptied, which is only right while
 // the ADSP is off.
 static bool listen(struct MdrAdspService *s)
 {
+    const struct MdrAdspOwner *const o = &s->owner;
+    const uint32_t files = file_channel(s);
     const struct ArtSignal signal = {ART_CLIENT_ADSP, 0};
     const struct ArtQrtrMemory memory = {s->message, sizeof(s->message), s->services, MDR_ADSP_SERVICES, NULL, 0};
-    s->channels[0].name = "IPCRTR";
-    s->channels[0].bytes = ART_QRTR_RECEIVE;
-    s->channels[0].buffers = BUFFERS;
-    s->channels[1].name = "adsp_apps";
-    s->channels[1].bytes = ART_GPR_RECEIVE;
-    s->channels[1].buffers = SOUND_BUFFERS;
+    offer(s, 0, "IPCRTR", ART_QRTR_RECEIVE, BUFFERS);
+    if (o->audio) offer(s, 1, "adsp_apps", ART_GPR_RECEIVE, SOUND_BUFFERS);
+    if (files) offer(s, files, "fastrpcglink-apps-dsp", ART_RPC_RECEIVE, FILE_BUFFERS);
     return art_glink_open(&s->link, &s->smem, &s->ipcc, ART_HOST_ADSP, signal, false, s->channels,
-                             s->owner.audio ? 2 : 1) &&
+                             1 + (o->audio != NULL) + (files != 0)) &&
            art_qrtr_open(&s->qrtr, &s->link, 0, &memory) &&
-           (!s->owner.audio || mdr_audio_listen(s->owner.audio, &s->link, 1));
+           (!o->audio || mdr_audio_listen(o->audio, &s->link, 1)) &&
+           (!files || art_files_open(&s->files, &s->link, files, ART_RPC_SENSORS, o->file_memory, o->files,
+                                        o->file_count));
 }
 
 // Everybody hears of the end before anything is turned off. Only the memory of the sound
@@ -285,11 +304,14 @@ static uint32_t start(struct MdrAdspService *s)
 uint32_t mdr_adsp_run(struct MdrAdspService *s)
 {
     if (!s || !s->owner.scm) return MDR_ADSP_IDLE;
+    const uint32_t requests = s->files.requests;
     switch (s->state) {
     case WAITING: return start(s);
     case RUNNING:
         if (art_adsp_poll(&s->adsp) != ART_ADSP_RUNNING || !follow(s)) return fail(s);
-        return s->owner.audio && mdr_audio_busy(s->owner.audio) ? SOUND_POLL_MS : POLL_MS;
+        // One who reads a file asks again at once.
+        if (s->owner.audio && mdr_audio_busy(s->owner.audio)) return BUSY_POLL_MS;
+        return s->files.requests != requests ? BUSY_POLL_MS : POLL_MS;
     case STOPPING: return stop(s);
     default: return MDR_ADSP_IDLE;
     }

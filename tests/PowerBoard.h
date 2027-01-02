@@ -63,8 +63,16 @@ struct Chip {
     uint8_t version[28], info[256], frame[MDR_GOODIX_REPLY];
 };
 
+// What a chip does behind its identity. Without a device its registers are only read.
+struct Device {
+    void (*reset)();   // the pin went low
+    uint8_t (*load)(uint8_t reg);
+    void (*store)(uint8_t reg, uint8_t value);
+};
+
 // An amplifier or the haptic driver
 struct Slave {
+    const Device *device;
     unsigned absent;    // transfers that it does not acknowledge
     unsigned foreign;   // kind of a wrong identity, or 0
     bool low, released;
@@ -82,7 +90,7 @@ struct Bus {
     uint32_t se[0x1000/4], events, address;
     bool active, reading;
     uint8_t fifo[64];
-    unsigned filled, taken, waiting, transfers;
+    unsigned filled, taken, waiting, sent, transfers;
 };
 
 struct Board {
@@ -294,7 +302,10 @@ inline void settle(Board &b, Bus &bus) {
             }
             slave.reset_since = b.us;
         }
-        if (low && !slave.low) slave.low_since = b.us;
+        if (low && !slave.low) {
+            slave.low_since = b.us;
+            if (slave.device) slave.device->reset();
+        }
         slave.low = low;
         slave.released = released;
     }
@@ -804,6 +815,7 @@ inline void i2c_write(void *c, uint32_t at, uint32_t value) {
         bus.address = value >> 9 & 0x7f;
         bus.reading = value >> 27 == 2;
         ++bus.transfers;
+        bus.sent = 0;
         // Never talk to a chip that has not booted.
         for (unsigned i = 0; i < facts.count; ++i) RULE(booted(b, bus.index, i));
         if (!b.hit)
@@ -830,11 +842,18 @@ inline void i2c_write(void *c, uint32_t at, uint32_t value) {
         while (bus.filled < count && bus.filled < sizeof(bus.fifo)) {
             // The amplifiers have 16-bit registers.
             const unsigned index = bus.index ? slave.pointer + bus.filled : 2*slave.pointer + bus.filled;
-            bus.fifo[bus.filled++] = slave.registers[index & 255];
+            bus.fifo[bus.filled++] = slave.device ? slave.device->load(uint8_t(index)) : slave.registers[index & 255];
         }
     } else if (at == 0x700) {
-        RULE(b.hit || bus.se[0x26c/4] == 1);   // nothing but the number of a register is written
-        slave.pointer = uint8_t(value);
+        // Without a device nothing but the number of a register is written.
+        const unsigned count = bus.se[0x26c/4];
+        RULE(b.hit || (count && count <= (slave.device ? 16 : 1)));
+        for (unsigned i = 0; i < 4 && bus.sent < count; ++i, ++bus.sent) {
+            const uint8_t byte = uint8_t(value >> 8*i);
+            if (!bus.sent) slave.pointer = byte;
+            else if (slave.device) slave.device->store(slave.pointer++, byte);
+        }
+        if (bus.sent < count) return;
     } else {
         return;
     }

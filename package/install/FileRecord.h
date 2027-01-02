@@ -24,8 +24,6 @@ struct MdrFileMark {
     uint64_t generation;              // of the inode, which another file with the same number does not have
 };
 
-enum { MDR_MAP_BYTES = sizeof(struct MdrFileHeader) + MDR_FILE_EXTENTS * sizeof(struct MdrExtent) };
-
 // Write the map of a file of this many bytes on a partition of the table. map has MDR_MAP_BYTES, and made says how many
 // were needed. Pieces that touch become one, so that it does not matter how the file system cuts them. head is the end
 // of the last checkpoint in bytes. mdr_file_witness has to check the map before anything relies on it.

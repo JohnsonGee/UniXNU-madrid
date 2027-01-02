@@ -34,9 +34,11 @@ on:
 permissions:
   contents: read
 
+# A run takes about 40 minutes. On main it always finishes, since pushes come faster than that, and only the newest push
+# waits for it. On other branches a new push replaces the run before it.
 concurrency:
   group: iokit-${{ github.ref }}-${{ inputs.runner || 'both' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   objects:

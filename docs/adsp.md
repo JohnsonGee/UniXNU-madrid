@@ -16,7 +16,7 @@ mdr_adsp_send(&service, user, session, message, bytes);
 mdr_adsp_close(&service);             // 返回 false 就再调用一次，返回 true 后内存才能收回
 ```
 
-要播放或录音，就在 `owner.audio` 里放一个[音频服务](audio.md)，不需要时留空。[传感器](sensors.md)是 `owner.users` 里的一个使用者。
+要播放或录音，就在 `owner.audio` 里放一个[音频服务](audio.md)，不需要时留空。[传感器](sensors.md)是 `owner.users` 里的一个使用者，它的[设置文件](sensors.md#设置文件)放在 `owner.files` 里。
 
 所有调用都在同一个线程里。一次启动或停止可能超过 5 秒，不能放在中断或共用的工作队列里。
 
@@ -63,7 +63,7 @@ mdr_adsp_close(&service);             // 返回 false 就再调用一次，返�
 - **保留区的地址。** 已经导入 [stock.dtsi](../dts/stock.dtsi)：程序用 `adspslpi_mem`（95 MiB），设备树用 `q6_adsp_dtb_mem`（512 KiB）。还没有代码把它们交给 `owner`。
 - **固件文件。** 它们在手机的固件分区里，要先能读存储（S3）。开发时可以从[官方包](vendor-parts.md#固件)取出同样的文件。仓库不包含固件。
 - **IOKit 一侧。** 线程、看门狗中断、临时映射保留区。`owner` 里的 `load` 每次返回前必须撤销映射，因为 ADSP 启动后再访问会出错。
-- **具体的服务。** [播放和录音](audio.md)已经接上，扬声器在有[保护](audio-hardware.md#喇叭保护)之前保持关闭。[传感器](sensors.md)也已经接上，还缺给 ADSP 读配置文件的服务，[它要读哪些文件](sensor-hardware.md#adsp-要读哪些文件)已经查到。
+- **具体的服务。** [播放和录音](audio.md)已经接上，扬声器在有[保护](audio-hardware.md#喇叭保护)之前保持关闭。[传感器](sensors.md)和它的[设置文件](sensors.md#设置文件)也已经接上。声音部分另外要读的文件还没有提供。
 
 ## 怎样验证
 

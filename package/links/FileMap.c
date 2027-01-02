@@ -198,12 +198,12 @@ enum MdrFileFault mdr_file_open(struct MdrDisk *d, struct MdrExtent *extents, ui
     return MDR_FILE_OK;
 }
 
-enum MdrFileFault mdr_file_witness(uint8_t witness[MDR_SHA256_BYTES], struct MdrExtent *extents, uint32_t room,
-                                   struct MdrStorageQueue *q, uint8_t *page, struct MdrPartitionTable *table,
-                                   const void *map, size_t bytes)
+enum MdrFileFault mdr_file_witness(struct MdrDisk *d, uint8_t witness[MDR_SHA256_BYTES], struct MdrExtent *extents,
+                                   uint32_t room, struct MdrStorageQueue *q, uint8_t *page,
+                                   struct MdrPartitionTable *table, const void *map, size_t bytes)
 {
-    struct MdrDisk made;
-    if (!witness || !extents || !q || !page || !table || !map || bytes < sizeof(struct MdrFileHeader))
+    if (!d || !witness || !extents || !q || !page || !table || !map || bytes < sizeof(struct MdrFileHeader))
         return MDR_FILE_FORMAT;
-    return examine(&made, extents, room, q, page, table, map, bytes, NULL, witness);
+    *d = (struct MdrDisk){.queue = q, .extents = extents};
+    return examine(d, extents, room, q, page, table, map, bytes, NULL, witness);
 }

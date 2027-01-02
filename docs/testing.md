@@ -16,7 +16,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **预链接**（`prelink`、`prelink_check`、`kernel_stack`、`sysctls`）：用合成的内核和组件检查 [K4 回读工具](prelink-check.md)和工作流步骤；指定 `MDR_XNU` 后，从 XNU 源码核对栈的对齐。用自造的内核检查[系统参数的比较](system-volume.md#内核缺少的系统参数)。
 - **虚拟板**（`virtual_board`、`kernel_boot`）：把 [QEMU 专用设备树](virtual-board.md)与 QEMU、XNU 源码和发布树比较，再用自造的内核走一遍启动命令，检查通过、崩溃、重启、超时、[挂载根卷和启动 `launchd`](system-volume.md#怎样判定) 的判定。XNU 在这里不启动。
 - **K5 的工具**（`boot_tools`）：用替身检查在 Mac 上准备 QEMU 和 LLVM 的脚本，以及工作流只缓存这些工具。还从代码里读出 K5 每一步用到的程序，确认工具目录里都有。不下载，也不编译。
-- **模拟硬件**（`touch`、`chip_bus`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
+- **模拟硬件**（`touch`、`chip_bus`、`haptic`、`links`、`smmu`、`storage_queue`）：代码运行在模拟的电路板上。模型知道什么时候能访问什么，顺序错了就报错。然后让每一次访问依次失败、丢失回执或从此没有回应，检查撤销结果和重新启动。
 - **分区表**（`partition_table`）：用按规范另写的合成分区表检查[读取和拒绝条件](storage.md)，装有 `sfdisk` 时再对照它生成的表。
 - **磁盘**（`storage_disk`、`block_device`）：把合成的分区变成[磁盘](storage.md#只读磁盘s2)，用模拟的 IOKit 发布，逐块读回。检查默认只读、解锁后的写入和缓存、越界、并发、断开和每一步失败，并确认手机的代码从不解锁。
 - **摘要树**（`hash_tree`）：用 Python 做[摘要树](system-volume.md#认证系统卷s4)，再用内核的代码读取。任意一位改动、换位置、换树根、读取失败或链路断开时，改过的块都不能交出去。
@@ -24,7 +24,10 @@ python3 tools/check.py supply links   # 只跑这两项
 - **数据卷**（`data_volume`）：检查自己写出的 [APFS 数据卷](data-volume.md)，并用 Python 的假文件系统在每一步断电，运行内核里的同一份测试。在 macOS 上还由 Apple 的 `fsck_apfs` 和挂载来核对。
 - **文件里的磁盘**（`file_map`）：按[范围表](storage.md#文件里的磁盘s51)读取碎片文件，再和原文件比较。装有 `mke2fs` 和 `debugfs` 时使用真实的 ext4 镜像，并检查删除、覆盖和系统更新后[旧的凭据失效](storage.md#文件归属s52)，以及[切换凭据](storage.md#切换凭据s53)不完整或属于另一份范围表时被拒绝。
 - **安装前检查**（`install_check`）：用合成的分区表和数值判断[能不能安装、能装多大](install.md#安装前检查i11)。每个条件单独不满足、读不到或相互矛盾时都要拒绝，空间结果与另写的算法比较。
-- **安装工具**（`install_file`）：检查 Android 一侧写出的范围表和凭据，并从合成的手机目录读取状态，每次只改坏一项。读取部分只在 Linux 上运行。完整流程由 [`tools/install_test.py`](install.md#测试) 在 QEMU 里运行，需要另外编译 Android 公共内核。
+- **启动记录**（`boot_record`）：在两个槽位的 `recovery` 里[寻找切换凭据和范围表](install.md#启动入口)。旧的、损坏的、放不下的和读不出的都不接受，也不会挡住另一处好的。
+- **iOS 的磁盘**（`install_disk`）：从系统盘生成[安装时写入的内容](../tools/install_disk.py)，再用 Android 一侧的代码写进分成两段的文件，在每一次写入时断电，磁盘要么完整，要么算没有写完。
+- **借用 recovery**（`install_recovery`）：[写入启动入口再恢复](install.md#断电和重复执行i12)，在每一次写入时断电，恢复后逐字节相同；别的程序改过的分区不动。只在 Linux 上运行。
+- **安装工具**（`install_file`）：检查 Android 一侧写出的范围表和凭据，并从合成的手机目录读取状态，每次只改坏一项。读取部分只在 Linux 上运行。还检查写入不能超出放开的那个分区。完整流程和断电由 [`tools/install_test.py` 和 `tools/install_power.py`](install.md#测试) 在 QEMU 里运行，需要另外编译 Android 公共内核。
 - **服务**（`battery`、`charger`、`charging_service`、`soccp`）：用替身代替内核和充电固件。
 - **双屏显示**（`display`）：对照设备树核对[两屏的模式](display.md)；两块模拟面板从同一块内存读帧，检查行距、范围、回收时机，以及一屏出错时另一屏的画面不变。
 - **音频处理器**（`adsp_service`）：让板级代码和公共驱动一起[启动模拟的 ADSP](adsp.md)，检查固件范围、就绪超时、崩溃重启和旧会话失效；让供电、邮箱、装载和安全调用依次失败，确认供电和保留区都能安全收回。
@@ -49,7 +52,7 @@ MDR_MODULES=/path/to/modules MDR_TREE=/path/to/merged.dtb python3 tools/check.py
 
 ## macOS 编译 IOKit 目标文件（K2.1）
 
-[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。推送时在 Intel 和 Apple 芯片的主机上各跑一次，步骤相同，从 K2 到 [K5](virtual-board.md#在-macos-运行机上启动)。手动运行可以只选一种。两者都为 `arm64e-apple-ios27.0` 编译。在干净目录运行：
+[IOKit objects](../.github/workflows/iokit.yml) 使用 macOS 26、Xcode 26.6、Python 3.13、CMake、Ninja 和 `unifdef`。推送时在 Intel 和 Apple 芯片的主机上各跑一次，步骤相同，从 K2 到 [K5](virtual-board.md#在-macos-运行机上启动)。手动运行可以只选一种。`main` 上正在进行的一次总会跑完，期间的推送只留最新的一次排队；其他分支上，新的推送会取消前一次。两者都为 `arm64e-apple-ios27.0` 编译。在干净目录运行：
 
 ```sh
 python3 tools/setup.py
