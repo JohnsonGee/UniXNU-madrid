@@ -4,7 +4,7 @@ K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[p
 
 **K4 已在 macOS 上通过。** 2027-01-02 的[正式运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)（`2a3a5c0`，`macos-26-intel`）没有缺口，生成 93,814,784 字节的镜像，SHA-256 `14ee5661…`，加载跨度相同，比 `loader_span` 的上限少约 164 MiB。同一份镜像随后在 [QEMU](virtual-board.md) 中启动。在 Linux 上编译的内核[也通过了](linux-kernel.md#k2-到-k5-的结果)。
 
-后来为[挂载系统卷](system-volume.md)加入了 `IOStorageFamily`、`apfs` 和 `AppleEffaceableStorage`，又为启动 `launchd` 加入了 `sandbox`、`AppleMatch` 和 `AppleFSCompressionTypeZlib`。带后面三项的镜像目前只在 Linux 上做过，也通过了。
+后来为[挂载系统卷](system-volume.md)加入了 `IOStorageFamily`、`apfs` 和 `AppleEffaceableStorage`，又为启动 `launchd` 加入了 `sandbox`、`AppleMatch` 和 `AppleFSCompressionTypeZlib`。只加前三项的镜像也在 macOS 上[正式通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53234324064/job/164854577132)，93,831,168 字节，SHA-256 `c2d31953…`。带后面三项的镜像目前只在 Linux 上做过，也通过了。
 
 之前的两次正式运行没有通过：第一次没有[配对表](#配对表)，因 15 个地址没有对应项而停止；[第二次](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53216022218/job/164795516132)因为表里有一项写错而停止，现已[改正](#改正的自动配对)。组件的选择依据见[核对结果](#v57ap-核对结果)。
 

@@ -166,6 +166,6 @@ python3 tools/check.py hash_tree block_device virtual_storage
 
 - **数据卷。** 没有可写的卷，`launchd` 走不完开机任务，见 [S5](roadmap.md#m3-存储与系统启动)。
 - **树根放进手机的启动镜像。** 现在只有虚拟板的设备树带树根，由 `kernel_boot.py` 写入。
-- **正式的 macOS 内核。** 工作流没有 Apple 的镜像，只用自造的卷检查认证和拒绝，走不到 `launchd`。
+- **正式的 macOS 内核启动 `launchd`。** 工作流没有 Apple 的镜像，只用 `newfs_apfs` 自造的卷。S4.1 的挂载和拒绝坏盘[已经在那里通过](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53234324064/job/164854577132)；S4 在那里只检查认证和拒绝，走不到 `launchd`。
 - **真机的看门狗。** APFS 引用的 `AppleARMWatchdogTimer` [没有放进镜像](prelink-check.md#apfs-指向看门狗的指针)。虚拟机不会走到那里，手机会。
 - **真机的存储。** 没有接触过手机的分区。
