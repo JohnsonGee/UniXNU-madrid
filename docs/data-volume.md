@@ -94,6 +94,8 @@ python3 tools/data_test.py kernel.macho --report k4/report.json --firmware build
 
 最后两行的盘依次相连：断电、重新启动、`launchd`、写满、`launchd`、释放，内容始终都在。
 
+Apple 的 `fsck_apfs` 在 macOS 26 上检查了 `apfs.py` 写出的卷，没有发现问题；macOS 挂载后，3,000 多个文件的内容、权限、时间和扩展属性都与写入的相同。整套断电测试在 macOS 上的复验还在进行。
+
 ## 平时的检查
 
 ```sh

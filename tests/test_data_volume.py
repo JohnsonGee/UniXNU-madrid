@@ -452,6 +452,13 @@ class Losses(Sequence):
 
 @unittest.skipUnless(shutil.which("fsck_apfs") and shutil.which("hdiutil"), "needs macOS")
 class Macos(Sequence):
+    def test_compiler(self):
+        """The step that cuts the power compiles the test with the clang of Xcode."""
+        test = tool.Test(tool.load(self.out), Files(random.Random(0)))
+        test.prepare()
+        test.round(1)
+        self.assertIsNone(test.check(1))
+
     @contextmanager
     def attach(self, image, *options):
         """Gives the device of the disk."""

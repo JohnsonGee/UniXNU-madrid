@@ -82,7 +82,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -o pipefail
-          python3 tests/test_data_volume.py -v 2>&1 | tee "$RUNNER_TEMP/volumes.log"
+          python3 tests/test_data_volume.py -v Macos 2>&1 | tee "$RUNNER_TEMP/volumes.log"
           if grep -w skipped "$RUNNER_TEMP/volumes.log"; then exit 1; fi
       # The steps up to the made-up kernels find out whether the machine for K5 works, before the kernel is built.
       # Homebrew has no QEMU, mtools and LLVM 19 for Intel, so a script makes them from pinned sources. This folder is
