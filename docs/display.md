@@ -11,7 +11,7 @@
 两块屏都是命令模式：面板自己保存画面，处理器只在画面变化时送一帧。以上都来自原厂设备树，不是真机实测。
 
 > [!NOTE]
-> 目前只有模式表和帧的归属管理，还不能点亮屏幕。这颗芯片的 DPU、DSI 和显示时钟由显示协处理器的固件控制，驱动在 SoC 公共仓库里实现（D1.2）。
+> 目前只在模拟器里验证，没有点亮过真的屏幕。这颗芯片的 DPU、DSI 和显示时钟由显示协处理器的固件控制，处理器只能发消息请它做。收发这些消息的驱动在 SoC 公共仓库的 [ArtDisplay](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md)（D1.2），还没有接到本仓库的面板数据上（D1）。
 
 ## 模式从哪里来
 
@@ -44,7 +44,17 @@
 
 每块屏最多占用三帧：面板上的、正在送的和等待的。一块屏失败后，它的帧留到硬件确认停止，另一块屏的帧、模式和票据都不受影响。
 
-行距上限取自公开的 Qualcomm 驱动，那里每个平面的行距是 16 位。
+行距上限是显示硬件一个平面能用的最大值，来自公开的 Qualcomm 驱动。
+
+## 怎样点亮
+
+[ArtDisplay](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md) 描述面板、开关屏幕、送帧，也能停掉和重启显示协处理器。[哪一步需要固件](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md#who-does-what)写在它的说明里：除了供电、带宽投票、内存和启停协处理器，其余每一步都要固件参与，所以没有固件就连一帧测试图也送不出去。
+
+接到这里还差三件事，都属于 D1：
+
+- 把 `mdr_panel` 的数据交给 ArtDisplay，并把它要的供电和带宽接到 `package/power`。
+- 面板的开关命令。它们属于原厂，不进仓库，要在运行时从机主自己的固件里取。
+- 在真机上读出固件报告的屏幕和图层编号，以及引导程序留下的状态。
 
 ## 怎样验证
 

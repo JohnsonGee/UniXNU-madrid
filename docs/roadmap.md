@@ -130,7 +130,7 @@
 | 编号 | 状态 | 子任务 | 前置 | 仓库 / 环境 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
 | D1.1 | 已验 | [双屏模式与帧缓冲校验](display.md) | F1 | 设备 / 模拟 | `display board` 从面板资料生成模式；拒绝非法步幅、越界帧和跨屏回收，一屏失败不损坏另一屏 |
-| D1.2 | 可接 | DPU、DSI 与显示时钟 | H1 | SoC / 模拟 | 发送测试帧，覆盖命令超时、复位和关停；标明哪些命令需显示固件参与 |
+| D1.2 | 已验 | [DPU、DSI 与显示时钟](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md) | H1 | SoC / 模拟 | [SoC 仓库的日志](https://github.com/JohnsonGee/UniXNU-sm8975-common/actions/runs/53276204919/job/164988122133)：`display dcp` 在两块模拟屏上发送测试帧，覆盖命令超时、复位和关停；[标明了哪些命令需显示固件参与](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md#who-does-what)。固件也是模拟的，没有连过真的协处理器 |
 | D1 | 等待 | 主屏独立点亮 | H3、D1.1、D1.2 | 设备 / 真机 | 核实面板复位和共享引脚；脱离引导画面后能显示测试图，关屏再开可恢复 |
 | D2 | 等待 | 刷新率和亮度 | D1 | 设备 / 真机 | 测量 24 到 120 Hz 中各支持档位的帧间隔，亮度单调；无效模式回到上一个可用档 |
 | D3 | 等待 | 背屏独立显示 | D1 | 设备 / 真机 | 两屏同时显示不同图案，独立开关、旋转和刷新不串屏 |

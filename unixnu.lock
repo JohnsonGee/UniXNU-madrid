@@ -25,7 +25,7 @@ commit = "b7ed7cf5cf7dd12b98672435db2225a860f199d8"
 commit = "1f4f5265b319111142f1bf3a27d4484ef5a98314"
 
 [source."sm8975"]
-commit = "5b7fef62821e9ec74d9bdb684d2dfe72c500454f"
+commit = "9630899a90a4f65a77ca4367795b523f7cb434be"
 
 [source."xnu"]
 commit = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
