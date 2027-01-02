@@ -7,7 +7,7 @@ iOS 的系统组件          IOHIDFamily、powerd、存储和 USB 驱动
         │
 package/iokit          内核服务：一个外设管理者、电池、触控
         │
-package/touch  links  charging  display     每个外设的流程，不含 IOKit
+package/touch  links  charging  display  remote     每个外设的流程，不含 IOKit
         │
 package/power          供电表、带宽、时钟、引脚、SMMU，全机只有一份
         │
@@ -16,7 +16,7 @@ package/board          由设备树生成的引脚、电压和地址
 UniXNU-sm8975-common   芯片的控制器驱动，不认识具体手机
 ```
 
-上层只能引用它下面的目录，`touch`、`links`、`charging` 和 `display` 互不引用。`package/install` 不进内核，它在 Android 一侧运行，只用 `links` 里读分区表的代码。`tools/check.py` 会检查。
+上层只能引用它下面的目录，`touch`、`links`、`charging`、`display` 和 `remote` 互不引用。`package/install` 不进内核，它在 Android 一侧运行，只用 `links` 里读分区表的代码。`tools/check.py` 会检查。
 
 ## 几个关键决定
 
