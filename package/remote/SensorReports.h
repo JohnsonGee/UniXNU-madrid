@@ -17,6 +17,7 @@ enum MdrSensor {
     MDR_SENSOR_GYROSCOPE,
     MDR_SENSOR_LIGHT,
     MDR_SENSOR_PROXIMITY,
+    MDR_SENSOR_REAR_LIGHT,  // beside the rear screen
     MDR_SENSORS
 };
 
@@ -33,6 +34,7 @@ struct MdrSensorReport {
 size_t mdr_sensor_descriptor(uint32_t sensors, uint8_t *out, size_t capacity);
 
 // False if the sample is not valid or has too few values. Too large values become the largest one.
+// Proximity needs the best quality, as with the vendor.
 bool mdr_sensor_report(enum MdrSensor sensor, const struct ArtSample *sample, struct MdrSensorReport *report);
 
 #ifdef __cplusplus

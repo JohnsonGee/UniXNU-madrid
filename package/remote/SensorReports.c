@@ -19,17 +19,18 @@ static const uint8_t accelerometer[] = {
 static const uint8_t gyroscope[] = {
     START(0x76, MDR_SENSOR_GYROSCOPE), THREE_AXES(0x57, 0x0b)      // 10^-5 degrees per second
 };
-static const uint8_t light[] = {
-    START(0x41, MDR_SENSOR_LIGHT), 0x0a, 0xd1, 0x04,               // Illuminance
-    0x15, 0, 0x27, LE32(LARGEST), 0x55, 0x0d, 0x75, 32, 0x95, 1, 0x81, 0x02, 0xc0  // 10^-3 lux
-};
+// Illuminance in 10^-3 lux
+#define ONE_LIGHT(id) \
+    START(0x41, id), 0x0a, 0xd1, 0x04, 0x15, 0, 0x27, LE32(LARGEST), 0x55, 0x0d, 0x75, 32, 0x95, 1, 0x81, 0x02, 0xc0
+static const uint8_t light[] = {ONE_LIGHT(MDR_SENSOR_LIGHT)};
+static const uint8_t rear_light[] = {ONE_LIGHT(MDR_SENSOR_REAR_LIGHT)};
 static const uint8_t proximity[] = {
     START(0x12, MDR_SENSOR_PROXIMITY), 0x0a, 0xb1, 0x04,           // Human Presence
     0x15, 0, 0x25, 1, 0x55, 0, 0x75, 1, 0x95, 1, 0x81, 0x02, 0x75, 7, 0x81, 0x03, 0xc0
 };
 static const struct { const uint8_t *data; size_t bytes; } parts[MDR_SENSORS] = {
     {accelerometer, sizeof(accelerometer)}, {gyroscope, sizeof(gyroscope)},
-    {light, sizeof(light)}, {proximity, sizeof(proximity)}
+    {light, sizeof(light)}, {proximity, sizeof(proximity)}, {rear_light, sizeof(rear_light)}
 };
 
 size_t mdr_sensor_descriptor(uint32_t sensors, uint8_t *out, size_t capacity)
@@ -62,7 +63,8 @@ static uint32_t scale(int64_t value, int64_t multiplier, int64_t divisor)
 
 bool mdr_sensor_report(enum MdrSensor sensor, const struct ArtSample *sample, struct MdrSensorReport *report)
 {
-    if ((unsigned)sensor >= MDR_SENSORS || !sample || !report || !sample->quality) return false;
+    if ((unsigned)sensor >= MDR_SENSORS || !sample || !report ||
+        sample->quality < (sensor == MDR_SENSOR_PROXIMITY ? 3u : 1u)) return false;
     const bool turns = sensor == MDR_SENSOR_GYROSCOPE;
     const uint32_t count = turns || sensor == MDR_SENSOR_ACCELEROMETER ? 3 : 1;
     if (sample->count < count) return false;

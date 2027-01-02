@@ -23,7 +23,7 @@ ADSP 只读 `odm:/etc/sensors/config/json.lst` 里列出的文件。清单有 46
 
 没有写引脚的，配置里是 226 或没有这一项。226 是 UFS 的复位脚，所以只是占位。
 
-- **背屏有自己的光线传感器。** 它是独立的芯片，名字也不同，所以订阅 `ambient_light` 不会拿到背面的读数。要给背屏自动调亮度，就再订阅 `ambient_light_back`。有两颗芯片的驱动都用这个名字，还要看芯片名字来区分。
+- **背屏有自己的光线传感器。** 它是独立的芯片，名字也不同，所以订阅 `ambient_light` 不会拿到背面的读数。[SensorService](sensors.md) 已经另外订阅了 `ambient_light_back`。有两颗芯片的驱动都用这个名字，还要看芯片名字来区分。
 - **`proximity` 是合成的。** TCS3760 登记的是 `proximity_hw`。Android 使用的 `proximity` 由小米在 ADSP 里把它和加速度等读数合在一起得到（推断）。我们订阅 `proximity`，和 Android 一样。
 - **引脚 11、80、224 和 225 归 ADSP 使用**，处理器这边不要配置。
 
@@ -39,7 +39,7 @@ ADSP 只读 `odm:/etc/sensors/config/json.lst` 里列出的文件。清单有 46
 | `accel`、`gyro`、`mag` 和由它们算出的姿态 | 属性 19（装在哪个部件上）等于 0，也就是屏幕所在的机身 |
 | `ambient_light`、`proximity`、`sar` | 属性 16（报告方式）等于 1，也就是只在变化时报告 |
 
-[SensorService](../package/remote/SensorService.h) 现在用的四个名字都在里面，只要默认传感器的做法也对。背面的传感器没有默认项。
+[SensorService](../package/remote/SensorService.h) 用的前四个名字都在里面，只要默认传感器的做法也对。背面的传感器没有默认项，所以背屏的光线传感器不限默认。
 
 ### 安装方向
 
@@ -66,7 +66,7 @@ ADSP 读了这几项后自己换算，送出来的已经是手机的方向（推
 | 1025 | 读数 | 1 若干个 32 位小数，2 可信度 0 到 3 |
 | 769 | 接近，变化时 | 1 靠近为 1，2 原始值，3 可信度 0 到 3 |
 
-ArtSensor 还没有处理、现在可以补上的：
+另外几种，ArtSensor 只处理第一种：
 
 | 编号 | 内容 | 字段 |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ ArtSensor 还没有处理、现在可以补上的：
 
 小米另有一个通用消息，编号 1024，内容是最多 16 个 32 位小数，每个数的含义由传感器自己规定。Android 的传感器程序把它用在抬手亮屏、口袋检测、双击、熄屏显示等多种手势和状态上。我们不订阅这些，所以不用处理。
 
-**和我们不同的一处：** 原厂程序只接受可信度为 3 的接近读数，其余丢弃。[SensorReports](../package/remote/SensorReports.h) 只丢弃 0。接到手机上以前，接近传感器应当改成只用 3。
+原厂程序只接受可信度为 3 的接近读数，其余丢弃。[SensorReports](../package/remote/SensorReports.h) 也这样做。
 
 ## ADSP 要读哪些文件
 
