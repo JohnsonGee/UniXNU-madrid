@@ -6,10 +6,11 @@
 
 usage: boot_log.py LOG [--export FILE]
 
-LOG is what a serial port or QEMU wrote, the log in memory as Android shows it after a restart (console-ramoops-0), or
-a copy of that memory. Any bytes are accepted: control characters are dropped, long lines are cut and a log above 64 MiB
-is refused. The result is made from the cleaned text, so it has no identifiers either. Read the exported file before you
-publish it. The tool knows the usual forms, not every possible one.
+LOG is what a serial port or QEMU wrote, the log in memory as Android shows it after a restart (console-ramoops-0), a
+copy of that memory, or what Xiaomi makes of it (last_kmsg in /data/vendor/diag). Any bytes are accepted: control
+characters are dropped, long lines are cut and a log above 64 MiB is refused. The result is made from the cleaned text,
+so it has no identifiers either. Read the exported file before you publish it. The tool knows the usual forms, not every
+possible one.
 """
 import argparse
 from dataclasses import asdict, dataclass

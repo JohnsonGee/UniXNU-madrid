@@ -45,3 +45,7 @@ package_release = ""
 # on 2027-01-02 that cut all power and the screen stayed black for a long time. See docs/first-boot.md.
 forced_restart = ""
 minutes = ""                  # After this time without a new line of output the test ends, 1 to 30
+signs = ""                    # What the image without a kernel (tools/phone_image.py --probe) showed on this phone:
+                              # "screen", "log", "restart" or several of them, such as "screen, restart". For this
+                              # image itself "not tried". A kernel needs "screen" or "log",
+                              # and "screen" means that the seconds on it changed

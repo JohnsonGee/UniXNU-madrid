@@ -26,6 +26,22 @@ python3 tools/phone_image.py ../layout kernel.macho ../image --report report.jso
 
 用合成布局时，两个工具都要加 `--synthetic`。这种镜像的命令行里有 `synthetic=1`，[`preflight.py`](first-boot.md) 见到就停止，避免误用。
 
+`--seconds` 是[看门狗重启手机](boot-log.md#看门狗)之前的时间，默认 120 秒。
+
+## 不带内核的探测镜像
+
+```sh
+python3 tools/phone_image.py --probe ../probe
+```
+
+它只有固件和说明机型的设备树，不需要手机的读数，也不含 Apple 的文件。[第一次启动](first-boot.md#两次启动先后不能换)用它，因为能做的事最少：
+
+- 在屏幕上半部写下日志的位置和计时器的频率，倒计时每秒变一次。**倒计时在走，才说明屏幕真的在刷新。**
+- 把固件的日志写进内存。
+- 等看门狗在第 60 秒重启手机。过了 5 秒还没有重启，就自己发起普通重启。
+
+它不启动内核，不启动处理器的其他核心，不碰供电、显示控制器和存储。除了内存，它只写看门狗的寄存器，以及计时器和中断控制器。
+
 ## 镜像里有什么
 
 ```text
@@ -41,7 +57,7 @@ boot.img
    └─ 公开的 madrid 设备树，只用来说明镜像属于哪台手机
 ```
 
-`MDRPHONE` 记录的格式（第 2 版）在 [PhoneBoot.h](../package/uefi/MadridPkg/Include/PhoneBoot.h)：载荷的位置、长度和 CRC32，屏幕的宽、高和步幅，XNU 所在内存段的起点和长度，以及 Android 把[切换凭据](install.md#unixnu-接收切换凭据i18)放在哪里。最后一项只在布局有 `[record]` 时才有，否则是零。
+`MDRPHONE` 记录的格式（第 3 版）在 [PhoneBoot.h](../package/uefi/MadridPkg/Include/PhoneBoot.h)：载荷的位置、长度和 CRC32，屏幕的宽、高和步幅，XNU 所在内存段的起点和长度，到看门狗重启的秒数，以及 Android 把[切换凭据](install.md#unixnu-接收切换凭据i18)放在哪里。最后一项只在布局有 `[record]` 时才有，否则是零。更早版本的固件和镜像不能与它混用，要一起重新生成。
 
 ## 引导程序怎样对待它
 
@@ -62,12 +78,13 @@ boot.img
 
 QEMU 用的固件不能直接搬到手机上，原因有三个：EDK II 的 `ArmVirtPkg` 只认设备树里的第一段内存，也不理会保留区；它给设备树留的 32 KiB 放不下手机上 1.2 MB 的设备树；UniXNU 的 `UniXNURamDiskDxe` 会先读 `0xa70ff000`，这个地址在手机上属于音频 DSP。所以 [MadridPhone.dsc](../package/uefi/MadridPkg/MadridPhone.dsc) 有自己的开头和三个小部件，其余与 QEMU 版相同：
 
-- **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。
-- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。断电后内容就没了，[重启后去哪里找](boot-log.md#怎样重启才能留住日志)取决于怎样重启。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
+- **[Start](../package/uefi/MadridPkg/Start)**：从 `x0` 的设备树读出全部内存段，减去保留区，只使用剩下的部分。XNU 的内存段必须与设备树中的某一段完全相同，否则停止。除这一段和固件自己所在的位置外，其他内存不映射，也不交给 DarwinBoot。它还清除引导程序的转储标记，[打开看门狗](boot-log.md#看门狗)，并在屏幕正中画一条蓝线。
+- **[LogLib](../package/uefi/MadridPkg/Library/LogLib)**：把固件日志写进 `ramoops` 的控制台区，格式与 Linux 相同。回到 Android 后[不一定读得到](boot-log.md#清除标记时内存不一定保留)。[XNU 接着往下写](boot-log.md)，所以一份日志里有整条启动链。
 - **[ScreenDxe](../package/uefi/MadridPkg/ScreenDxe)**：沿用引导程序留下的画面，不碰显示控制器。
 - **[PayloadDxe](../package/uefi/MadridPkg/PayloadDxe)**：核对 CRC32，再把载荷当作只读磁盘。
+- **[BootManagerLib](../package/uefi/MadridPkg/Library/BootManagerLib)**：没有东西可启动时，在屏幕上写明情况并等待重启。
 
-停止时，日志最后一行是 `MADRID: stopped:` 加原因。由引导程序启动时就停在那里；[从 Android 启动](install.md#启动入口i17)时重启，回到 Android。
+停止时，日志最后一行是 `MADRID: stopped:` 加原因，屏幕正中的线变成红色，约一分钟后重启，回到 Android。
 
 ## 什么时候拒绝生成
 
@@ -114,7 +131,7 @@ alignment = 0x400000
 
 ## 验证到哪一步
 
-[主机测试](../tests/test_phone_image.py)用自造的固件和内核检查成品的每个字段，以及上面列出的拒绝条件。[QEMU 测试](../tests/test_phone_firmware.py)让虚拟机像手机那样启动：镜像、屏幕和日志在手机的地址上，内存有多段并带空洞，几条指令代替引导程序。内存段是编的，处理器、计时器和中断控制器是 QEMU 的。
+[主机测试](../tests/test_phone_image.py)用自造的固件和内核检查成品的每个字段，以及上面列出的拒绝条件。[QEMU 测试](../tests/test_phone_firmware.py)让虚拟机像手机那样启动：镜像、屏幕和日志在手机的地址上，内存有多段并带空洞，几条指令代替引导程序。内存段是编的，处理器、计时器和中断控制器是 QEMU 的。看门狗只是一段内存，测试核对固件写进去的数值，并让它不响，看固件是否自己重启。
 
 2027-01-02 在 Debian 13、QEMU 10.0.13 上另做了两次本机试验，没有公开日志：
 
@@ -129,6 +146,7 @@ alignment = 0x400000
 **没有在手机上运行过。** 以下几点只有手机能回答：
 
 - 引导程序是否接受这个镜像，启动时处理器和显示处于什么状态。
-- 屏幕是否会自己刷新。面板是命令模式，如果引导程序没有打开自动刷新，写进帧缓冲的内容可能不显示，这时只能看日志。
-- 引导程序的看门狗是否真的停了。从代码看，它在离开 UEFI 时会关掉自己的看门狗。固件不喂狗，也不会再去关它。
+- 屏幕是否会自己刷新。面板是命令模式，如果引导程序没有打开自动刷新，写进帧缓冲的内容可能不显示。[公开源码](boot-log.md#屏幕)表明它是打开的。
+- 看门狗是否归我们用。从代码看，引导程序在离开 UEFI 时会关掉它。固件[重新打开它](boot-log.md#看门狗)，并设成自己的时间。
+- 看门狗复位后，引导程序和 Android 是否像对原厂内核那样保存我们的日志。
 - XNU 能走多远。手机的 Apple 设备树没有 `vmm-present`，[虚拟板](virtual-board.md)的说明里提到，AMFI 找不到 Apple 的电源管理硬件时会在约 30 秒后崩溃。

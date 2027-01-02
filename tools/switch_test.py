@@ -179,10 +179,11 @@ def copy(source, target):
 
 
 class Board(phone.Phone):
-    """The made-up phone with this storage. The kernel has a serial port, and the firmware only its log in memory."""
+    """The made-up phone with this storage. The kernel has a serial port, and the firmware only its log in memory. QEMU
+    is the secure firmware here, because the one of tests/phone_board/monitor.S would be in the memory of XNU."""
 
     def __init__(self, image, cpu, disks, log, **record):
-        super().__init__(image, phone.compile_tree(phone.source(memory=MEMORY)), cpu=cpu, **record)
+        super().__init__(image, phone.compile_tree(phone.source(memory=MEMORY)), cpu=cpu, level=2, **record)
         self.base += storage(*disks, log)
         # QEMU answers a question for a missing unit with an error and not like a real device, so there is none missing.
         for number in range(2, UNITS):
@@ -209,7 +210,7 @@ def image(found, folder):
     disk = kernel_boot.payload(folder, kernel, tree, args).read_bytes()
     facts = tomllib.loads(phone_image.FACTS.read_text("utf8"))
     base, size = kernel_boot.MEMORY
-    return (phone_image.join(found.firmware.read_bytes(), disk, facts["screen"], {"base": base, "size": size},
+    return (phone_image.join(found.firmware.read_bytes(), disk, facts["screen"], {"base": base, "size": size}, 0,
                              phone.RECORD), kernel_boot.cpu(tree))
 
 

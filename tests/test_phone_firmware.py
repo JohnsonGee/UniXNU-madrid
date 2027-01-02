@@ -10,13 +10,14 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import random
+import re
 import struct
 import tempfile
 import time
 import tomllib
 import unittest
 
-from test_firmware import FIRMWARE, MENU, NEEDED, NOTHING_LEFT, WORKERS
+from test_firmware import FIRMWARE, MENU, NEEDED, WORKERS
 from test_handoff import LD, PAGE, SPAN, TIMER, VM, executable, guest
 import phone_board as phone
 import phone_image
@@ -27,6 +28,8 @@ from sequence import not_in_path
 
 CPU = "max"   # A72 lacks the 16 KiB granule of XNU
 STOPPED = "MADRID: stopped: "
+WAITING = "MADRID: nothing is left to start, waiting for the restart"
+RED = bytes.fromhex("ff2020")     # the line in the middle of the screen after an error
 
 
 @unittest.skipUnless(FIRMWARE, "MDR_FIRMWARE is not set")
@@ -69,6 +72,8 @@ class Phone(unittest.TestCase):
         for level in (1, 2):
             with self.subTest(level=level), self.machine(cpu=CPU, level=level) as machine:
                 machine.wait("B1: (PASS|FAIL|REJECT)")
+                # At EL2 QEMU is the secure firmware, and it refuses to clear the mark.
+                self.assertEqual((machine.watchdog(), machine.mark()), (120, (0, 0x10)) if level == 1 else (None, (0x10, 0)))
                 log = machine.log()
                 lines = [line for line in log.splitlines() if line.startswith("B1: ")]
                 self.assertEqual([line.split()[1] for line in lines],
@@ -100,7 +105,7 @@ class Phone(unittest.TestCase):
         # The boot loader of the phone also writes an entry without a size, and one that begins inside a page.
         banks = phone.MEMORY + ", <0 0xbb000000 0 0>, <0 0xbb000800 0 0x2800>"
         with self.machine(self.firmware_only(), phone.source(memory=banks)) as machine:
-            self.assertEqual(machine.end(), "guest-shutdown")
+            self.assertEqual(machine.end(), "guest-reset")
             for base, size in holes:
                 with self.subTest(hex(base)):
                     self.assertFalse(any(machine.memory(base, size)))
@@ -130,17 +135,73 @@ class Phone(unittest.TestCase):
         return {tuple(int(part, 16) for part in line.split()[-1].split("-"))
                 for line in machine.log().splitlines() if line.startswith("MADRID: memory ")}
 
-    def firmware_only(self):
-        """Without a payload, but with the screen."""
-        image = bytearray(self.firmware)
-        struct.pack_into("<3I", image, 64 + 36, *phone.SIZE, phone.STRIDE)
-        return bytes(image)
+    def firmware_only(self, seconds=3):
+        """The image without a kernel, but with less time than the tool accepts."""
+        return phone_image.join(self.firmware, b"", self.facts["screen"], {"base": 0, "size": 0}, seconds)
+
+    def test_image_without_a_kernel(self):
+        """It shows a picture that changes every second, and then the phone restarts, also without the watchdog."""
+        _, image, _ = unpack(parse(phone_image.probe(self.firmware, self.facts)[0]).parts["kernel"].data)
+        with self.machine(image) as machine:
+            machine.wait(WAITING)
+            self.assertEqual(machine.watchdog(), 60)
+            self.assertIn(f"MADRID: watchdog at 0x{phone.WATCHDOG:X}, restart in 60 s", machine.log())
+            time.sleep(1)
+            pictures = []
+            for _ in range(2):
+                width, height, pixels = machine.picture()
+                rows = [pixels[3 * width * y:3 * width * (y + 1)] for y in range(height)]
+                used = [y for y, row in enumerate(rows) if any(row)]
+                self.assertTrue(height // 20 < used[0] and used[-1] < height // 2, (used[0], used[-1]))
+                pictures.append(rows)
+                time.sleep(2)
+            changed = [y for y in range(height) if pictures[0][y] != pictures[1][y]]
+            self.assertTrue(changed and changed[-1] - changed[0] < height // 20)
+            self.assertIsNone(machine.reason)
+        with self.machine(self.firmware_only(), phone.source(splash="")) as machine:
+            self.assertEqual(machine.end(), "guest-reset")
+            for line in ("no screen: the boot loader left none", "restarting without the watchdog"):
+                self.assertIn(f"MADRID: {line}\n", machine.log())
+
+    def test_dump_mark(self):
+        """The watchdog is only on if the phone would start after it. Otherwise the phone still restarts by itself."""
+        place, tree = f"dump mark at 0x{phone.MARK:X}: ", phone.source()
+        off, lost = "no watchdog, its restart could wait for a computer without end", "no place of the dump mark"
+        offset = f"<&tcsr {phone.MARK - phone.CONTROL:#x}>"
+        self.assertIn(offset, tree)
+        cases = [   # options of the machine, the lines in the log, the mark at the end, seconds of the watchdog
+            ({}, [place + "0x10, now 0x0"], (0, 0x10), 3),
+            ({"mark": 0x21}, [place + "0x21, now 0x0"], (0, 0x21), 3),
+            ({"mark": 0}, [place + "0x0, now 0x0"], (0, 0), 3),
+            ({"behavior": ["INTERRUPTED"]}, [place + "0x10, now 0x0"], (0, 0x10), 3),
+            ({"text": tree.replace("qcom,msm-watchdog", "none")}, [place + "0x10, now 0x0", "no watchdog"], (0, 0x10),
+             None),
+            ({"behavior": ["REFUSE_READ"]}, [place + "refused to read it, -4", off], (0x10, 0), None),
+            ({"behavior": ["REFUSE_DEBUG"]}, [place + "0x10, refused to change it, -4", off], (0x10, 0), None),
+            ({"behavior": ["REFUSE_WRITE"]}, [place + "0x10, refused to change it, -4", off], (0x10, 0x10), None),
+            ({"behavior": ["IGNORE_WRITE"]}, [place + "0x10, now 0x10", off], (0x10, 0x10), None),
+            ({"behavior": ["IGNORE_WRITE"], "mark": 0x20}, [place + "0x20, now 0x20", off], (0x20, 0x20), None)]
+        cases += [({"text": tree.replace(*change)}, [lost, off], (0x10, 0), None) for change in (
+            ("qcom,scm", "none"), ("qcom,dload-mode", "none"), (offset, "<&tcsr>"), (offset, "<0x777 0x2000>"),
+            (offset, "<&tcsr 0xfffe>"), (offset, "<&tcsr 0x10000>"))]
+
+        def start(case):
+            with self.machine(self.firmware_only(), **case[0]) as machine:
+                self.assertEqual(machine.end(60), "guest-reset")
+                lines = re.findall(r"MADRID: ((?:no place|no watchdog|dump mark).*)", machine.log())
+                return lines, machine.mark(), machine.watchdog(), machine.memory(phone.WATCHDOG, 0x1000)
+
+        with ThreadPoolExecutor(WORKERS) as pool:
+            for (options, *wanted), (*found, watchdog) in zip(cases, pool.map(start, cases)):
+                with self.subTest(str(options)[-200:]):
+                    self.assertEqual(found, wanted)
+                    self.assertEqual(any(watchdog), wanted[2] is not None)
 
     def test_menu_is_on_the_screen(self):
         """Files that DarwinBoot refuses bring the menu back. Nobody can press a key, so it stays there."""
         disk = phone_image.payload({"EFI/UniXNU/unixnu.toml": phone_image.CONFIG.format(args="-v").encode(),
                                     "EFI/UniXNU/Payloads/kernel.macho": bytes(5000)})
-        image = phone_image.join(self.firmware, disk, self.facts["screen"], self.report["dram"])
+        image = phone_image.join(self.firmware, disk, self.facts["screen"], self.report["dram"], 120)
         with self.machine(image) as machine:
             machine.wait("DARWINBOOT: boot refused: .*; firmware retained")
             self.assertIn("timeout -1 ms", machine.wait(MENU, count=2))
@@ -175,7 +236,11 @@ class Phone(unittest.TestCase):
             with self.machine(**case) as machine:
                 line = machine.wait("|".join(cases), seconds=20)
                 if STOPPED not in line:
-                    machine.wait("UNIXNU: boot: entry|" + NOTHING_LEFT, seconds=20)
+                    machine.wait("UNIXNU: boot: entry|" + WAITING, seconds=20)
+                elif "no valid record" not in line:
+                    width, height, pixels = machine.picture()
+                    self.assertEqual(pixels[3 * width * (height // 2):][:3], RED)
+                    self.assertEqual(machine.watchdog(), 120)
                 return line, machine.log()
 
         with ThreadPoolExecutor(WORKERS) as pool:
@@ -220,7 +285,7 @@ class Phone(unittest.TestCase):
             self.assertEqual(machine.memory(phone.RECORD, 2 * 4096), bytes(4096) + record[4096:8192])
 
     def test_back_to_android(self):
-        """Who came from Android gets back there with a restart, instead of a phone that hangs."""
+        """The kernel does not start, and the phone restarts into Android by itself, here without the watchdog."""
         good = self.record()
         damaged = bytearray(self.taking)
         damaged[64] ^= 1
@@ -235,7 +300,9 @@ class Phone(unittest.TestCase):
 
         def start(case):
             with self.machine(**{"image": self.taking, **case}) as machine:
-                return machine.end(), machine.log(), machine.memory(phone.RECORD, phone.RECORD_BYTES) == case["record"]
+                machine.wait(STOPPED, seconds=20)
+                end = machine.end(80) if "image" in case else "guest-reset"     # a minute for who reads the screen
+                return end, machine.log(), machine.memory(phone.RECORD, phone.RECORD_BYTES) == case["record"]
 
         with ThreadPoolExecutor(WORKERS) as pool:
             for reason, (end, log, kept) in zip(cases, pool.map(start, cases.values())):

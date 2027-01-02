@@ -160,13 +160,15 @@ class Android(phone.Phone):
                           f'part={part} {words}"; linux,initrd-start = <1 {INITRD - (1 << 32):#x}>; '
                           f'linux,initrd-end = <1 {INITRD - (1 << 32) + len(initrd):#x}>;'),
                          ('method = "smc"', f'method = "{call}"'),
+                         # In EL1 this machine has nobody who answers smc.
+                         ('"qcom,scm"', '"none"'),
                          # The first version of PSCI has no fixed numbers, and this tree does not tell how to turn off.
                          *([('"arm,psci-1.0"', '"arm,psci"; cpu_on = <0xc4000003>')] if awake else [])):
             assert old in text
             text = text.replace(old, new)
         self.text = phone.compile_tree(text)
         # The code that computes signatures of pointers is slow in QEMU.
-        super().__init__(image, self.text, cpu="max,pauth-impdef=on", load=KERNEL, level=level)
+        super().__init__(image, self.text, cpu="max,pauth-impdef=on", load=KERNEL, level=level, secure=False)
         self.parts.append((initrd, INITRD))
         self.base += ["-smp", "4"]
 

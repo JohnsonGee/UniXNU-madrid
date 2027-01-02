@@ -11,16 +11,23 @@
 
 [Sources]
   BootManagerLib.c
+  Phone.c
+  Phone.h
 
 [Packages]
+  MadridPkg/MadridPkg.dec
   MdeModulePkg/MdeModulePkg.dec
   MdePkg/MdePkg.dec
 
 [LibraryClasses]
+  BaseMemoryLib
   DebugLib
   DevicePathLib
+  HobLib
   MemoryAllocationLib
   PcdLib
+  PrintLib
+  TimerLib
   UefiBootManagerLib
   UefiBootServicesTableLib
   UefiLib
@@ -29,9 +36,11 @@
 [Guids]
   gEfiEndOfDxeEventGroupGuid
   gEfiVT100Guid
+  gMadridPhoneGuid
 
 [Protocols]
   gEfiGraphicsOutputProtocolGuid
+  gEfiHiiFontProtocolGuid
   gEfiSimpleTextInProtocolGuid
 
 [Pcd]

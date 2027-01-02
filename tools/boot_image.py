@@ -28,6 +28,8 @@ from unixnu.util import Error
 HEADERS = {0: 1632, 1: 1648, 2: 1660, 3: 1580, 4: 1584}
 # Upper bound for the unpacked firmware, so that a damaged size cannot fill the memory
 LARGEST = 1 << 28
+# PHONE_IMAGE in package/uefi/MadridPkg/Include/PhoneBoot.h, behind the 64 bytes of the ARM64 header
+RECORD, MAGIC, VERSION = struct.Struct("<8s2I2Q4I2Q2IQ"), b"MDRPHONE", 3
 
 
 @dataclass(frozen=True)
@@ -160,6 +162,16 @@ def unpack(kernel):
     return load, firmware, stream.unused_data
 
 
+def record(firmware):
+    """What tools/phone_image.py tells the firmware for the phone, or None for another firmware."""
+    if len(firmware) < 64 + RECORD.size:
+        return None
+    magic, version, *rest, zero, handed = RECORD.unpack_from(firmware, 64)
+    names = ("firmware", "payload_offset", "payload_bytes", "crc32", "width", "height", "stride", "dram_base",
+             "dram_bytes", "seconds")
+    return {**dict(zip(names, rest)), "record": handed} if (magic, version, zero) == (MAGIC, VERSION, 0) else None
+
+
 def firmware_volume(firmware):
     """Offset and size of the UEFI volume that BootShim jumps to."""
     start = firmware.find(b"_FVH", 64 + 40, 1 << 16) - 40
@@ -193,6 +205,7 @@ def check(data, board, limit=None):
         tree = image.parts["dtb"].data
     names = models(tree)
     require(board in names, f"the image is for {', '.join(names) or 'an unnamed board'}, not for {board}")
+    found = record(firmware)
     return {
         "header_version": image.version, "page": image.page, "bytes": len(data), "limit": limit,
         "sha256": hashlib.sha256(data).hexdigest(), "android": image.os_version, "cmdline": image.cmdline,
@@ -200,6 +213,7 @@ def check(data, board, limit=None):
                          "sha256": hashlib.sha256(part.data).hexdigest()} for name, part in image.parts.items()},
         "firmware": {"load": load, "bytes": len(firmware), "volume": start, "volume_bytes": size},
         "device_tree": {"bytes": len(tree), "compatible": names},
+        "probe": found is not None and found["payload_bytes"] == 0,     # an image without a kernel
     }
 
 

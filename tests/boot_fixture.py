@@ -9,6 +9,8 @@ import gzip
 from hashlib import sha1
 import struct
 
+# PHONE_IMAGE in package/uefi/MadridPkg/Include/PhoneBoot.h
+RECORD = struct.Struct("<8s2I2Q4I2Q2IQ")
 BOARD = "xiaomi,madrid"
 LOAD = 0xa7100000
 SYSTEM = (16 << 14) << 11 | (2026 - 2000) << 4 | 12
@@ -23,9 +25,9 @@ def volume(size=0x3000):
     return bytes(head) + b"\xff" * (size - 72)
 
 
-def shim(firmware, load=LOAD, size=None):
+def shim(firmware, load=LOAD, size=None, record=b""):
     """BootShim is the ARM64 header and a few instructions. Its size includes the firmware."""
-    code = b"\x1f\x20\x03\xd5" * 48
+    code = record + b"\x1f\x20\x03\xd5" * (48 - len(record) // 4)
     total = 64 + len(code) + len(firmware) if size is None else size
     return struct.pack("<IIQQQQQQ4sI", 0x14000010, 0, load, total, 10, 0, 0, 0, b"ARM\x64", 0) + code + firmware
 

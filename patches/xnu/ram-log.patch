@@ -1,11 +1,17 @@
-Keep a copy of the console in memory that outlives a restart, where /chosen/ram-log of the Apple device tree says. The
-phone has no serial port, and nothing else would tell why a kernel stopped before it has a screen. So the log begins
-with the first instructions: each stage of the early start writes a line, and an exception that no handler can take yet
-writes its address. The format is that of the console in ramoops, which Android shows after the next start.
+Show from outside where the kernel stopped, from its first instruction on. The phone has no serial port, and nothing
+else would tell why a kernel stopped before it has a screen. There are two ways, and neither needs the other one:
+
+- A copy of the console in memory that outlives a warm restart, where /chosen/ram-log of the Apple device tree says.
+  The format is that of the console in ramoops, which Android shows after the next start.
+- The same text in large letters on the lower half of the screen that the boot loader left on, until XNU shows its own
+  console there. With a boot picture, which is what DarwinBoot asks for, it never does. A panic that is longer than the
+  screen keeps its beginning.
+
+Each stage of the early start writes a line, and an exception that no handler can take yet writes its address.
 
 The two functions for the panic log write to the console and to PE_kputc, which is the console again if there is no
 serial port. Every character came twice, on the screen and in this log. Now it comes once. Only the configurations
-DEVELOPMENT and DEBUG get any of the log.
+DEVELOPMENT and DEBUG get any of this.
 
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
 --- a/osfmk/arm/arm_init.c
@@ -111,16 +117,18 @@ diff --git a/osfmk/arm64/ram_log.c b/osfmk/arm64/ram_log.c
 new file mode 100644
 --- /dev/null
 +++ b/osfmk/arm64/ram_log.c
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,526 @@
 +/* SPDX-License-Identifier: MPL-2.0 */
 +/* Copyright (c) 2027, JohnsonGee */
 +
 +/*
-+ * A copy of the console in memory that outlives a restart, from the first instruction of the kernel on. The device tree
-+ * names the place in /chosen/ram-log, as a physical address and a size of 64 bits each. Without it nothing happens.
++ * What tells from outside where the kernel stopped, from its first instruction on. Two ways, none needs the other one:
 + *
-+ * The format is the one in which Linux keeps its console for the next start (fs/pstore/ram_core.c), and the firmware of
-+ * the phone writes the same. A log that is there already goes on.
++ * - A copy of the console in memory that outlives a restart. The device tree names the place in /chosen/ram-log, as a
++ *   physical address and a size of 64 bits each. The format is the one in which Linux keeps its console for the next
++ *   start (fs/pstore/ram_core.c), and the firmware of the phone writes the same. A log that is there already goes on.
++ * - The same text in large letters on the lower half of the screen that the boot loader left on, until the kernel shows
++ *   its own console there. If a panic is longer than that, its beginning stays.
 + *
 + * ram_log_entry(), ram_log_map() and ram_log_trap() can run with the MMU off. All memory is device memory then, so they
 + * only make aligned accesses and take every address relative to the program counter.
@@ -130,6 +138,10 @@ new file mode 100644
 +
 +#include <arm64/proc_reg.h>
 +#include <arm64/ram_log.h>
++#if SCHED_HYGIENE_DEBUG
++#include <kern/cpu_data.h>
++#include <kern/thread.h>
++#endif
 +#include <libkern/section_keywords.h>
 +#include <machine/atomic.h>
 +#include <machine/machine_routines.h>
@@ -137,6 +149,12 @@ new file mode 100644
 +
 +#define MAGIC   0x43474244u     /* PERSISTENT_RAM_SIG of Linux, "DBGC" */
 +#define ENTRIES (ARM_PGBYTES / sizeof(uint64_t))
++
++#define GLYPH_WIDTH     8
++#define GLYPH_HEIGHT    16
++#define BLACK   0xff000000u
++#define WHITE   0xffffffffu
++#define YELLOW  0xffffd040u     /* the lines of this file */
 +
 +struct ring {
 +	uint32_t magic;
@@ -153,12 +171,32 @@ new file mode 100644
 +	uint64_t slide;                 /* from a physical address of the kernel to its virtual one */
 +	uint64_t first, last;           /* the memory of the kernel */
 +	uint64_t table;                 /* the physical address of own[0] */
++	uint64_t syndrome, pc, address; /* of the first exception */
 +	uint32_t traps;
++	enum { NOTHING, RING, SCREEN } busy;    /* what an exception has to do with */
 +	bool     shared;                /* The caches are on, and other processors can be, too. */
 +} ram_log;
 +
-+/* One table for each level. The linker puts __bss on a boundary of 4 KiB only, whatever is in it. */
-+static SECURITY_READ_ONLY_LATE(volatile uint64_t) own[3][ENTRIES] __attribute__((aligned(ARM_PGBYTES)));
++static struct {
++	volatile uint32_t *pixels;      /* of the first line, null if there is no screen or no way to reach it now */
++	uint64_t base, size;            /* the pages that it is in, as physical addresses. base is 0 if there is none. */
++	uint32_t offset;                /* of the first line in these pages */
++	uint32_t stride;                /* in pixels */
++	uint32_t scale;                 /* pixels for a dot of the font */
++	uint32_t columns, rows;
++	uint32_t column, row;           /* where the next character goes. The line below is empty. */
++	uint32_t matched;               /* how many letters of "panic" the line begins with, more if it is another one */
++	uint32_t end;                   /* the row in which a panic begins, which is not drawn over. rows if there is none. */
++	uint32_t colour;
++} screen;
++
++/*
++ * The first two levels have one table each, and the log and the screen one each for their pages. The linker puts __bss
++ * on a boundary of 4 KiB only, whatever is in it.
++ */
++static SECURITY_READ_ONLY_LATE(volatile uint64_t) own[4][ENTRIES] __attribute__((aligned(ARM_PGBYTES)));
++
++extern unsigned char iso_font[256 * GLYPH_HEIGHT];      /* of video_console.c. The lowest bit is the left one. */
 +
 +static uint32_t
 +word(uint64_t address)
@@ -206,6 +244,15 @@ new file mode 100644
 +	return false;
 +}
 +
++/* Whole pages in one entry of the second level, which is enough for ram_log_map() then, and no memory of the kernel */
++static bool
++fits(uint64_t base, uint64_t size)
++{
++	return base != 0 && size != 0 && (base | size) % ARM_PGBYTES == 0 && base < 1ULL << 47 && size <= ARM_TT_L2_SIZE &&
++	       (base ^ (base + size - 1)) >> ARM_TT_L2_SHIFT == 0 &&
++	       (base >= ram_log.last || ram_log.first >= base + size);
++}
++
 +static uint64_t
 +room(void)
 +{
@@ -231,67 +278,218 @@ new file mode 100644
 +	ram_log.ring = ring;
 +}
 +
++static void
++blank(volatile uint32_t *pixels, uint32_t row)
++{
++	volatile uint32_t *const line = pixels + (uint64_t)row * GLYPH_HEIGHT * screen.scale * screen.stride;
++
++	for (uint32_t y = 0; y < GLYPH_HEIGHT * screen.scale; y++) {
++		for (uint32_t x = 0; x < screen.columns * GLYPH_WIDTH * screen.scale; x++) {
++			line[(uint64_t)y * screen.stride + x] = BLACK;
++		}
++	}
++}
++
++static uint32_t
++below(uint32_t row)
++{
++	return row + 1 < screen.rows ? row + 1 : 0;
++}
++
++/* Scrolling would have to read the picture, which is slow. So the lines start again at the top, and a gap ends them. */
++static bool
++begin_line(volatile uint32_t *pixels)
++{
++	const uint32_t row = below(screen.row);
++
++	screen.column = 0;
++	screen.row = row;
++	if (row == screen.end) {
++		screen.pixels = NULL;   /* The reason of a panic is worth more than what follows. */
++		return false;
++	}
++	if (below(row) != screen.end) {
++		blank(pixels, below(row));
++	}
++	return true;
++}
++
++static void
++draw(const char *text, int size)
++{
++	static const char word[] = "panic";
++	volatile uint32_t *const pixels = screen.pixels;
++
++	if (pixels == NULL) {
++		return;
++	}
++	ram_log.busy = SCREEN;
++	for (int i = 0; i < size; i++) {
++		const uint8_t c = (uint8_t)text[i];
++
++		if (c == '\n') {
++			screen.colour = WHITE;
++			screen.matched = 0;
++			if (!begin_line(pixels)) {
++				break;
++			}
++			__builtin_arm_dsb(DSB_SY);
++			continue;
++		}
++		if (c < ' ') {
++			continue;
++		}
++		if (screen.column >= screen.columns && !begin_line(pixels)) {
++			break;
++		}
++		/* Another processor can change these at any time. The result is a wrong picture then, but never a wrong place. */
++		const uint32_t scale = screen.scale, row = screen.row, column = screen.column++ % screen.columns;
++		const uint32_t matched = screen.matched;
++		volatile uint32_t *pixel = pixels + (uint64_t)row * GLYPH_HEIGHT * scale * screen.stride +
++		    column * GLYPH_WIDTH * scale;
++		for (uint32_t y = 0; y < GLYPH_HEIGHT * scale; y++, pixel += screen.stride) {
++			const uint8_t dots = iso_font[c * GLYPH_HEIGHT + y / scale];
++			for (uint32_t x = 0; x < GLYPH_WIDTH * scale; x++) {
++				pixel[x] = dots >> x / scale & 1 ? screen.colour : BLACK;
++			}
++		}
++		if (matched < sizeof(word) - 1) {
++			screen.matched = c == (uint8_t)word[matched] ? matched + 1 : sizeof(word);
++			if (screen.matched == sizeof(word) - 1 && screen.end == screen.rows) {
++				screen.end = row;
++			}
++		}
++	}
++	ram_log.busy = NOTHING;
++#if SCHED_HYGIENE_DEBUG
++	/*
++	 * A DEVELOPMENT kernel panics if interrupts or preemption were off for too long. Drawing can take longer than that,
++	 * which is no fault of the code that wanted to say something. kprintf() and vcputc() do the same.
++	 */
++	if (ram_log.shared && current_thread() != THREAD_NULL) {
++		ml_spin_debug_clear_self();
++		abandon_preemption_disable_measurement();
++	}
++#endif
++}
++
++/* The lower half of the picture, without the round corners of the phone. Above it is what the firmware wrote. */
++static void
++find_screen(const Boot_Video *video)
++{
++	const uint64_t base = video->v_baseAddr, stride = video->v_rowBytes, width = video->v_width, height = video->v_height;
++
++	if (base == 0 || base >= 1ULL << 47 || (base | stride) % 4 != 0 || width < 320 || width > 16384 || height < 240 ||
++	    height > 16384 || stride < 4 * width || stride > 1 << 17 || video->v_depth != 32) {
++		return;
++	}
++	const uint32_t scale = width < 800 ? 1 : (uint32_t)(width / 400);
++	const uint64_t rows = height / 2 / (GLYPH_HEIGHT * scale) - 1;
++	const uint64_t top = base + (height - (rows + 1) * GLYPH_HEIGHT * scale) * stride + 4 * GLYPH_WIDTH * scale;
++	const uint64_t first = top / ARM_PGBYTES * ARM_PGBYTES;
++	const uint64_t last = (base + height * stride + ARM_PGBYTES - 1) / ARM_PGBYTES * ARM_PGBYTES;
++
++	if (!fits(first, last - first)) {
++		return;
++	}
++	screen.base = first;
++	screen.size = last - first;
++	screen.offset = (uint32_t)(top - first);
++	screen.stride = (uint32_t)stride / 4;
++	screen.scale = scale;
++	screen.columns = (uint32_t)width / (GLYPH_WIDTH * scale) - 2;
++	screen.rows = (uint32_t)rows;
++	screen.end = screen.rows;
++	screen.colour = WHITE;
++	screen.pixels = (volatile uint32_t *)top;
++	ram_log.busy = SCREEN;
++	for (uint32_t row = 0; row < screen.rows; row++) {
++		blank(screen.pixels, row);
++	}
++	ram_log.busy = NOTHING;
++}
++
 +void
 +ram_log_entry(const boot_args *args)
 +{
-+	const uint64_t slide = args->virtBase - args->physBase;
 +	uint64_t base, size;
 +
-+	if (!find((uint64_t)args->deviceTreeP - slide, args->deviceTreeLength, &base, &size)) {
-+		return;
-+	}
-+	/* One entry of the second level has to be enough for ram_log_map(). */
-+	if (base == 0 || size == 0 || (base | size) % ARM_PGBYTES != 0 || base >= 1ULL << 47 || size > ARM_TT_L2_SIZE ||
-+	    (base ^ (base + size - 1)) >> ARM_TT_L2_SHIFT != 0 ||
-+	    (base < args->physBase + args->memSize && args->physBase < base + size)) {
-+		return;
-+	}
-+	ram_log.base = base;
-+	ram_log.size = size;
-+	ram_log.slide = slide;
++	ram_log.slide = args->virtBase - args->physBase;
 +	ram_log.first = args->physBase;
 +	ram_log.last = args->physBase + args->memSize;
-+	take((volatile struct ring *)base);
++	find_screen(&args->Video);
++	if (find((uint64_t)args->deviceTreeP - ram_log.slide, args->deviceTreeLength, &base, &size) && fits(base, size)) {
++		ram_log.base = base;
++		ram_log.size = size;
++		take((volatile struct ring *)base);
++	}
 +	ram_log_stage("entry");
 +}
 +
++/* Put pages into our own tables. last is free, and only needed if their block has no table yet. */
++static void
++add(uint64_t base, uint64_t size, uint64_t attributes, volatile uint64_t *last)
++{
++	const uint64_t entry = ARM_TTE_TYPE_TABLE | ARM_TTE_VALID;
++	volatile uint64_t *const block = &own[1][L2_TABLE_INDEX(base)];
++
++	own[0][base >> ARM_TT_L1_SHIFT] = (uint64_t)own[1] | entry;
++	if (*block == 0) {
++		*block = (uint64_t)last | entry;
++	}
++	last = (volatile uint64_t *)(*block & ARM_TTE_TABLE_MASK);
++	for (uint64_t page = base; page < base + size; page += ARM_PGBYTES) {
++		last[L3_TABLE_INDEX(page)] = page | attributes | ARM_PTE_TYPE_VALID | ARM_PTE_AP(AP_RWNA) | ARM_PTE_AF |
++		    ARM_PTE_NX | ARM_PTE_PNX;
++	}
++}
++
++/* Let the other table have them, too. It cannot if the kernel is next to them, in the same block. */
++static bool
++join(volatile uint64_t *identity, uint64_t base)
++{
++	volatile uint64_t *const top = identity + (base >> ARM_TT_L1_SHIFT);
++	const uint64_t mine = own[1][L2_TABLE_INDEX(base)];
++
++	if ((*top & ARM_TTE_VALID) == 0) {
++		*top = own[0][base >> ARM_TT_L1_SHIFT];
++		return true;
++	}
++	volatile uint64_t *const middle = (volatile uint64_t *)(*top & ARM_TTE_TABLE_MASK) + L2_TABLE_INDEX(base);
++	if ((*middle & ARM_TTE_VALID) == 0) {
++		*middle = mine;
++	}
++	return *middle == mine;
++}
++
 +/*
-+ * Keep the log at its physical address when the MMU is on. TTBR0 has a table for that, which maps the kernel in blocks.
-+ * It gets the pages of the log as device memory, and so does a table of ours that has nothing else.
++ * Keep the log and the screen at their physical addresses when the MMU is on. TTBR0 has a table for that, which maps the
++ * kernel in blocks. It gets their pages, and so does a table of ours that has nothing else.
 + */
 +void
 +ram_log_map(uint64_t *identity)
 +{
-+	const uint64_t entry = ARM_TTE_TYPE_TABLE | ARM_TTE_VALID;
-+	const uint32_t first = (uint32_t)((ram_log.base & ((1ULL << 47) - 1)) >> ARM_TT_L1_SHIFT);
-+	const uint32_t second = (uint32_t)L2_TABLE_INDEX(ram_log.base);
-+
-+	if (ram_log.ring == NULL) {
-+		return;
-+	}
-+	for (uint32_t level = 0; level < 3; level++) {
++	for (uint32_t table = 0; table < sizeof(own) / sizeof(own[0]); table++) {
 +		for (uint32_t i = 0; i < ENTRIES; i++) {
-+			own[level][i] = 0;
++			own[table][i] = 0;
 +		}
 +	}
-+	for (uint64_t page = ram_log.base; page < ram_log.base + ram_log.size; page += ARM_PGBYTES) {
-+		own[2][L3_TABLE_INDEX(page)] = page | ARM_PTE_TYPE_VALID | ARM_PTE_ATTRINDX(CACHE_ATTRINDX_DISABLE) |
-+		    ARM_PTE_AP(AP_RWNA) | ARM_PTE_AF | ARM_PTE_NX | ARM_PTE_PNX;
++	if (ram_log.ring != NULL && screen.pixels != NULL && (ram_log.base ^ screen.base) >> ARM_TT_L1_SHIFT != 0) {
++		screen.pixels = NULL;   /* until ram_log_open(). There is only one table for the second level. */
 +	}
-+	own[1][second] = (uint64_t)own[2] | entry;
-+	own[0][first] = (uint64_t)own[1] | entry;
-+	ram_log.table = (uint64_t)own[0];
-+
-+	volatile uint64_t *const top = (volatile uint64_t *)identity + first;
-+	if ((*top & ARM_TTE_VALID) == 0) {
-+		*top = own[0][first];
-+		return;
++	if (ram_log.ring != NULL) {
++		add(ram_log.base, ram_log.size, ARM_PTE_ATTRINDX(CACHE_ATTRINDX_DISABLE), own[2]);
++		ram_log.table = (uint64_t)own[0];
++		if (!join(identity, ram_log.base)) {
++			ram_log.ring = NULL;    /* Wait for ram_log_open(). */
++		}
 +	}
-+	volatile uint64_t *const middle = (volatile uint64_t *)(*top & ARM_TTE_TABLE_MASK) + second;
-+	if ((*middle & ARM_TTE_VALID) == 0) {
-+		*middle = own[1][second];
-+	} else {
-+		ram_log.ring = NULL;    /* The kernel is next to it, in the same block. Wait for ram_log_open(). */
++	if (screen.pixels != NULL) {
++		add(screen.base, screen.size, ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITECOMB), own[3]);
++		ram_log.table = (uint64_t)own[0];
++		if (!join(identity, screen.base)) {
++			screen.pixels = NULL;
++		}
 +	}
 +}
 +
@@ -307,22 +505,31 @@ new file mode 100644
 +uint64_t
 +ram_log_table(void)
 +{
-+	return ram_log.ring != NULL ? ram_log.table : 0;
++	return ram_log.ring != NULL || screen.pixels != NULL ? ram_log.table : 0;
 +}
 +
 +void
 +ram_log_open(void)
 +{
++	ram_log.shared = true;
 +	if (ram_log.base != 0) {
 +		/* Not write-combining, or the last line could still be in a buffer when the phone restarts */
 +		ram_log.ring = (volatile struct ring *)ml_io_map(ram_log.base, ram_log.size);
-+		ram_log.shared = true;
++	}
++	if (screen.base != 0) {
++		screen.pixels = (volatile uint32_t *)(ml_io_map_wcomb(screen.base, screen.size) + screen.offset);
 +	}
 +}
 +
-+/* Needs no lock. Each caller gets its own part of the log, so lines of different processors do not mix. */
 +void
-+ram_log_write(const char *text, int size)
++ram_log_screen_off(void)
++{
++	screen.pixels = NULL;
++}
++
++/* Needs no lock. Each caller gets its own part of the log, so lines of different processors do not mix. */
++static void
++record(const char *text, int size)
 +{
 +	volatile struct ring *const ring = ram_log.ring;
 +	uint64_t at, now;
@@ -330,6 +537,7 @@ new file mode 100644
 +	if (ring == NULL || size <= 0) {
 +		return;
 +	}
++	ram_log.busy = RING;
 +	if (ram_log.shared) {
 +		at = __atomic_fetch_add(&ram_log.written, (uint64_t)size, __ATOMIC_RELAXED);
 +	} else {
@@ -350,6 +558,14 @@ new file mode 100644
 +		ring->bytes = (uint32_t)(now < room() ? now : room());
 +		ring->next = (uint32_t)(now % room());
 +	} while (now != *(volatile uint64_t *)&ram_log.written);
++	ram_log.busy = NOTHING;
++}
++
++void
++ram_log_write(const char *text, int size)
++{
++	record(text, size);
++	draw(text, size);
 +}
 +
 +static void
@@ -381,8 +597,12 @@ new file mode 100644
 +	const volatile struct ring *const ring = ram_log.ring;
 +
 +	if (ring != NULL && ram_log.written != 0 && ring->text[(ram_log.written - 1) % room()] != '\n') {
-+		say("\n");
++		record("\n", 1);
 +	}
++	if (screen.column != 0) {
++		draw("\n", 1);
++	}
++	screen.colour = YELLOW;
 +	say("MADRID: ");
 +	say(text);
 +}
@@ -398,15 +618,28 @@ new file mode 100644
 +void
 +ram_log_trap(uint64_t syndrome, uint64_t pc, uint64_t address)
 +{
-+	if (ram_log.traps++ != 0) {
-+		return;                 /* The log itself causes them. */
++	/* What caused it is not used again. So a screen that faults does not cost the log, and the other way round. */
++	if (ram_log.busy == RING) {
++		ram_log.ring = NULL;
++	} else if (ram_log.busy == SCREEN) {
++		screen.pixels = NULL;
++	} else if (ram_log.traps != 0) {
++		return;
++	}
++	if (ram_log.traps > 2) {
++		return;
++	}
++	if (ram_log.traps++ == 0) {
++		ram_log.syndrome = syndrome;
++		ram_log.pc = pc >= ram_log.first && pc < ram_log.last ? pc + ram_log.slide : pc;
++		ram_log.address = address;
 +	}
 +	mark("stopped: exception in the kernel, esr ");
-+	number(syndrome);
++	number(ram_log.syndrome);
 +	say(", pc ");
-+	number(pc >= ram_log.first && pc < ram_log.last ? pc + ram_log.slide : pc);
++	number(ram_log.pc);
 +	say(", far ");
-+	number(address);
++	number(ram_log.address);
 +	say("\n");
 +}
 +
@@ -415,7 +648,7 @@ diff --git a/osfmk/arm64/ram_log.h b/osfmk/arm64/ram_log.h
 new file mode 100644
 --- /dev/null
 +++ b/osfmk/arm64/ram_log.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,32 @@
 +/* SPDX-License-Identifier: MPL-2.0 */
 +/* Copyright (c) 2027, JohnsonGee */
 +
@@ -432,11 +665,14 @@ new file mode 100644
 +/* The first CPU has a thread now and can handle exceptions. */
 +void ram_log_thread(void);
 +
-+/* A table for TTBR0 that maps the log and nothing else, for the time between the tables of start.s and ram_log_open() */
++/* A table for TTBR0 that maps the log and the screen and nothing else, for the time between the tables of start.s and ram_log_open() */
 +uint64_t ram_log_table(void);
 +
 +/* Use a mapping of the kernel from now on, on all processors. */
 +void ram_log_open(void);
++
++/* The kernel shows its own console on the screen from now on. With a boot picture it never does. */
++void ram_log_screen_off(void);
 +
 +void ram_log_write(const char *text, int size);
 +void ram_log_stage(const char *name);
@@ -574,6 +810,31 @@ diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
  	if (disableConsoleOutput) {
  		return;
  	}
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -102,6 +102,9 @@
+ 
+ #include <pexpert/pexpert.h>
+ #include <sys/kdebug.h>
++#if defined(__arm64__)
++#include <arm64/ram_log.h>
++#endif
+ 
+ #include "iso_font.c"
+ #if defined(XNU_TARGET_OS_OSX)
+@@ -348,6 +351,11 @@ gc_enable( boolean_t enable )
+ 	uint32_t buffer_rows = 0;
+ 	uint32_t buffer_size = 0;
+ 
++#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
++	if (enable) {
++		ram_log_screen_off();
++	}
++#endif
+ 	if (enable == FALSE) {
+ 		// only disable console output if it goes to the graphics console
+ 		if (console_is_serial() == FALSE) {
 diff --git a/osfmk/kern/printf.c b/osfmk/kern/printf.c
 --- a/osfmk/kern/printf.c
 +++ b/osfmk/kern/printf.c

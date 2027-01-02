@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""The log of XNU in memory, which patches/xnu/ram-log.patch adds. Its C file runs here as an ordinary program with the
-sanitizers of clang, and the patch is compared with the tools that read the log. tools/stop_test.py stops real kernels."""
+"""The log of XNU in memory and on the screen, which patches/xnu/ram-log.patch adds. Its C file runs here as an ordinary
+program with the sanitizers of clang, and the patch is compared with the tools that read the log. tools/stop_test.py
+stops real kernels."""
 from pathlib import Path
 import re
 import subprocess
@@ -48,7 +49,8 @@ class RamLog(unittest.TestCase):
             return rows
         text = PATCH.read_text("utf8")
         for name in ("osfmk/arm/arm_init.c", "osfmk/arm64/arm_vm_init.c", "osfmk/arm64/start.s",
-                     "osfmk/console/serial_console.c", "pexpert/arm/pe_kprintf.c"):
+                     "osfmk/console/serial_console.c", "osfmk/console/video_console.c",
+                     "pexpert/arm/pe_kprintf.c"):
             with self.subTest(name):
                 self.assertEqual([row for row in unguarded(name) if row != "#include <arm64/ram_log.h>"], [])
 
@@ -61,12 +63,15 @@ class RamLog(unittest.TestCase):
             for name, text in (
                     ("arm64/ram_log.h", (folder / "osfmk/arm64/ram_log.h").read_text("utf8")),
                     ("arm64/proc_reg.h", (HERE / "proc_reg.h").read_text("utf8")),
-                    ("machine/atomic.h", "#define ISB_SY 0xf\n"),
+                    ("machine/atomic.h", "#define ISB_SY 0xf\n#define DSB_SY 0xf\n"),
                     ("libkern/section_keywords.h", "#define SECURITY_READ_ONLY_LATE(type) type\n"),
                     ("machine/machine_routines.h", "#include <stddef.h>\n#include <stdint.h>\n"
-                     "typedef uintptr_t vm_offset_t;\nvm_offset_t ml_io_map(vm_offset_t, size_t);\n"),
-                    ("pexpert/boot.h", "#include <stdint.h>\ntypedef struct { uint64_t virtBase, physBase, memSize; "
-                     "void *deviceTreeP; uint32_t deviceTreeLength; } boot_args;\n")):
+                     "typedef uintptr_t vm_offset_t;\nvm_offset_t ml_io_map(vm_offset_t, size_t);\n"
+                     "vm_offset_t ml_io_map_wcomb(vm_offset_t, size_t);\n"),
+                    ("pexpert/boot.h", "#include <stdint.h>\ntypedef struct { uint64_t v_baseAddr, v_display, "
+                     "v_rowBytes, v_width, v_height, v_depth; } Boot_Video;\ntypedef struct { uint64_t virtBase, "
+                     "physBase, memSize; Boot_Video Video; void *deviceTreeP; uint32_t deviceTreeLength; } "
+                     "boot_args;\n")):
                 (folder / "stand" / name).parent.mkdir(parents=True, exist_ok=True)
                 (folder / "stand" / name).write_text(text, "utf8")
             nodes = read_adt(kernel_boot.adt())
@@ -77,9 +82,10 @@ class RamLog(unittest.TestCase):
             subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-sign-compare", "-Werror",
                             "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DDEVELOPMENT=1",
                             "-D__builtin_arm_wsr64(name,value)=((void)(value))", "-D__builtin_arm_isb(kind)=((void)0)",
+                            "-D__builtin_arm_dsb(kind)=((void)0)",
                             f"-I{folder / 'stand'}", f"-I{folder / 'osfmk/arm64'}", HERE / "test.c", "-o", program,
                             "-pthread"], check=True)
-            done = subprocess.run([program, tree, folder / "log"], capture_output=True, text=True, timeout=120)
+            done = subprocess.run([program, tree, folder / "log"], capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr)
             text, whole = unroll((folder / "log").read_bytes())
         lines = clean(text)

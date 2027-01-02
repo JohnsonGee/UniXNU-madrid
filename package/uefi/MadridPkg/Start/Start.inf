@@ -27,6 +27,7 @@
 [LibraryClasses]
   ArmLib
   ArmMmuLib
+  ArmSmcLib
   BaseLib
   BaseMemoryLib
   CacheMaintenanceLib
@@ -34,6 +35,7 @@
   ExtractGuidedSectionLib
   FdtLib
   HobLib
+  IoLib
   MemoryAllocationLib
   PcdLib
   PeCoffLib
@@ -42,6 +44,7 @@
   ResetSystemLib
   SerialPortLib
   StackCheckLib
+  TimerLib
 
 [Guids]
   gFdtHobGuid
