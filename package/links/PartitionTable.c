@@ -189,13 +189,18 @@ enum MdrTableFault mdr_table_read(struct MdrStorageQueue *q, const struct MdrSto
     return fault;
 }
 
+bool mdr_partition_named(const struct MdrPartition *p, const char *name)
+{
+    unsigned at = 0;
+    while (at < MDR_PARTITION_NAME && name[at] && p->name[at] == (uint8_t)name[at]) ++at;
+    return !name[at] && (at == MDR_PARTITION_NAME || !p->name[at]);
+}
+
 const struct MdrPartition *mdr_table_find(const struct MdrPartitionTable *t, const char *name)
 {
     const struct MdrPartition *found = NULL;
     for (uint32_t i = 0; t && name && *name && i < t->count; ++i) {
-        unsigned at = 0;
-        while (at < MDR_PARTITION_NAME && name[at] && t->list[i].name[at] == (uint8_t)name[at]) ++at;
-        if (name[at] || (at < MDR_PARTITION_NAME && t->list[i].name[at])) continue;
+        if (!mdr_partition_named(&t->list[i], name)) continue;
         if (found) return NULL;
         found = &t->list[i];
     }
