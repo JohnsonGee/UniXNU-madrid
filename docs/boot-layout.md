@@ -3,7 +3,7 @@
 
 # 离线启动内存图与 Apple 设备树（B2）
 
-**主机验证使用合成布局。只凭原厂 DTB 仍无法生成真机布局。** [B2.1](memory-map.md) 发现主 DRAM 是空占位，另有 12 个动态请求没有基址。`OS4.0.37.0.XEOCNXM` 合并 DTB 经本机核对，工具以 `empty DRAM placeholder` 退出，未创建输出目录。两组数值都要从手机读取，命令见[还缺什么](phone-image.md#还缺什么)。
+**主机测试使用合成布局。只凭原厂 DTB 无法生成真机布局。** [B2.1](memory-map.md) 发现主 DRAM 是空占位，另有 12 个动态请求没有基址。`OS4.0.37.0.XEOCNXM` 合并 DTB 经本机核对，工具以 `empty DRAM placeholder` 退出，未创建输出目录。补上[从手机读到的内存段](phone-image.md#从手机读取什么)、为动态请求选好位置后，2027-01-02 在本机生成了第一份真机布局，没有公开。
 
 ## 复现
 
@@ -44,13 +44,13 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 | 输入 | 必填内容和检查 |
 | --- | --- |
-| FDT | 从 `memory_map.Inventory` 取得内存和固定保留区。排除完全保留的内存声明后，可以有多段已知的 DRAM，整个内核窗口须在其中一段里。Apple 设备树只写这一段，其他段可以放固件、日志和帧缓冲。固定保留区须落在已声明的内存内；IOVA 不参与物理分配 |
+| FDT | 从 `memory_map.Inventory` 取得内存和固定保留区。排除完全保留的内存声明后，可以有多段已知的 DRAM，整个内核窗口须在其中一段里。Apple 设备树只写这一段，其他段可以放固件、日志和帧缓冲。固定保留区须完整地落在某一段内存里；引导程序会把带 `no-map` 的从内存段里去掉，所以它们也可以完全在内存之外。跨在边界上就拒绝；IOVA 不参与物理分配 |
 | TOML 顶层 | `kind`、`source`、`environment`（`main`、`recoveryos` 或 `ramdisk`），下列各表都要明确列出 |
 | `[kernel]` | `source`、物理 `base`、`virtual_base`、`size`、`window_size`。`size` 是加载后最低至最高虚拟地址的跨度，含零填充和段间空隙；实际值待 K4。物理基址与虚拟基址在 32 MiB 块内的偏移须相同 |
 | `[framebuffer]` | `source`、`base`、完整容量 `size`、`width`、`height`、字节步幅 `stride`、`format = "BGRX8888"`。按 `BootVideo.h` 检查每行像素、步幅和整帧容量 |
 | `[[firmware]]`、`[log]` | 每段提供 `source`、`base`、`size`。至少一段固件，一段日志。与帧缓冲一样，需按 16 KiB 整页提供；禁止与原有保留区重复认领。两个例外：帧缓冲可以在 `/reserved-memory/splash_region` 里，引导程序把画面的位置写在那里；日志可以在 `ramoops` 区里 |
-| `[[dynamic]]` | 每项给出 B2.1 的完整 `request` 来源键、分配记录 `source`、`base`、`size`、`alignment`。请求必须逐一对应，长度一致，对齐不得弱于已知要求，整段须落在允许窗口之一。没有请求时顶层写 `dynamic = []` |
-| `[[bank]]` | 可选。每段提供 `source`、`base`、`size`，填补原厂树里唯一的空占位。树里已经写明内存时拒绝，避免改写它 |
+| `[[dynamic]]` | 每项给出 B2.1 的完整 `request` 来源键、`source`、`base`、`size`、`alignment`。请求必须逐一对应，长度一致，对齐不得弱于已知要求，整段须落在允许窗口之一。没有请求时顶层写 `dynamic = []` |
+| `[[bank]]` | 可选。每段提供 `source`、`base`、`size`，填补原厂树里唯一的空占位。每一项都照抄：长度为零的跳过，起点或终点在页中间的只用完整的 16 KiB 页，但内核窗口所在的段必须两端对齐。树里已经写明内存时拒绝，避免改写它 |
 | `[sidecars]` | 本次随附的 `RAMDisk`（展开后长度）、`TrustCache`、`GpuAddon`、`RootPolicies` 字节数；没有时保留空表。这里只核对布局，未验证文件内容 |
 
 ## 生成与回读
@@ -81,6 +81,6 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 中断查找另用一次性程序核对过，程序不在仓库里：把 XNU `ac9718fb` 的 `IODTMapInterruptsSharing` 及其调用的函数原样编译到主机上，只替换 libkern 的容器类。旧的发布树在 `intc` 处段错误，新树找到了控制器；控制器没有导出时同样段错误，指向 `interrupt-map` 节点时不返回。测试里的 `iokit_interrupts()` 得出相同结果。XNU 本身没有启动过。
 
-尚未取得同次交接的主 DRAM、完整固件内存图、动态分配、帧缓冲、加载窗口和日志区记录。这里没有选择 UEFI 实际分配地址、生成启动镜像、启动客体或验证硬件。[打包工具](phone-image.md)再核对 K4 的内核，并把内存段写进镜像，固件启动时与手机的设备树比较。窗口的实际位置由 DarwinBoot 在这一段里选择，可能与 `layout.json` 里的预计不同；未列出的空隙不能直接当作空闲内存。
+主 DRAM 已从一台手机读到，帧缓冲和日志区取自固件文件，没有在启动交接时量过。这里没有选择 UEFI 实际分配地址、生成启动镜像、启动客体或验证硬件。[打包工具](phone-image.md)再核对 K4 的内核，并把内存段写进镜像，固件启动时与手机的设备树比较。窗口的实际位置由 DarwinBoot 在这一段里选择，可能与 `layout.json` 里的预计不同；未列出的空隙不能直接当作空闲内存。
 
 [固件测试](testing.md)还发现，固定版本的 `UniXNURamDiskDxe` 在检查 `/chosen` 前会直接读取 `0xa70ff000`。QEMU 配置了 2 GiB 内存，使这一页可读。这个地址在手机上属于音频 DSP，所以[手机用的固件](phone-image.md#固件怎样启动)不带这个驱动，改用自己的只读磁盘。

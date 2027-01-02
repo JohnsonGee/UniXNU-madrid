@@ -76,18 +76,27 @@ def extent(row):
 
 
 def with_banks(found: Inventory, rows):
-    """The boot loader of the phone fills /memory, which is empty in the stock tree. The plan has what was read."""
+    """The boot loader of the phone fills /memory, which is empty in the stock tree. The plan has every entry as it was
+    read. Some have no size, and some begin inside a page."""
     require(type(rows) is list and rows, "bank: expected a list of memory banks")
     gaps = [key for key, reason in found.unknown.items() if reason == "empty DRAM placeholder"]
     require(len(gaps) == 1, "bank: the device tree has no single empty placeholder for them")
-    banks = [replace(allocated(row, f"bank[{i}]"), source=f"bank[{i}] ({row['source']})")
-             for i, row in enumerate(rows)]
+    banks = []
+    for i, row in enumerate(rows):
+        name = f"bank[{i}]"
+        fields(row, "source base size", name)
+        base = positive(row["base"], f"{name}.base")
+        if type(row["size"]) is not int or row["size"]:
+            banks.append(Region(f"{name} ({row['source']})", "memory read on the phone", base,
+                                positive(row["size"], f"{name}.size")))
     unknown = {key: reason for key, reason in found.unknown.items() if key != gaps[0]}
     return replace(found, memory=found.memory + banks, unknown=unknown)
 
 
 def dram_of(found: Inventory, window):
-    """Every bank that is not reserved as a whole, the one with the window first. Format 2 only has room for one."""
+    """Every bank that is not reserved as a whole, the one with the window first. Format 2 only has room for one.
+
+    Of a bank that was read on the phone only the whole pages count. XNU hears about its own bank as it is."""
     requests = {r.source for r in found.dynamic}
     missing = [reason for key, reason in found.unknown.items()
                if key not in requests or reason != "dynamic base not assigned"]
@@ -96,22 +105,30 @@ def dram_of(found: Inventory, window):
     sources = [r.source for r in found.memory + found.fixed + found.dynamic]
     require(len(sources) == len(set(sources)), "duplicate inventory source")
     banks = [r for r in found.memory if r.source not in found.fully_reserved]
-    require(all(r.base is not None and r.end <= MAX and r.observed_alignment >= PAGE for r in found.memory),
-            "invalid DRAM range")
+    require(all(r.base is not None and r.end <= MAX and (r.observed_alignment >= PAGE or r.source.startswith("bank["))
+                for r in found.memory), "invalid DRAM range")
     disjoint(found.memory + ([found.apps_smmu] if found.apps_smmu else []))
     require(any(inside(window, bank) for bank in banks), "kernel window outside DRAM")
+    require(all(bank.observed_alignment >= PAGE for bank in banks if inside(window, bank)),
+            "the bank of the kernel window has no whole 16 KiB pages at its ends")
+    trimmed = [(bank, up(bank.base), bank.end & -PAGE) for bank in banks]
+    banks = [replace(bank, base=base, size=end - base) for bank, base, end in trimmed if base < end]
     return sorted(banks, key=lambda bank: not inside(window, bank))
 
 
 def reservations(found, bindings):
-    """Resolve requests by B2.1 source, never by order, node name, or first fit."""
+    """Resolve requests by B2.1 source, never by order, node name, or first fit.
+
+    The boot loader of the phone takes what has no-map out of the memory that it declares. Linux could not use anything
+    else that is outside, so then the list of the memory does not belong to this tree."""
     require(type(bindings) is list, "dynamic: expected a list of placements")
     pending = {r.source: r for r in found.dynamic}
     rows = {}
     for i, row in enumerate(found.fixed):
         require(row.base is not None, "fixed reservation has no base")
-        require(any(b.base <= row.base and row.end <= b.end for b in found.memory),
-                f"{row.source}: fixed range outside known memory")
+        near = [bank for bank in found.memory if row.base < bank.end and bank.base < row.end]
+        require(near or "no-map" in row.flags, f"{row.source}: fixed range outside known memory")
+        require(not near or any(inside(row, bank) for bank in near), f"{row.source}: fixed range partly outside memory")
         rows[f"fixed[{i}]"] = row
     for i, item in enumerate(bindings):
         name = f"dynamic[{i}]"
