@@ -173,6 +173,14 @@ class Sparse:
                 out[begin - place.start:end - place.start] = data[begin - at:end - at]
         return out
 
+    def save(self, path):
+        """Write a new file, which only takes space for the pieces."""
+        with open(path, "xb") as out:
+            out.truncate(self.size)
+            for at, data in self.pieces.items():
+                out.seek(at)
+                out.write(data)
+
 
 def entry(name, first, last, *, kind=LINUX_DATA, identity=None, attributes=0):
     """One partition. Its identity comes from the name unless it is given."""
@@ -216,6 +224,16 @@ def table(entries, blocks, block=4096, *, entry_bytes=128, count=128, size=92, p
     put(blocks - 1, header({**fields, "self": blocks - 1, "other": 1, "list": blocks - 1 - span, **(backup or {})},
                            block, size))
     return data
+
+
+def unit(size, parts, block=4096):
+    """An empty unit with these partitions one after the other, as (name, bytes). None takes what is left at the end."""
+    blocks, at, listing = size // block, 2 + PAGE // block, []
+    for number, (name, length) in enumerate(parts):
+        last = blocks - PAGE // block - 2 if length is None else at + length // block - 1
+        listing.append(entry(name, at, last, identity=uuid.uuid5(uuid.NAMESPACE_URL, f"{number} {name} {size}")))
+        at = last + 1
+    return table(listing, blocks, block, data=Sparse(blocks * block))
 
 
 def witness(*partitions):

@@ -8,10 +8,10 @@ import random
 import tempfile
 import tomllib
 import unittest
-import uuid
 
 from sequence import ROOT
-from storage_fixture import PAGE, Device, Sparse, Table, entry, load, table
+import storage_fixture
+from storage_fixture import PAGE, Device, Table, load
 
 (DEVICE, RELEASE, CAPACITY, LOCKED, BATTERY, SLOT, UPDATE, COMMAND, READ, TABLE, LAYOUT, FILES, ZONES, ENCRYPTION,
  SPACE) = (1 << bit for bit in range(15))
@@ -40,13 +40,7 @@ class Result(ctypes.Structure):
 
 
 def unit(size, parts, block=BLOCK):
-    """A unit with these partitions one after the other, as (name, bytes). None takes what is left at the end."""
-    blocks, at, listing = size // block, 2 + PAGE // block, []
-    for number, (name, length) in enumerate(parts):
-        last = blocks - PAGE // block - 2 if length is None else at + length // block - 1
-        listing.append(entry(name, at, last, identity=uuid.uuid5(uuid.NAMESPACE_URL, f"{number} {name} {size}")))
-        at = last + 1
-    return table(listing, blocks, block, data=Sparse(blocks * block)), block
+    return storage_fixture.unit(size, parts, block), block
 
 
 class InstallCheck(unittest.TestCase):

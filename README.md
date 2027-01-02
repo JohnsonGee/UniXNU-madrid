@@ -35,7 +35,7 @@
 | 启动内存 | [清点了 64 段固定保留区和 12 项动态请求](docs/memory-map.md)；用[手机的内存读数](docs/phone-image.md#从手机读取什么)[生成并回读 Apple 设备树](docs/boot-layout.md) | 在手机上启动时核对 |
 | UEFI 和 DarwinBoot | 固件可复现；QEMU 中[菜单和 ARM64 客体交接通过](docs/testing.md)，验证内存、帧缓冲、16 KiB 页表和计时器中断；[手机用的固件](docs/phone-image.md)在按手机地址搭的虚拟机里通过 | 在真机上临时启动 |
 | 临时启动的准备 | 离线检查启动镜像，从日志定位停在哪一步并去掉标识，[测试前逐项核对](docs/first-boot.md) | 确认引导程序支持临时启动（B4） |
-| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置，[安装前检查](docs/install.md#安装前检查i11)和启动一侧的[核对代码](docs/storage.md#切换凭据s53)已写好 | 编写安装工具 |
+| 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置，[安装前检查](docs/install.md#安装前检查i11)、[建立和核对文件的工具](docs/install.md#android-一侧的工具i16)和启动一侧的[核对代码](docs/storage.md#切换凭据s53)已写好 | 写入系统，模拟安装中断 |
 | 显示 | 两屏的供电、[模式表和帧缓冲检查](docs/display.md)，一屏出错不影响另一屏 | 通过显示协处理器驱动面板（D1.2） |
 | 音频、传感器 | [音频处理器 ADSP 的启停、崩溃重启和服务重连](docs/adsp.md)，只在模拟器里验证 | 播放和录音（A2.1），传感器（A3.1） |
 | 基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
@@ -76,7 +76,7 @@ python3 tools/check.py    # 编译并运行全部测试
 | [`package/remote`](docs/adsp.md) | 音频处理器 ADSP 的启停和服务连接 |
 | [`package/charging`](docs/charging.md) | 充电策略和原厂模块的运行环境 |
 | [`package/iokit`](package/iokit) | 外设、电池和触控服务已链接进 XNU，运行测试使用模拟环境 |
-| [`package/install`](docs/install.md#安装前检查i11) | 安装前检查，在 Android 一侧运行，不进内核 |
+| [`package/install`](docs/install.md#安装前检查i11) | 安装前检查和文件工具，在 Android 一侧运行，不进内核 |
 | [`package/uefi`](docs/testing.md) | UEFI 平台，给 QEMU 和手机各一份 |
 | [`dts`](dts) | 设备树 |
 | [`tools`](tools)、[`tests`](docs/testing.md) | 生成、核对和测试 |
