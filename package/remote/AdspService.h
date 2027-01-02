@@ -7,6 +7,7 @@
 // kernel uses this yet.
 #pragma once
 #include "ArtRemote/Adsp.h"
+#include "ArtRemote/Files.h"
 #include "ArtRemote/Qrtr.h"
 #include "power/PowerState.h"
 #include "remote/AudioService.h"
@@ -61,6 +62,11 @@ struct MdrAdspOwner {
     const struct MdrAdspUser *users;
     uint32_t count;
     struct MdrAudioService *audio;  // open, or null without sound
+    // What the program for the sensors can read, as remote/SensorFiles.h gives it, and the memory
+    // for that (ArtRemote/Files.h). Without files it offers no sensor.
+    const struct ArtFile *files;
+    uint32_t file_count;
+    struct ArtRpcMemory file_memory[ART_RPC_CALLS];
     // Call the function while nobody else uses the power state. False if there is none.
     bool (*run)(void (*function)(void *context, struct MdrPower *power), void *context);
     // Copy bytes to reserved memory and clear the rest up to total. The mapping for that
@@ -76,6 +82,7 @@ struct MdrAdspService {
     uint32_t starts, failures;     // since it was opened, and in a row
     uint32_t strays;               // messages for nobody
     char reason[MDR_ADSP_REASON];  // the last text of a crashed ADSP, maybe of an earlier crash
+    struct ArtFiles files;         // tells which files were opened or missing since the last start
 
     // Private
     struct MdrAdspOwner owner;
@@ -84,7 +91,7 @@ struct MdrAdspService {
     struct ArtSmem smem;
     struct ArtAoss aoss;
     struct ArtAdsp adsp;
-    struct ArtChannel channels[2];  // messages, sound
+    struct ArtChannel channels[3];  // messages, then sound and files if the owner has them
     struct ArtGlink link;
     struct ArtQrtr qrtr;
     struct ArtQrtrService services[MDR_ADSP_SERVICES];
@@ -96,7 +103,8 @@ struct MdrAdspService {
 };
 
 // Check the firmware and its memory. No register is accessed. False if a part does not
-// fit, a file is missing or has another size, or two places overlap.
+// fit, a file is missing or has another size, or two places overlap. Files for the sensors that
+// make no sense show later: each start fails before anything is turned on.
 bool mdr_adsp_open(struct MdrAdspService *service, const struct MdrAdspOwner *owner);
 
 // Do what is due and return the milliseconds until the next call, which may come
