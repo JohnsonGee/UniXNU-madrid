@@ -6,3 +6,4 @@ kernel-stack-shift.patch
 image4-without-monitor.patch
 lockdown-mode-public-state.patch
 spawn-attributes-of-ios-27.patch
+ram-log.patch

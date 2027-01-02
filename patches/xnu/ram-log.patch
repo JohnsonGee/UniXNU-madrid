@@ -1,0 +1,645 @@
+Keep a copy of the console in memory that outlives a restart, where /chosen/ram-log of the Apple device tree says. The
+phone has no serial port, and nothing else would tell why a kernel stopped before it has a screen. So the log begins
+with the first instructions: each stage of the early start writes a line, and an exception that no handler can take yet
+writes its address. The format is that of the console in ramoops, which Android shows after the next start.
+
+The two functions for the panic log write to the console and to PE_kputc, which is the console again if there is no
+serial port. Every character came twice, on the screen and in this log. Now it comes once. Only the configurations
+DEVELOPMENT and DEBUG get any of the log.
+
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -58,6 +58,7 @@
+ #include <pexpert/arm/consistent_debug.h>
+ #include <pexpert/device_tree.h>
+ #include <arm64/proc_reg.h>
++#include <arm64/ram_log.h>
+ #include <arm/pmap.h>
+ #include <arm/caches_internal.h>
+ #include <arm/cpu_internal.h>
+@@ -356,9 +357,15 @@ arm_init(
+ 	DTEntry chosen = NULL;
+ 	unsigned int dt_entry_size = 0;
+ 
++#if DEVELOPMENT || DEBUG
++	ram_log_stage("mmu");
++#endif
+ 	arm_slide_rebase_and_sign_image();
+ 
+ 	arm_static_if_init(args);
++#if DEVELOPMENT || DEBUG
++	ram_log_stage("fixups");
++#endif
+ 
+ 	/* If kernel integrity is supported, use a constant copy of the boot args. */
+ 	const_boot_args = *args;
+@@ -491,6 +498,10 @@ arm_init(
+ 	thread->machine.pcpu_data_base_and_cpu_number =
+ 	    ml_make_pcpu_base_and_cpu_number(0, BootCpuData.cpu_number);
+ 	machine_set_current_thread(thread);
++#if DEVELOPMENT || DEBUG
++	ram_log_thread();
++	ram_log_stage("thread");
++#endif
+ 
+ 	/*
+ 	 * Preemption is enabled for this thread so that it can lock mutexes without
+@@ -579,7 +590,16 @@ arm_init(
+ 	gDramSize = *dram_size;
+ 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
+ 
++#if DEVELOPMENT || DEBUG
++	ram_log_stage("cpu");
++#endif
+ 	arm_vm_init(xmaxmem, args);
++#if DEVELOPMENT || DEBUG
++	ram_log_open();
++	pmap_clear_user_ttb();
++	flush_mmu_tlb();
++	ram_log_stage("memory");
++#endif
+ 
+ 	if (debug_boot_arg) {
+ 		patch_low_glo();
+diff --git a/osfmk/arm64/Makefile b/osfmk/arm64/Makefile
+--- a/osfmk/arm64/Makefile
++++ b/osfmk/arm64/Makefile
+@@ -53,6 +53,7 @@ EXPORT_MD_LIST = \
+ 	machine_remote_time.h \
+ 	monotonic.h \
+ 	proc_reg.h \
++	ram_log.h \
+ 	asm.h \
+ 	speculation.h \
+ 	static_if.h \
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -41,6 +41,7 @@
+ #include <machine/atomic.h>
+ #include <arm64/proc_reg.h>
+ #include <arm64/lowglobals.h>
++#include <arm64/ram_log.h>
+ #include <arm/cpu_data_internal.h>
+ #include <arm/misc_protos.h>
+ #include <pexpert/arm64/boot.h>
+@@ -2188,7 +2189,12 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 	ml_enable_monitor();
+ #endif
+ 
++#if DEVELOPMENT || DEBUG
++	/* Keep the log in memory until there is a mapping of the kernel for it. */
++	set_mmu_ttb((ram_log_table() ?: invalid_ttep) & TTBR_BADDR_MASK);
++#else
+ 	set_mmu_ttb(invalid_ttep & TTBR_BADDR_MASK);
++#endif
+ 
+ 	flush_mmu_tlb();
+ 	kva_active = TRUE;
+@@ -2197,6 +2203,9 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 	invalid_tte = (tt_entry_t*)(phystokv(invalid_ttep));
+ 
+ 	// From here on out, we're off the bootstrap translation tables.
++#if DEVELOPMENT || DEBUG
++	ram_log_stage("tables");
++#endif
+ 
+ 
+ 	/* AuxKC initialization has to be deferred until this point, since
+diff --git a/osfmk/arm64/ram_log.c b/osfmk/arm64/ram_log.c
+new file mode 100644
+--- /dev/null
++++ b/osfmk/arm64/ram_log.c
+@@ -0,0 +1,299 @@
++/* SPDX-License-Identifier: MPL-2.0 */
++/* Copyright (c) 2027, JohnsonGee */
++
++/*
++ * A copy of the console in memory that outlives a restart, from the first instruction of the kernel on. The device tree
++ * names the place in /chosen/ram-log, as a physical address and a size of 64 bits each. Without it nothing happens.
++ *
++ * The format is the one in which Linux keeps its console for the next start (fs/pstore/ram_core.c), and the firmware of
++ * the phone writes the same. A log that is there already goes on.
++ *
++ * ram_log_entry(), ram_log_map() and ram_log_trap() can run with the MMU off. All memory is device memory then, so they
++ * only make aligned accesses and take every address relative to the program counter.
++ */
++
++#if DEVELOPMENT || DEBUG
++
++#include <arm64/proc_reg.h>
++#include <arm64/ram_log.h>
++#include <libkern/section_keywords.h>
++#include <machine/atomic.h>
++#include <machine/machine_routines.h>
++#include <stdbool.h>
++
++#define MAGIC   0x43474244u     /* PERSISTENT_RAM_SIG of Linux, "DBGC" */
++#define ENTRIES (ARM_PGBYTES / sizeof(uint64_t))
++
++struct ring {
++	uint32_t magic;
++	uint32_t next;          /* where the next byte goes */
++	uint32_t bytes;         /* how many there are. When the log is full, the oldest byte is at next. */
++	uint8_t  text[];
++};
++
++static struct {
++	volatile struct ring *ring;     /* null if there is no log, or no way to reach it now */
++	uint64_t base;                  /* its physical address, 0 if there is none */
++	uint64_t size;
++	uint64_t written;               /* bytes since the log was empty */
++	uint64_t slide;                 /* from a physical address of the kernel to its virtual one */
++	uint64_t first, last;           /* the memory of the kernel */
++	uint64_t table;                 /* the physical address of own[0] */
++	uint32_t traps;
++	bool     shared;                /* The caches are on, and other processors can be, too. */
++} ram_log;
++
++/* One table for each level. The linker puts __bss on a boundary of 4 KiB only, whatever is in it. */
++static SECURITY_READ_ONLY_LATE(volatile uint64_t) own[3][ENTRIES] __attribute__((aligned(ARM_PGBYTES)));
++
++static uint32_t
++word(uint64_t address)
++{
++	return *(const volatile uint32_t *)address;
++}
++
++/*
++ * Look for the property in the whole tree. The children of a node follow its properties, so all nodes come one after
++ * the other. Each has the number of its properties and of its children, each property a name of 32 bytes, its length
++ * and its data, filled up to 4 bytes.
++ */
++static bool
++find(uint64_t tree, uint32_t length, uint64_t *base, uint64_t *size)
++{
++	uint32_t at = 0;
++
++	if (tree % 4 != 0) {
++		return false;
++	}
++	while (length - at >= 8) {
++		uint32_t properties = word(tree + at);
++
++		for (at += 8; properties != 0; properties--) {
++			if (length - at < 36) {
++				return false;
++			}
++			/* "ram-log" and the byte that ends it */
++			const bool found = word(tree + at) == 0x2d6d6172 && word(tree + at + 4) == 0x00676f6c;
++			/* The highest bit marks a value that the boot loader was to replace. */
++			const uint32_t bytes = word(tree + at + 32) & 0x7fffffff, filled = (bytes + 3) & ~3u;
++
++			at += 36;
++			if (filled > length - at) {
++				return false;
++			}
++			if (found) {
++				*base = word(tree + at) | (uint64_t)word(tree + at + 4) << 32;
++				*size = word(tree + at + 8) | (uint64_t)word(tree + at + 12) << 32;
++				return bytes == 16;
++			}
++			at += filled;
++		}
++	}
++	return false;
++}
++
++static uint64_t
++room(void)
++{
++	return ram_log.size - sizeof(struct ring);
++}
++
++/* Go on with the log that is there. What does not look like one is dropped, and never used as an index. */
++static void
++take(volatile struct ring *ring)
++{
++	const uint32_t next = ring->next, bytes = ring->bytes;
++
++	if (ring->magic == MAGIC && bytes == room() && next < bytes) {
++		ram_log.written = (uint64_t)bytes + next;
++	} else if (ring->magic == MAGIC && bytes < room() && next <= bytes) {
++		ram_log.written = bytes;
++	} else {
++		ring->magic = MAGIC;
++		ring->next = 0;
++		ring->bytes = 0;
++		ram_log.written = 0;
++	}
++	ram_log.ring = ring;
++}
++
++void
++ram_log_entry(const boot_args *args)
++{
++	const uint64_t slide = args->virtBase - args->physBase;
++	uint64_t base, size;
++
++	if (!find((uint64_t)args->deviceTreeP - slide, args->deviceTreeLength, &base, &size)) {
++		return;
++	}
++	/* One entry of the second level has to be enough for ram_log_map(). */
++	if (base == 0 || size == 0 || (base | size) % ARM_PGBYTES != 0 || base >= 1ULL << 47 || size > ARM_TT_L2_SIZE ||
++	    (base ^ (base + size - 1)) >> ARM_TT_L2_SHIFT != 0 ||
++	    (base < args->physBase + args->memSize && args->physBase < base + size)) {
++		return;
++	}
++	ram_log.base = base;
++	ram_log.size = size;
++	ram_log.slide = slide;
++	ram_log.first = args->physBase;
++	ram_log.last = args->physBase + args->memSize;
++	take((volatile struct ring *)base);
++	ram_log_stage("entry");
++}
++
++/*
++ * Keep the log at its physical address when the MMU is on. TTBR0 has a table for that, which maps the kernel in blocks.
++ * It gets the pages of the log as device memory, and so does a table of ours that has nothing else.
++ */
++void
++ram_log_map(uint64_t *identity)
++{
++	const uint64_t entry = ARM_TTE_TYPE_TABLE | ARM_TTE_VALID;
++	const uint32_t first = (uint32_t)((ram_log.base & ((1ULL << 47) - 1)) >> ARM_TT_L1_SHIFT);
++	const uint32_t second = (uint32_t)L2_TABLE_INDEX(ram_log.base);
++
++	if (ram_log.ring == NULL) {
++		return;
++	}
++	for (uint32_t level = 0; level < 3; level++) {
++		for (uint32_t i = 0; i < ENTRIES; i++) {
++			own[level][i] = 0;
++		}
++	}
++	for (uint64_t page = ram_log.base; page < ram_log.base + ram_log.size; page += ARM_PGBYTES) {
++		own[2][L3_TABLE_INDEX(page)] = page | ARM_PTE_TYPE_VALID | ARM_PTE_ATTRINDX(CACHE_ATTRINDX_DISABLE) |
++		    ARM_PTE_AP(AP_RWNA) | ARM_PTE_AF | ARM_PTE_NX | ARM_PTE_PNX;
++	}
++	own[1][second] = (uint64_t)own[2] | entry;
++	own[0][first] = (uint64_t)own[1] | entry;
++	ram_log.table = (uint64_t)own[0];
++
++	volatile uint64_t *const top = (volatile uint64_t *)identity + first;
++	if ((*top & ARM_TTE_VALID) == 0) {
++		*top = own[0][first];
++		return;
++	}
++	volatile uint64_t *const middle = (volatile uint64_t *)(*top & ARM_TTE_TABLE_MASK) + second;
++	if ((*middle & ARM_TTE_VALID) == 0) {
++		*middle = own[1][second];
++	} else {
++		ram_log.ring = NULL;    /* The kernel is next to it, in the same block. Wait for ram_log_open(). */
++	}
++}
++
++void
++ram_log_thread(void)
++{
++	extern const uint8_t ExceptionVectorsBase[];
++
++	__builtin_arm_wsr64("VBAR_EL1", (uint64_t)ExceptionVectorsBase);
++	__builtin_arm_isb(ISB_SY);
++}
++
++uint64_t
++ram_log_table(void)
++{
++	return ram_log.ring != NULL ? ram_log.table : 0;
++}
++
++void
++ram_log_open(void)
++{
++	if (ram_log.base != 0) {
++		/* Not write-combining, or the last line could still be in a buffer when the phone restarts */
++		ram_log.ring = (volatile struct ring *)ml_io_map(ram_log.base, ram_log.size);
++		ram_log.shared = true;
++	}
++}
++
++/* Needs no lock. Each caller gets its own part of the log, so lines of different processors do not mix. */
++void
++ram_log_write(const char *text, int size)
++{
++	volatile struct ring *const ring = ram_log.ring;
++	uint64_t at, now;
++
++	if (ring == NULL || size <= 0) {
++		return;
++	}
++	if (ram_log.shared) {
++		at = __atomic_fetch_add(&ram_log.written, (uint64_t)size, __ATOMIC_RELAXED);
++	} else {
++		at = ram_log.written;
++		ram_log.written = at + (uint64_t)size;
++	}
++	at %= room();
++	for (int i = 0; i < size; i++) {
++		ring->text[at] = (uint8_t)text[i];
++		at = at + 1 == room() ? 0 : at + 1;
++	}
++	/*
++	 * Another processor can have written more in the meantime. And Linux drops a log if next is above bytes, which a
++	 * restart between the two lines must not cause.
++	 */
++	do {
++		now = *(volatile uint64_t *)&ram_log.written;
++		ring->bytes = (uint32_t)(now < room() ? now : room());
++		ring->next = (uint32_t)(now % room());
++	} while (now != *(volatile uint64_t *)&ram_log.written);
++}
++
++static void
++say(const char *text)
++{
++	int size = 0;
++
++	while (text[size] != 0) {
++		size++;
++	}
++	ram_log_write(text, size);
++}
++
++static void
++number(uint64_t value)
++{
++	say("0x");
++	for (int shift = 60; shift >= 0; shift -= 4) {
++		const uint32_t digit = (value >> shift) & 15;
++		const char c = (char)(digit < 10 ? '0' + digit : 'a' + digit - 10);
++		ram_log_write(&c, 1);
++	}
++}
++
++/* Begin a line, also behind a log that was cut. */
++static void
++mark(const char *text)
++{
++	const volatile struct ring *const ring = ram_log.ring;
++
++	if (ring != NULL && ram_log.written != 0 && ring->text[(ram_log.written - 1) % room()] != '\n') {
++		say("\n");
++	}
++	say("MADRID: ");
++	say(text);
++}
++
++void
++ram_log_stage(const char *name)
++{
++	mark("XNU ");
++	say(name);
++	say("\n");
++}
++
++void
++ram_log_trap(uint64_t syndrome, uint64_t pc, uint64_t address)
++{
++	if (ram_log.traps++ != 0) {
++		return;                 /* The log itself causes them. */
++	}
++	mark("stopped: exception in the kernel, esr ");
++	number(syndrome);
++	say(", pc ");
++	number(pc >= ram_log.first && pc < ram_log.last ? pc + ram_log.slide : pc);
++	say(", far ");
++	number(address);
++	say("\n");
++}
++
++#endif /* DEVELOPMENT || DEBUG */
+diff --git a/osfmk/arm64/ram_log.h b/osfmk/arm64/ram_log.h
+new file mode 100644
+--- /dev/null
++++ b/osfmk/arm64/ram_log.h
+@@ -0,0 +1,29 @@
++/* SPDX-License-Identifier: MPL-2.0 */
++/* Copyright (c) 2027, JohnsonGee */
++
++#ifndef _ARM64_RAM_LOG_H_
++#define _ARM64_RAM_LOG_H_
++
++#include <pexpert/boot.h>
++#include <stdint.h>
++
++/* start.s calls these two before the MMU is on. The second one gets the table for the V=P mapping. */
++void ram_log_entry(const boot_args *args);
++void ram_log_map(uint64_t *identity);
++
++/* The first CPU has a thread now and can handle exceptions. */
++void ram_log_thread(void);
++
++/* A table for TTBR0 that maps the log and nothing else, for the time between the tables of start.s and ram_log_open() */
++uint64_t ram_log_table(void);
++
++/* Use a mapping of the kernel from now on, on all processors. */
++void ram_log_open(void);
++
++void ram_log_write(const char *text, int size);
++void ram_log_stage(const char *name);
++
++/* An exception before ram_log_thread() */
++void ram_log_trap(uint64_t syndrome, uint64_t pc, uint64_t address);
++
++#endif /* _ARM64_RAM_LOG_H_ */
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -238,6 +238,31 @@ LEXT(_start)
+ 	b	EXT(start_first_cpu)
+ 
+ 
++#if DEVELOPMENT || DEBUG
++/*
++ * The exception vectors of the first CPU until it has a thread, which the vectors of locore.s need. They write the
++ * exception to the log in memory. The code that had it does not go on, so the interrupt stack is free. All addresses
++ * are relative to the PC and right both with the MMU and without.
++ */
++	.text
++	.align 12
++	.globl EXT(ram_log_vectors)
++LEXT(ram_log_vectors)
++.rept 16
++	b		Lram_log_exception
++	.align	7
++.endr
++Lram_log_exception:
++	mrs		x0, ESR_EL1
++	mrs		x1, ELR_EL1
++	mrs		x2, FAR_EL1
++	adrp	x3, EXT(intstack_top)@page
++	add		x3, x3, EXT(intstack_top)@pageoff
++	mov		sp, x3
++	bl		EXT(ram_log_trap)
++	b		.
++#endif
++
+ /*
+  * Provides an early-boot exception vector so that the processor will spin
+  * and preserve exception information (e.g., ELR_EL1) when early CPU bootstrap
+@@ -494,6 +519,19 @@ LEXT(start_first_cpu)
+ 	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
+ 	MSR_VBAR_EL1_X0
+ 
++#if DEVELOPMENT || DEBUG
++	// Open the log in memory. The stack is at its physical address until the MMU is on.
++	adrp	x0, EXT(ram_log_vectors)@page
++	add		x0, x0, EXT(ram_log_vectors)@pageoff
++	MSR_VBAR_EL1_X0
++	isb
++	msr		SPSel, #0
++	adrp	x0, EXT(intstack_top)@page
++	add		x0, x0, EXT(intstack_top)@pageoff
++	mov		sp, x0
++	mov		x0, x20
++	bl		EXT(ram_log_entry)
++#endif
+ 
+ 	// Get the kernel memory parameters from the boot args
+ 	ldr		x22, [x20, BA_VIRT_BASE]			// Get the kernel virt base
+@@ -641,6 +679,18 @@ Lbootstrap_tables_exhausted:
+ 	// the early debugger rather than corrupting memory or forging a map.
+ 	b Lbootstrap_tables_exhausted
+ Lbootstrap_tables_ready:
++#if DEVELOPMENT || DEBUG
++	// Add the log in memory to the V=P mapping.
++	mov		x19, sp
++	mov		x28, lr
++	adrp	x0, EXT(intstack_top)@page
++	add		x0, x0, EXT(intstack_top)@pageoff
++	mov		sp, x0
++	mov		x0, x25
++	bl		EXT(ram_log_map)
++	mov		sp, x19
++	mov		lr, x28
++#endif
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
+@@ -759,6 +809,12 @@ common_start:
+ #endif /* __ARM_KERNEL_PROTECT__ */
+ 	adrp	x0, EXT(ExceptionVectorsBase)@page			// Load exception vectors base address
+ 	add		x0, x0, EXT(ExceptionVectorsBase)@pageoff
++#if DEVELOPMENT || DEBUG
++	adrp	x1, EXT(ram_log_vectors)@page
++	add		x1, x1, EXT(ram_log_vectors)@pageoff
++	cmp		x21, #0
++	csel	x0, x1, x0, eq								// Cold boot, see ram_log_thread()
++#endif
+ 	add		x0, x0, x22									// Convert exception vector address to KVA
+ 	sub		x0, x0, x23
+ 1:
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -61,6 +61,7 @@ osfmk/arm64/iofilter_asm.s	optional nos_arm_asm
+ osfmk/arm64/iofilter.c	optional nos_arm_asm
+ osfmk/arm64/gxf_exceptions.s	optional nos_arm_asm
+ osfmk/arm64/lowmem_vectors.c	standard
++osfmk/arm64/ram_log.c	standard
+ osfmk/arm64/sleh.c			standard
+ osfmk/arm64/start.s	optional nos_arm_asm config_pmap_ppl
+ osfmk/arm64/pinst.s	optional nos_arm_asm
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -50,6 +50,7 @@
+ #if __arm64__
+ #include <machine/machine_routines.h>
+ #include <arm/cpu_data_internal.h>
++#include <arm64/ram_log.h>
+ #endif
+ 
+ #ifdef CONFIG_XNUPOST
+@@ -523,6 +524,9 @@ console_resume()
+ void
+ console_write(char *str, int size)
+ {
++#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
++	ram_log_write(str, size);
++#endif
+ 	if (disableConsoleOutput) {
+ 		return;
+ 	}
+@@ -608,6 +612,9 @@ console_write(char *str, int size)
+ void
+ console_write_unbuffered(char c)
+ {
++#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
++	ram_log_write(&c, 1);
++#endif
+ 	if (disableConsoleOutput) {
+ 		return;
+ 	}
+diff --git a/osfmk/kern/printf.c b/osfmk/kern/printf.c
+--- a/osfmk/kern/printf.c
++++ b/osfmk/kern/printf.c
+@@ -922,6 +922,24 @@ vprintf(const char *fmt, va_list ap)
+ #define sptm_serial_putc(c)
+ #endif
+ 
++/* Write to the serial port what went to the console. */
++static void
++consdebug_serial(char c)
++{
++	if (PE_kputc == console_write_unbuffered) {
++		return;                 /* There is no serial port, so this is the console again. */
++	}
++#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
++	/* PE_kputc() would write to the log in memory, which has the character from the console. */
++	if (c == '\n') {
++		serial_putc('\r');
++	}
++	serial_putc(c);
++#else
++	PE_kputc(c);
++#endif
++}
++
+ void
+ consdebug_putc(char c)
+ {
+@@ -931,7 +949,7 @@ consdebug_putc(char c)
+ 
+ 	/* Ignore `disable_serial_output` for early panic serial output from `sptm_serial_putc()`. */
+ 	if (!console_is_serial() && !disable_serial_output && (PE_kputc != NULL)) {
+-		PE_kputc(c);
++		consdebug_serial(c);
+ 	} else if (!console_is_serial() && (PE_kputc == NULL)) {
+ 		/* Use SPTM's serial interface for early serial output. */
+ 		sptm_serial_putc(c);
+@@ -947,7 +965,7 @@ consdebug_putc_unbuffered(char c)
+ 
+ 	/* Ignore `disable_serial_output` for early panic serial output from `sptm_serial_putc()`. */
+ 	if (!console_is_serial() && !disable_serial_output && (PE_kputc != NULL)) {
+-		PE_kputc(c);
++		consdebug_serial(c);
+ 	} else if (!console_is_serial() && (PE_kputc == NULL)) {
+ 		/* Use SPTM's serial interface for early serial output. */
+ 		sptm_serial_putc(c);
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -11,6 +11,9 @@
+ #include <kern/debug.h>
+ #include <kern/simple_lock.h>
+ #include <os/log_private.h>
++#if defined(__arm64__)
++#include <arm64/ram_log.h>
++#endif
+ #include <libkern/section_keywords.h>
+ 
+ /* Globals */
+@@ -160,6 +163,9 @@ kprintf(const char *fmt, ...)
+ static void
+ serial_putc_crlf(char c)
+ {
++#if defined(__arm64__) && (DEVELOPMENT || DEBUG)
++	ram_log_write(&c, 1);
++#endif
+ 	if (c == '\n') {
+ 		uart_putc('\r');
+ 	}

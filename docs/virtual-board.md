@@ -119,7 +119,7 @@ DarwinBoot 取能放下窗口的最低空闲地址，载荷卷越大，窗口越
 
 ## 日志出口
 
-XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 和 `IOLog` 都写控制台，`serial=3` 让控制台使用串口。`Darwin Kernel Version` 和驱动的那一行因此会出现在 QEMU 的串口日志里，[boot_log.py](../tools/boot_log.py) 可以直接读取。
+XNU 的文字从 **PL011 串口**读出，启动参数为 `serial=3`。`printf` 和 `IOLog` 都写控制台，`serial=3` 让控制台使用串口。`Darwin Kernel Version` 和驱动的那一行因此会出现在 QEMU 的串口日志里，[boot_log.py](../tools/boot_log.py) 可以直接读取。同样的文字还有一份在[内存里的日志](boot-log.md)，它从内核的第一条指令开始，串口初始化之前的崩溃只在那里。
 
 | 出口 | 结论 |
 | --- | --- |
@@ -217,7 +217,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 | 没有 `panic(`、`Synchronous Exception` 或 `boot refused` | 没有崩溃，`failure` 为空 |
 | 发布树检查仍通过 | 发布配置没有启用外设，也没有 `vmm-present` |
 
-只到 `handoff` 说明固件已跳转，不能说明 XNU 已启动。这时先查启动参数、`serial-device` 和内核是否含 PL011 补丁，再用调试器读取内核内存日志。只到 `kernel` 说明没有看到匹配，先查内核是否含匹配条件，再查根节点名称。
+只到 `handoff` 说明固件已跳转，不能说明 XNU 已启动。这时先看[内存里的日志](boot-log.md)停在哪一步，再查启动参数、`serial-device` 和内核是否含 PL011 补丁。只到 `kernel` 说明没有看到匹配，先查内核是否含匹配条件，再查根节点名称。
 
 ## 在 macOS 运行机上启动
 

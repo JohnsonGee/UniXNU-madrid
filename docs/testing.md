@@ -32,6 +32,7 @@ python3 tools/check.py supply links   # 只跑这两项
 - **触控 HID**（`digitizer`、`touch_protocol`）：用模拟 SPI 和 IOKit 运行双屏设备、Goodix 和报告流；逐项解析 HID 描述符，检查双屏交错、拒收重试、撤销和重开。
 - **充电模拟器**（`charging`）：在 Unicorn 里执行编译给 iOS 的代码和原厂模块，连接模拟的电池和适配器。
 - **手机镜像**（`phone_image`）：用自造的固件、内核和布局[生成启动镜像](phone-image.md)，按格式说明逐个字段回读，检查容量上限和各种拒绝条件。
+- **内存里的日志**（`ram_log`、`stop_test`）：把[内核补丁](boot-log.md)里写日志的文件编译成普通程序，在越界即崩溃的内存里检查环形写入、页表、并发，以及随机破坏的头部和设备树。真实内核由 `tools/stop_test.py` 逐处中断，在 K5 之后运行。
 - **启动准备**（`boot_image`、`boot_log`、`preflight`）：用合成的镜像、日志和记录检查[第一次临时启动](first-boot.md)要用的工具，并随机破坏输入。装有 `mkbootimg` 时，再与它生成的镜像逐字节比较，没有时跳过这一项。
 
 修改[任务清单](roadmap.md)时可以单独运行 `python3 tools/check.py roadmap`。它会检查任务编号是否唯一、前置任务是否排在前面、状态是否符合依赖关系，以及推荐给新贡献者的任务能否开始。

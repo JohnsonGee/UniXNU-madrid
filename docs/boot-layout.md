@@ -73,6 +73,8 @@ python3 tools/boot_layout.py --synthetic /path/to/sample.dtb /path/to/sample.tom
 
 `clocks` 和 `iommus` 不在检查范围内，XNU 的设备树代码不解析它们。
 
+同一步还把 `[log]` 的起点和长度写进 `/chosen/ram-log`，XNU 由此知道[日志写在哪里](boot-log.md#日志放在哪里)。
+
 `generate_adt()` 仍返回 UniXNU 的原始输出。其他代码要得到 XNU 可用的树，依次调用 `read_adt()`、`add_handles()` 和 `encode_adt()`。UniXNU 自己的打包步骤也会生成 `kernel.macho.adt`，那一份没有 `AAPL,phandle`，[打包手机镜像](phone-image.md)时只接受本工具的产物。
 
 ## 验证边界

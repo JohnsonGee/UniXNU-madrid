@@ -6,9 +6,10 @@
 
 usage: boot_log.py LOG [--export FILE]
 
-LOG is what a serial port or QEMU wrote. Any bytes are accepted: control characters are dropped, long lines are cut
-and a log above 64 MiB is refused. The result is made from the cleaned text, so it has no identifiers either. Read
-the exported file before you publish it. The tool knows the usual forms, not every possible one.
+LOG is what a serial port or QEMU wrote, the log in memory as Android shows it after a restart (console-ramoops-0), or
+a copy of that memory. Any bytes are accepted: control characters are dropped, long lines are cut and a log above 64 MiB
+is refused. The result is made from the cleaned text, so it has no identifiers either. Read the exported file before you
+publish it. The tool knows the usual forms, not every possible one.
 """
 import argparse
 from dataclasses import asdict, dataclass
@@ -16,23 +17,30 @@ import ipaddress
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 
 LARGEST = 64 << 20
 LONGEST = 2000
 
-# What the boot chain prints, in this order. A stage counts once its line is there.
+# What the boot chain prints, in this order. A stage counts once its line is there. The firmware for the phone and XNU
+# write the lines with MADRID only into memory, see osfmk/arm64/ram_log.c in patches/xnu/ram-log.patch.
 STAGES = (
+    ("firmware", re.compile(r"MADRID: image 0x")),
     ("menu", re.compile(r"UNIXNU: ")),
     ("loader", re.compile(r"DARWINBOOT: ARM64 va=")),
     ("handoff", re.compile(r"DARWINBOOT: inputs validated; exiting boot services")),
+    *((f"XNU {name}", re.compile(f"MADRID: XNU {name}$"))
+      for name in ("entry", "mmu", "fixups", "thread", "cpu", "tables", "memory")),
     ("kernel", re.compile(r"Darwin Kernel Version \d")),
     ("board", re.compile(r"Mdr(?:Peripherals|Battery): ")),
 )
-HANDOFF, KERNEL = 2, 3
+NAMES = [name for name, _ in STAGES]
+FIRMWARE, MENU, HANDOFF, ENTRY, KERNEL = map(NAMES.index, ("firmware", "menu", "handoff", "XNU entry", "kernel"))
 START = re.compile(r"UNIXNU: UniXNU \S+ starting")
 VERSION = re.compile(r"Darwin Kernel Version .*")
-FAILURES = re.compile(r"panic\(cpu \d+ caller 0x[0-9a-fA-F]+\): .*|DARWINBOOT: boot refused: .*"
+# The second form of a panic is the one before XNU has a serial port.
+FAILURES = re.compile(r"panic\(cpu \d+ caller 0x[0-9a-fA-F]+\): .*|^panic: .*|DARWINBOOT: boot refused: .*"
                       r"|Synchronous Exception at 0x[0-9a-fA-F]+.*|MADRID: stopped: .*")
 
 ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[@-Z\\^_])")
@@ -61,6 +69,11 @@ SHAPES = (
 IPV6 = re.compile(r"(?<![0-9a-zA-Z:])[0-9a-fA-F:]{4,39}(?![0-9a-zA-Z:])")
 
 
+# The head of the log in memory, as in fs/pstore/ram_core.c of Linux: a magic number, where the next byte goes and how
+# many there are. Once the log is full, the oldest byte is where the next one goes.
+RING, MAGIC = struct.Struct("<3I"), 0x43474244
+
+
 @dataclass
 class Boot:
     first_line: int
@@ -78,6 +91,17 @@ def clean(data):
         raise ValueError(f"the log has more than {LARGEST >> 20} MiB")
     lines = re.split(r"\r\n|\r|\n", data.decode("utf8", "replace"))
     return [CONTROLS.sub("", ESCAPES.sub("", line)) for line in lines]
+
+
+def unroll(data):
+    """The text of a copy of the log in memory, and if its head makes sense. Without one the text has its order in
+    memory. Anything that does not begin with the magic number stays as it is."""
+    if len(data) < RING.size or RING.unpack_from(data)[0] != MAGIC:
+        return data, True
+    (_, after, size), text = RING.unpack_from(data), data[RING.size:]
+    if after > size or size > len(text):
+        return text, False
+    return (text[after:] + text[:after] if size == len(text) else text[:size]), True
 
 
 class Names:
@@ -146,9 +170,10 @@ def boots(lines):
             rank = -1
         if rank >= 0 or failure:
             last = found[-1] if found else None
-            reached = [name for name, _ in STAGES].index(last.stage) if last and last.stage != "none" else -1
+            reached = NAMES.index(last.stage) if last and last.stage != "none" else -1
             # Firmware cannot print once it was left, and a kernel starts only once.
-            again = 0 <= rank < HANDOFF <= reached or rank == KERNEL <= reached or START.search(line)
+            again = (0 <= rank < HANDOFF <= reached or ENTRY <= rank <= min(reached, KERNEL) or rank == FIRMWARE
+                     or START.search(line) and reached != FIRMWARE)
             if last is None or again:
                 found.append(Boot(number))
                 last, reached = found[-1], -1
@@ -176,7 +201,10 @@ def main():
     options = parser.parse_args()
     try:
         with options.log.open("rb") as file:
-            lines = redact(clean(file.read(LARGEST + 1)))
+            data, whole = unroll(file.read(LARGEST + 1))
+        lines = redact(clean(data))
+        if not whole:
+            print(f"{options.log}: the head of the log is damaged, so its lines can be in the wrong order", file=sys.stderr)
         if options.export:
             with options.export.open("x", encoding="utf8", newline="\n") as file:
                 file.write("\n".join(map(cut, lines)))

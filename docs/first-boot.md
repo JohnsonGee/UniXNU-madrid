@@ -73,13 +73,14 @@ python3 tools/boot_log.py serial.log --export public.log
 
 | 阶段 | 看到了什么 | 接下来查什么 |
 | --- | --- | --- |
-| `none` | 只有错误，没有启动链的输出。手机用的固件会写 `MADRID: stopped:` 和原因 | 固件地址、内存段、设备树、屏幕 |
-| `menu` | UniXNU 菜单已运行 | 启动项和载荷 |
+| `none` | 只有错误，没有启动链的输出 | 固件地址、内存段、设备树、屏幕 |
+| `firmware`、`menu` | 手机固件或 UniXNU 菜单已运行 | 内存段、启动项和载荷 |
 | `loader` | DarwinBoot 已放好内核 | 内核、设备树、内存窗口 |
 | `handoff` | 已离开 UEFI | 内核入口和页表 |
+| `XNU entry` 到 `XNU memory` | XNU 在打印版本之前的七步 | 按[阶段表](boot-log.md#阶段)查 |
 | `kernel` | XNU 打印了版本 | 平台驱动、中断、计时器 |
 | `board` | 本仓库的内核服务已运行 | 对应外设 |
 
 3. 公开时附上机型、系统版本、镜像的提交号、执行的命令和导出的日志。
 
-日志格式取自固定版本的 UniXNU 和 DarwinBoot 源码。`menu` 阶段和拒绝启动的报错已用 [QEMU 里的固件](testing.md)核对，其余阶段只用合成日志测试过，等 K5 有了虚拟机日志再核对一次（任务 L0）。
+手机的日志在内存里，[怎样读](boot-log.md#怎样读)另有说明。各阶段的文字已用 QEMU 里的真实固件和内核[核对](boot-log.md#验证)，还没有真机的日志。

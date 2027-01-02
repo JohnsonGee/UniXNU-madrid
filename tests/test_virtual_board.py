@@ -380,7 +380,7 @@ class VirtualBoard(unittest.TestCase):
         self.assertEqual([path.name for path in mine], [
             "madrid-peripherals-personality.patch", "virtual-storage-personality.patch", "pl011-serial-console.patch",
             "kernel-stack-shift.patch", "image4-without-monitor.patch", "lockdown-mode-public-state.patch",
-            "spawn-attributes-of-ios-27.patch"])
+            "spawn-attributes-of-ios-27.patch", "ram-log.patch"])
         self.assertEqual(rows[-len(mine):], mine)
         before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
         after = [line[1:] for line in (UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch").read_text(

@@ -84,6 +84,8 @@ def check_layout(layout, tree, kernel, report, facts, synthetic):
     for name, place in (("screen", layout["framebuffer"]), ("log", rows["log"])):
         for key, value in facts[name].items():
             require(place[key] == value, f"{name}.{key} is {place[key]:#x} in the layout and {value:#x} on the phone")
+    require(nodes["/chosen"].get("ram-log") == struct.pack("<2Q", facts["log"]["base"], facts["log"]["size"]),
+            "kernel.macho.adt does not tell XNU where its log goes")
 
 
 def place(unpacked, layout, facts):

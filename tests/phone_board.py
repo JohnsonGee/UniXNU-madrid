@@ -16,7 +16,7 @@ import tempfile
 import time
 
 from boot_layout import build
-from boot_log import clean
+from boot_log import clean, unroll
 from memory_map import inventory
 from qemu import Machine, Stopped, complete
 
@@ -98,14 +98,6 @@ def loader(tree=TREE, image=LOAD):
     return struct.pack("<4I2Q", 0x58000080, 0x580000a4, 0xd61f0080, 0xd503201f, tree, image)
 
 
-def read_log(header, text):
-    """Undo the ring of fs/pstore/ram_core.c."""
-    magic, after, size = struct.unpack("<3I", header)
-    if magic != 0x43474244 or size > len(text) or after > len(text):
-        return b""
-    return text[after:size] + text[:after] if size == len(text) else text[:size]
-
-
 class Phone(Machine):
     """A machine in which the image is already in memory. Use it in a with statement like Machine."""
 
@@ -140,10 +132,8 @@ class Phone(Machine):
 
     def log(self, whole=True):
         try:
-            header = self.memory(LOG, 12)
-            size = min(struct.unpack("<3I", header)[2], LOG_BYTES - 12)
-            if size == LOG_BYTES - 12 or size:
-                self.last = read_log(header, self.memory(LOG + 12, size))
+            data = self.memory(LOG, LOG_BYTES)
+            self.last = unroll(data)[0] if data[:4] == b"DBGC" else b""
         except Stopped:
             pass   # QEMU has ended, and with it the memory
         # A kernel has its own serial port.
