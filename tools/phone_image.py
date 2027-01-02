@@ -11,6 +11,8 @@ is a new folder outside of the repository. It gets boot.img and image.json, whic
 has the firmware of tools/firmware.py with a FAT volume behind it. Every part is read back from the finished image
 before the folder appears. tools/phone.toml has the limits of the boot loader.
 
+entry.img has the same contents for a start from Android, without a boot loader: docs/install.md, package/install.
+
 --synthetic is for made-up layouts. tools/preflight.py refuses such an image. Needs mtools and dtc.
 """
 import argparse
@@ -42,6 +44,9 @@ PAGE, BLOCK = 4096, 2 << 20
 RECORD, MAGIC, VERSION = struct.Struct("<8s2I2Q4I2Q"), b"MDRPHONE", 1
 UEFI_MEMORY = 64 << 20                # PcdSystemMemoryUefiRegionSize
 ARGUMENTS = "-v debug=0x14e"
+# struct MdrEntryHeader in package/install/Entry.h: the start, three addresses and up to 16 segments
+ENTRY, SEGMENT, SEGMENTS = struct.Struct("<8s3Q2I"), struct.Struct("<2Q"), 16
+HANDED = 13 << 20                     # MDR_RECORD_BYTES in package/links/FileMap.h
 ROOT_FOLDER = "EFI/UniXNU"
 
 
@@ -186,6 +191,24 @@ def build(folder, kernel, prelinked, firmware, facts, args=ARGUMENTS, synthetic=
                    "arguments": args, "memory": memory, "dram": layout["dram"], "window": layout["window"]}
 
 
+def entry_header(start, segments, tree=0, record=0):
+    """segments has the place and the length of each one."""
+    header = ENTRY.pack(b"MDRENTR1", start, tree, record, len(segments), 0)
+    return (header + b"".join(SEGMENT.pack(*row) for row in segments)).ljust(ENTRY.size + SEGMENTS * SEGMENT.size, b"\0")
+
+
+def entry(unpacked, report):
+    """The file that mdr-install hands over under Android, from what the boot loader would unpack and the report of the
+    image. The tree goes where the boot loader has it, and the record of Android before it."""
+    memory, own = report["memory"], report["memory"]["firmware_memory"]
+    unpacked = unpacked.ljust(up(len(unpacked)), b"\0")
+    place, tree = memory["image"]["base"], memory["device_tree"]
+    record = tree["base"] - HANDED
+    require(own["base"] + own["size"] <= record, "there is no room for what Android hands over")
+    return entry_header(place, [(place, len(unpacked)), (tree["base"], tree["size"]), (record, HANDED)], tree["base"],
+                        record) + unpacked
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("layout", type=Path)
@@ -207,6 +230,7 @@ def main():
             stage = Path(folder) / "image"
             stage.mkdir()
             (stage / "boot.img").write_bytes(image)
+            (stage / "entry.img").write_bytes(entry(unpack(parse(image).parts["kernel"].data)[1], report))
             (stage / "image.json").write_text(json.dumps(report, indent=2) + "\n", "utf8")
             stage.rename(output)
     except (OSError, ValueError, LookupError, Error, subprocess.CalledProcessError) as error:

@@ -2,6 +2,7 @@
 # Copyright (c) 2027, JohnsonGee
 
 """Images for the phone from a made-up firmware, kernel and layout: what is in them, and when none is made."""
+import contextlib
 from copy import deepcopy
 import gzip
 from hashlib import sha256
@@ -216,6 +217,32 @@ class PhoneImage(unittest.TestCase):
             self.refuse("no firmware range", layout=self.changed(
                 "ranges", "firmware[0]", value={"base": rows["base"] + base, "size": rows["size"] + length}))
 
+    def test_entry(self):
+        """The file for a start from Android has the same image, and nothing in it overlaps."""
+        image, report = self.build()
+        unpacked = unpack(parse(image).parts["kernel"].data)[1]
+        data, memory = phone_image.entry(unpacked, report), report["memory"]
+        magic, start, tree, record, count, zero = phone_image.ENTRY.unpack_from(data)
+        segments = [phone_image.SEGMENT.unpack_from(data, 40 + 16 * i) for i in range(16)]
+        self.assertEqual((magic, start, count, zero), (b"MDRENTR1", phone.LOAD, 3, 0))
+        self.assertEqual(segments[3:], [(0, 0)] * 13)
+        self.assertEqual(data[296:296 + len(unpacked)], unpacked)
+        self.assertEqual(len(data), 296 + segments[0][1])
+        self.assertEqual([place for place, _ in segments[:3]], [start, tree, record])
+        self.assertEqual((tree, segments[1][1]), tuple(memory["device_tree"].values()))
+        self.assertEqual(segments[2][1], 13 << 20)
+        rows = sorted([*segments[:3], tuple(memory["firmware_memory"].values())])
+        for (place, size), (after, _) in zip(rows, rows[1:]):
+            self.assertLessEqual(place + size, after)
+        self.assertTrue(all(value % 4096 == 0 for row in rows for value in row))
+        own = memory["firmware_memory"]
+        for more, fits in ((0, True), (-4096, False)):
+            end = own["base"] + own["size"] + (13 << 20) + more
+            report["memory"] = {**memory, "device_tree": {**memory["device_tree"], "base": end}}
+            with self.subTest(more=more), contextlib.nullcontext() if fits else self.assertRaisesRegex(
+                    ValueError, "no room for what Android"):
+                phone_image.entry(unpacked, report)
+
     def test_arguments(self):
         for args in ("", 'a"b', "a\nb", "a\\b", "x" * 1001, "ä"):
             self.refuse("boot arguments", args=args)
@@ -259,7 +286,7 @@ class PhoneImage(unittest.TestCase):
                 read(content, **options)
 
     def test_command(self):
-        """The folder appears with both files or not at all, and never in the repository."""
+        """The folder appears with all files or not at all, and never in the repository."""
         self.build()   # writes the folder of the layout
         for name, data in (("kernel", self.kernel), ("firmware", self.firmware),
                            ("report", json.dumps(self.report).encode())):
@@ -276,7 +303,7 @@ class PhoneImage(unittest.TestCase):
         self.assertFalse(output.exists())
         done = run(output, "--synthetic")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual({path.name for path in output.iterdir()}, {"boot.img", "image.json"})
+        self.assertEqual({path.name for path in output.iterdir()}, {"boot.img", "entry.img", "image.json"})
         report = json.loads((output / "image.json").read_text("utf8"))
         self.assertEqual(report, json.loads(done.stdout))
         self.assertEqual(report["sha256"], sha256((output / "boot.img").read_bytes()).hexdigest())

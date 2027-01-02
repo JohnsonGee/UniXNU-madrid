@@ -139,6 +139,11 @@ class Damage(unittest.TestCase):
             self.assertEqual(unroll(ring(after, size, text)), (text, False))
         for data in (b"", b"DBG", b"DBGC", ring(1, 2, b"")[:11], ring(40, 40, text, magic=1), text):
             self.assertEqual(unroll(data), (data, True))
+        # /data/vendor/diag/last_kmsg of the stock system
+        time_of_dump = b"=== Dump occured at 2027-01-31 12:00:00 ===                    \n"
+        self.assertEqual(unroll(time_of_dump + ring(40, 100, text)), (text[40:] + text[:40], True))
+        for data in (time_of_dump, time_of_dump + text, text + time_of_dump + ring(40, 40, text)):
+            self.assertEqual(unroll(data), (data, True))
         chance = random.Random(18)
         for _ in range(2000):
             data = ring(chance.choice((chance.randrange(110), chance.randrange(1 << 32))),

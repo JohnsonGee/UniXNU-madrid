@@ -49,7 +49,7 @@ BOARD = [PACKAGE / f"{name}.c" for name in (
     "board/Board", "power/Supply", "power/PowerState", "power/SmmuOwner",
     "links/ChipBus", "links/RadioPort", "links/UsbPort", "links/StorageQueue", "links/StoragePort",
     "links/PartitionTable", "links/StorageDisk", "links/VirtualUfs", "links/HashTree", "links/FileMap",
-    "links/BootRecord", "links/Sha256", "links/CameraCapture", "links/DataTest", "links/Haptic",
+    "links/Sha256", "links/CameraCapture", "links/DataTest", "links/Haptic",
     "touch/Goodix", "touch/TouchStream", "touch/TouchDma", "touch/TouchPower", "touch/TouchService",
     "display/Frames", "display/Swap", "charging/ChargerBus", "charging/SoccpLink", "remote/AdspService",
     "remote/AudioService", "remote/SensorFiles", "remote/SensorReports", "remote/SensorService")]

@@ -6,16 +6,19 @@
 // Registers of the AW86938S, which are not all those of the AW86938 in the public
 // data sheet. The values are the vendor's for this phone. See docs/haptic-hardware.md.
 enum {
-    EVENTS = 0x02, BOOST = 0x06, MODE = 0x08, CONTROL = 0x09, DRIVE = 0x18, EXPECTED = 0x19, BRAKE_GAIN = 0x1c,
-    PULSE = 0x1d, BRAKE_TIME = 0x21, MARGIN = 0x22, MEASURED = 0x27, STATE = 0x3f, SYSTEM = 0x45, DC_LEVEL = 0x4a,
-    DC_TIME = 0x4b, FEEDBACK = 0x4c, VOLTAGE = 0x4d, DETECTION = 0x4e, UNDERVOLTAGE = 0x5b, MEASURED_ANY = 0x85
+    EVENTS = 0x02, BOOST = 0x06, GAIN = 0x07, MODE = 0x08, CONTROL = 0x09, SEQUENCE = 0x0a, REPEAT = 0x12, DRIVE = 0x18,
+    EXPECTED = 0x19, BRAKE_GAIN = 0x1c, PULSE = 0x1d, BRAKE_TIME = 0x21, MARGIN = 0x22, MEASURED = 0x27, BASE = 0x2d,
+    STATE = 0x3f, ADDRESS = 0x40, DATA = 0x42, SYSTEM = 0x45, SAMPLING = 0x46, DC_LEVEL = 0x4a, DC_TIME = 0x4b,
+    FEEDBACK = 0x4c, VOLTAGE = 0x4d, DETECTION = 0x4e, LOW_BATTERY = 0x54, FIRST_LIMIT = 0x55, SECOND_LIMIT = 0x56,
+    UNDERVOLTAGE = 0x5b, MEASURED_ANY = 0x85
 };
 enum {
     GO = 1, STOP = 2,
     TRACK = 0x80,       // follow the resonance of the motor
-    // Square waves, a stop at once and then the brake
-    WAVES = 0x0e, WAVES_MASK = 0x0f,
+    // Mode of playing. AT_ONCE is how it stops, and with 0x10 the converter would switch itself on.
+    MODES = 0x1f, FROM_MEMORY = 0, SQUARE = 2, BRAKE = 4, AT_ONCE = 8,
     FORCE = 0x20,       // into standby
+    OPEN = 0x04,        // the memory, for us
     STANDBY = 0, BRAKING = 11, STATES = 15,
     // Overtemperature, overcurrent, undervoltage, overvoltage and short circuit
     FAULTS = 1 << 1 | 1 << 2 | 1 << 5 | 1 << 6 | 1 << 7,
@@ -26,20 +29,31 @@ enum {
     STOP_MS = 250       // what the vendor waits for the standby
 };
 
-static const struct { uint8_t reg, mask, value; } settings[] = {
-    {BOOST, 0x3f, 0x0f},         // converter off, so the battery drives the motor. 8.5 V if it was on.
-    {MODE, WAVES_MASK, WAVES},
+// The file of the waves: a sum, the address, and from there what goes into the
+// memory. That starts with a version and the first and last address of each wave.
+enum { START = 0x0800, LIMIT = 0x2000, HEAD = 4, VERSION = 1, WAVES_MAX = 127, SAMPLES_MS = 24 };
+
+struct Setting { uint8_t reg, mask, value; };
+static const struct Setting settings[] = {
     {DRIVE, 0x60, 0},            // no measurement instead of a pulse
     {EXPECTED, 0xff, 0},         // from the owner
     {BRAKE_GAIN, 0x0f, 8},
     {BRAKE_TIME, 0xff, 1},       // half waves
     {MARGIN, 0x1f, 15},
+    {SAMPLING, 0x61, 0x01},      // 24 kHz, and the bypass of the gain
     {DC_LEVEL, 0xff, 0xb2},
     {DC_TIME, 0xff, 0x3f},
     {FEEDBACK, 0x77, 0x30},      // no brake between waves
-    {VOLTAGE, 0xf0, 0xb0},       // the same strength whatever the battery has
     {DETECTION, 0x07, 3},
+    // What the converter may take from a low battery: 8.5 V with 4 A, then 5 V with 1.5 A, then half the gain
+    {LOW_BATTERY, 0x70, 0x50},
+    {FIRST_LIMIT, 0xff, 0x7a},
+    {SECOND_LIMIT, 0xff, 0},
     {UNDERVOLTAGE, 0x70, 0x40}};
+// The battery drives the motor in a pulse, with the same strength whatever its
+// voltage. A tap uses the converter with 8.5 V.
+static const struct Setting drives[2][2] = {{{BOOST, 0x3f, 0x0f}, {VOLTAGE, 0xf0, 0xb0}},
+                                           {{BOOST, 0x3f, 0x2f}, {VOLTAGE, 0xf0, 0x30}}};
 
 static bool put(struct MdrHaptic *h, const uint8_t *out, unsigned bytes)
 {
@@ -57,6 +71,15 @@ static bool set(struct MdrHaptic *h, uint8_t reg, uint8_t value)
 {
     const uint8_t out[2] = {reg, value};
     return put(h, out, 2);
+}
+
+// Every setting has to read back, because another revision may not know it. Bits
+// that nobody has explained stay as they are.
+static bool change(struct MdrHaptic *h, uint8_t reg, uint8_t mask, uint8_t value)
+{
+    uint8_t now;
+    return get(h, reg, &now, 1) && set(h, reg, (uint8_t)((now & ~mask) | value)) && get(h, reg, &now, 1) &&
+           (now & mask) == value;
 }
 
 // The reset pin works without the I2C bus.
@@ -89,19 +112,86 @@ bool mdr_haptic_open(struct MdrHaptic *h, const struct MdrChipBusOwner *owner, u
     return true;
 }
 
-// Every setting has to read back, because another revision may not know it. Bits
-// that nobody has explained stay as they are.
+static unsigned word(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
+
+static const uint8_t *wave(const struct MdrHaptic *h, unsigned number) { return h->memory + 1 + 4*(number - 1); }
+
+static uint8_t resonance(const struct MdrHaptic *h) { return (uint8_t)(24000/h->expected_hertz); }
+
+bool mdr_haptic_waves(struct MdrHaptic *h, const uint8_t *file, size_t bytes)
+{
+    if (!h || h->state != MDR_HAPTIC_OFF) return false;
+    h->memory = 0;
+    h->memory_bytes = h->waves = 0;
+    if (!file || bytes < HEAD + 1 + 4 || bytes > HEAD + LIMIT - START || word(file + 2) != START ||
+        file[HEAD] != VERSION) return false;
+    unsigned sum = 0;
+    for (size_t i = 2; i < bytes; ++i) sum += file[i];
+    const uint8_t *const table = file + HEAD + 1;
+    const unsigned first = word(table), end = START + (unsigned)bytes - HEAD;
+    if ((sum & 0xffff) != word(file) || first < START + 1 + 4 || first >= end || (first - START - 1) % 4) return false;
+    const unsigned waves = (first - START - 1)/4;
+    if (waves > WAVES_MAX) return false;
+    for (unsigned i = 0; i < waves; ++i) {
+        const unsigned from = word(table + 4*i), to = word(table + 4*i + 2);
+        if (from < first || to < from || to >= end) return false;
+    }
+    h->memory = file + HEAD;
+    h->memory_bytes = end - START;
+    h->waves = waves;
+    return true;
+}
+
+// The chip forgets its memory without power. The address moves on with each byte
+// of DATA, and the register stays.
+static bool load(struct MdrHaptic *h)
+{
+    if (!h->memory) return true;
+    const struct MdrSupply *const supply = h->bus.supply;
+    const uint8_t low[2] = {BASE + 1, START & 0xff}, address[3] = {ADDRESS, START >> 8, START & 0xff};
+    if (!change(h, SYSTEM, OPEN, OPEN)) return false;
+    supply->sleep_us(supply->context, 1000);
+    if (!change(h, BASE, 0x1f, START >> 8) || !put(h, low, 2)) return false;
+    for (unsigned check = 0; check < 2; ++check) {
+        if (!put(h, address, 3)) return false;
+        for (unsigned at = 0, n; at < h->memory_bytes; at += n) {
+            n = h->memory_bytes - at < MDR_HAPTIC_CHUNK ? h->memory_bytes - at : MDR_HAPTIC_CHUNK;
+            if (check) {
+                if (!get(h, DATA, h->block, n)) return false;
+                for (unsigned i = 0; i < n; ++i) if (h->block[i] != h->memory[at + i]) return false;
+            } else {
+                h->block[0] = DATA;
+                for (unsigned i = 0; i < n; ++i) h->block[1 + i] = h->memory[at + i];
+                if (!put(h, h->block, 1 + n)) return false;
+            }
+        }
+    }
+    return change(h, SYSTEM, OPEN, 0);
+}
+
+// Set up what differs between a tap and another pulse. The mode is written last,
+// so the rest is right if the chip already has it.
+static bool enter(struct MdrHaptic *h, bool tap)
+{
+    const uint8_t mode = tap ? FROM_MEMORY | AT_ONCE | (h->charging ? 0 : BRAKE) : SQUARE | AT_ONCE | BRAKE;
+    const struct Setting *const drive = drives[tap];
+    uint8_t now;
+    if (!get(h, MODE, &now, 1)) return false;
+    return (now & MODES) == mode || (change(h, drive[0].reg, drive[0].mask, drive[0].value) &&
+                                     change(h, drive[1].reg, drive[1].mask, drive[1].value) &&
+                                     change(h, MODE, MODES, mode));
+}
+
 static bool prepare(struct MdrHaptic *h)
 {
     uint8_t value;
     for (unsigned i = 0; i < sizeof(settings)/sizeof(*settings); ++i) {
-        const uint8_t reg = settings[i].reg, mask = settings[i].mask;
-        const uint8_t want = reg == EXPECTED ? (uint8_t)(24000/h->expected_hertz) : settings[i].value;
-        if (!get(h, reg, &value, 1) || !set(h, reg, (uint8_t)((value & ~mask) | want)) || !get(h, reg, &value, 1) ||
-            (value & mask) != want) return false;
+        const struct Setting *const s = &settings[i];
+        if (!change(h, s->reg, s->mask, s->reg == EXPECTED ? resonance(h) : s->value)) return false;
     }
     // Reading the events clears those of the power-up.
-    return get(h, STATE, &value, 1) && (value & STATES) == STANDBY && get(h, EVENTS, &h->events, 1);
+    return enter(h, false) && load(h) && get(h, STATE, &value, 1) && (value & STATES) == STANDBY &&
+           get(h, EVENTS, &h->events, 1);
 }
 
 bool mdr_haptic_on(struct MdrHaptic *h)
@@ -119,29 +209,45 @@ bool mdr_haptic_on(struct MdrHaptic *h)
 bool mdr_haptic_play(struct MdrHaptic *h, const struct MdrHapticPulse *p)
 {
     if (!h || !p || h->state == MDR_HAPTIC_OFF || h->state == MDR_HAPTIC_FAILED || h->count == MDR_HAPTIC_PULSES ||
-        !p->ms || half_waves(h, p->ms) > 2*COUNT_MAX || !p->level || p->level > MDR_HAPTIC_FULL ||
-        p->at_ms > UINT64_MAX/2) return false;
+        !p->level || p->at_ms > UINT64_MAX/2) return false;
+    struct MdrHapticPulse added = *p;
+    if (p->wave) {
+        if (p->ms || p->wave > h->waves || p->level > MDR_HAPTIC_TAP_FULL) return false;
+        const uint8_t *const at = wave(h, p->wave);
+        added.ms = (uint16_t)((word(at + 2) - word(at) + SAMPLES_MS)/SAMPLES_MS);
+    } else if (!p->ms || half_waves(h, p->ms) > 2*COUNT_MAX || p->level > MDR_HAPTIC_FULL) {
+        return false;
+    }
     if (h->count) {
         const struct MdrHapticPulse *last = &h->pulses[h->count - 1];
         if (p->at_ms < last->at_ms + last->ms) return false;
     }
-    h->pulses[h->count++] = *p;
+    h->pulses[h->count++] = added;
     return true;
 }
 
 static bool start(struct MdrHaptic *h, const struct MdrHapticPulse *p, uint64_t now)
 {
-    // A chip that has lost its settings would play whatever its memory holds.
-    uint8_t mode, state;
-    if (!get(h, MODE, &mode, 1) || (mode & WAVES_MASK) != WAVES || !get(h, STATE, &state, 1) ||
-        (state & STATES) != STANDBY) return false;
+    // A chip that has lost its settings would play whatever its memory holds. Its
+    // own resonance is none that we accept.
+    uint8_t expected, state;
+    if (!get(h, EXPECTED, &expected, 1) || expected != resonance(h) || !get(h, STATE, &state, 1) ||
+        (state & STATES) != STANDBY || !enter(h, p->wave) ||
+        !set(h, GAIN, p->wave ? p->level : MDR_HAPTIC_TAP_FULL)) return false;
+    h->forced = false;
+    h->tap = p->wave;
+    if (p->wave) {
+        const uint8_t sequence[3] = {SEQUENCE, p->wave, 0};
+        h->state = MDR_HAPTIC_PLAYING;
+        h->until = now + p->ms + POLL_MS;   // the converter starts first
+        return put(h, sequence, 3) && set(h, REPEAT, 0) && set(h, CONTROL, GO);
+    }
     // A pulse that needs both counters is so long that its start does not matter.
     const unsigned count = half_waves(h, p->ms);
     const bool kick = count <= KICK + COUNT_MAX;
     const unsigned first = !kick ? count/2 : count > KICK ? KICK : 1;
     const unsigned level = kick ? p->level*KICK_LEVEL/MDR_HAPTIC_FULL : p->level;
     const uint8_t pulse[5] = {PULSE, (uint8_t)(TRACK | level), p->level, (uint8_t)first, (uint8_t)(count - first)};
-    h->forced = false;
     // The pulse may have started even if this fails.
     h->state = MDR_HAPTIC_PLAYING;
     h->until = now + duration(h, count);
@@ -151,10 +257,13 @@ static bool start(struct MdrHaptic *h, const struct MdrHapticPulse *p, uint64_t 
 // The motor is still. Only now may another pulse start.
 static bool finish(struct MdrHaptic *h)
 {
-    uint8_t any, wave[2];
-    if (!get(h, EVENTS, &h->events, 1) || !get(h, MEASURED_ANY, &any, 1) || !get(h, MEASURED, wave, 2)) return false;
-    const unsigned ticks = any ? (unsigned)wave[0] << 8 | wave[1] : 0;
-    h->hertz = ticks > 384000/UINT16_MAX ? (uint16_t)(384000/ticks) : 0;
+    uint8_t any, measured[2];
+    if (!get(h, EVENTS, &h->events, 1)) return false;
+    if (!h->tap) {
+        if (!get(h, MEASURED_ANY, &any, 1) || !get(h, MEASURED, measured, 2)) return false;
+        const unsigned ticks = any ? word(measured) : 0;
+        h->hertz = ticks > 384000/UINT16_MAX ? (uint16_t)(384000/ticks) : 0;
+    }
     h->state = MDR_HAPTIC_READY;
     return !(h->events & FAULTS);
 }

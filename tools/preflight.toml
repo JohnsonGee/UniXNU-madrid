@@ -33,11 +33,15 @@ sha256 = ""
 partition_bytes = ""          # fastboot getvar partition-size:boot_a, or boot_b for slot _b
 
 [recovery]
-fastboot_keys = ""            # true after the keys for fastboot were tried on this phone and the computer saw it
+# true once you know both ways into fastboot, see docs/first-boot.md: adb reboot bootloader, and volume down from a phone
+# that is switched off. Do not try the keys on a phone in daily use. Held too long, they force a restart.
+fastboot_keys = ""
 package = ""                  # File with the complete stock firmware of the same release
 package_sha256 = ""
 package_release = ""
 
 [exit]
-forced_restart = ""           # true after a forced restart with the keys was tried on this phone
+# true once it is known how this phone starts again if the test stops. Do not try the keys on a phone in daily use:
+# on 2027-01-02 that cut all power and the screen stayed black for a long time. See docs/first-boot.md.
+forced_restart = ""
 minutes = ""                  # After this time without a new line of output the test ends, 1 to 30
