@@ -92,7 +92,7 @@ iOS 装在 Android 数据分区的一个大文件里。分区表不变，Android
 
 - **用完就恢复。** 回到 Android 后，工具先把原厂 recovery 写回去。增量更新会[核对当前槽位各分区的原始内容](https://android.googlesource.com/platform/system/update_engine/+/refs/heads/android17-release/payload_consumer/partition_writer.cc)，改过的分区会使更新失败；恢复之后，更新不受 iOS 影响，平时的 recovery 也是原厂的。
 - **只进入一次。** 切换时只设置“重启到 recovery”的重启原因，[高通公开的引导程序](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/blob/2359bbec15c56101bb265d424c0efc55f838da30/QcomModulePkg/Application/LinuxLoader/LinuxLoader.c)读取后会清除它，下次启动就是 Android。不能用 `reboot recovery`：它还会把命令写进 `misc`，在命令清除之前，每次启动都进 recovery。
-- **镜像不能出错。** 在同一份引导程序里，[镜像加载失败](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/blob/2359bbec15c56101bb265d424c0efc55f838da30/QcomModulePkg/Library/avb/VerifiedBoot.c)会把当前槽位标为不可启动；另一个槽位也不能启动时，手机停在 fastboot，要用电脑恢复。自带内核的 recovery 如果用第 3 版或更新的镜像头，就会这样失败，因为它不加载 `vendor_boot`。所以镜像格式要先在测试机上证明，每次写入后都要读回核对。
+- **镜像不能出错。** 在同一份引导程序里，[镜像加载失败](https://git.codelinaro.org/clo/la/abl/tianocore/edk2/-/blob/2359bbec15c56101bb265d424c0efc55f838da30/QcomModulePkg/Library/avb/VerifiedBoot.c)会把当前槽位标为不可启动；另一个槽位也不能启动时，手机停在 fastboot，要用电脑恢复。自带内核的 recovery 如果用第 3 版或更新的镜像头，就会这样失败，因为它不加载 `vendor_boot`。现有的[临时启动镜像](phone-image.md)是第 4 版头，不能直接写进 `recovery`。所以镜像格式要先在测试机上证明，每次写入后都要读回核对。
 
 小米 18 Pro Max 的引导程序不一定与公开源码相同。
 
