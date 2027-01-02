@@ -38,7 +38,7 @@
 | 双系统安装 | [设计已定](docs/install.md)：iOS 装在数据分区的一个大文件里，不改分区表；在虚拟机里核对过文件位置，[安装前检查](docs/install.md#安装前检查i11)、[建立和核对文件的工具](docs/install.md#android-一侧的工具i16)和启动一侧的[核对代码](docs/storage.md#切换凭据s53)已写好 | 写入系统，模拟安装中断 |
 | 显示 | 两屏的供电、[模式表和帧缓冲检查](docs/display.md)，一屏出错不影响另一屏；[通过显示协处理器开关屏和送帧的驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/display.md)，只在模拟器里验证 | 接上面板数据和供电，在真机上点亮（D1） |
 | 音频、传感器 | [音频处理器 ADSP 的启停、崩溃重启和服务重连](docs/adsp.md)，只在模拟器里验证 | 播放和录音（A2.1），传感器（A3.1） |
-| 基带、Wi-Fi、蓝牙 | 只有供电 | 见[任务清单](docs/roadmap.md) |
+| 基带、Wi-Fi、蓝牙 | 只有供电；固件都在[官方包](docs/vendor-parts.md)里找到了 | 见[任务清单](docs/roadmap.md) |
 | 内核和启动镜像 | [arm64e DEVELOPMENT 内核已链接](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53182488334/job/164689181279)，包含两个板级库和四个 IOKit 目标文件；62 个板级符号齐全；[预链接后在 QEMU 中启动](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)，匹配到板级服务，再[启动 `launchd`](docs/system-volume.md)；[能离线生成启动镜像](docs/phone-image.md)，已用手机的内存读数生成一份，在 QEMU 里按同样的内存段启动 | 在手机上临时启动（B4、B5） |
 
 **从哪里开始贡献：** [部署与功能清单](docs/roadmap.md)按阶段列出前置任务、负责仓库、验证环境和验收标准。先搜「可接」，再[查找已有 Issue](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen) 或[认领任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。

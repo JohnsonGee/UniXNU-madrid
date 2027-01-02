@@ -16,6 +16,8 @@
 | 图形、显示 | T1.2 双屏触控到虚拟画面，G1.1 GPU 接入模型 | [双屏显示](display.md) · [Adreno 驱动](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/gpu.md) |
 | 处理器通信 | A2.1 AudioReach 播放和录音路由，A3.1 传感器发现与 HID 报告 | [ADSP 服务](adsp.md) · [SoC 通信接口](https://github.com/JohnsonGee/UniXNU-sm8975-common/blob/main/docs/kits/remote.md) · 在 SoC 仓库运行 `python3 tools/check.py adsp qrtr` |
 
+动手前先看两份清单：[官方包里有什么，每个部件怎么用](vendor-parts.md)写明固件、参数从哪里取，驱动走哪条路；[要在手机上做的事](phone-tasks.md)列出只能由机主读取或同意的项目，以及等它们的任务。
+
 先[搜任务编号](https://github.com/JohnsonGee/UniXNU-madrid/issues?q=is%3Aissue+is%3Aopen)，已有 Issue 就在下面协调；否则[认领一项任务](https://github.com/JohnsonGee/UniXNU-madrid/issues/new?template=task.yml)。可以只接一个测试用例、一种传感器或一颗相机。在 Issue 写清范围和验收方法，PR 关联 Issue。详见[贡献指南](../CONTRIBUTING.md)。
 
 ## 开发顺序

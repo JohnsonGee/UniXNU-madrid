@@ -111,6 +111,8 @@ python3 tools/camera_power.py /path/to/camera-modules
 
 ## 等待真机确认
 
+怎样读、哪些要等我们的系统启动，见[手机任务清单](phone-tasks.md)。
+
 - APPS SMMU 开机后的状态
 - AOP 生成的资源表，以及 MX 和 CX 的最低档位
 - 固件预置的频率

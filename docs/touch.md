@@ -89,7 +89,7 @@ python3 tools/touch_replay.py tests/fixtures/touch-90.json --frames
 python3 tools/touch_capture.py --targets tests/fixtures/android-taps.json --input tests/fixtures/android-taps.txt
 ```
 
-输入是 `getevent` 的输出，要求一根手指依次点四个角区和中心。结果不含时间、设备名称和压力。安卓可能已经旋转过坐标，所以它**不能**用来判断控制器的方向。
+输入是 `getevent` 的输出，要求一根手指依次点四个角区和中心。结果不含时间、设备名称和压力。安卓的坐标由小米的程序从原始数据算出，[不是控制器给的](vendor-parts.md#触控)，所以它**不能**用来判断控制器的方向和边缘。
 
 `--collect` 可以直接从连接的手机读取，只支持主屏，还没有在真机上试过。它只用普通 ADB 权限，不注入触摸，读到五次点按就结束。开始前请打开一个没有隐私内容的画面。
 
@@ -103,6 +103,7 @@ python3 tools/check.py touch touch_protocol touch_replay touch_capture digitizer
 
 ## 等待真机确认
 
+- 控制器上电后默认用哪种坐标方式。原厂驱动用命令 `0x90` 开关原始数据，`0x91` 开关坐标，本仓库还没有发送它们，见[两种工作方式](vendor-parts.md#触控)
 - 两个 SPI 引擎是否允许 FIFO，是否已经装好固件
 - 邮箱地址、传感器编号和背屏方向
 - 屏幕最边缘的坐标。目前把等于网格长度的值当作最后一个像素
