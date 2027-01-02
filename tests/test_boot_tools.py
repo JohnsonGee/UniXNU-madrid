@@ -286,7 +286,8 @@ class Workflow(unittest.TestCase):
             need = used(*names)
             absent = need.keys() - SYSTEM - set().union(*(have[folder] for folder in folders))
             self.assertFalse({name: f"{need[name]}.py" for name in absent}, names)
-        self.assertEqual(scripts, ["firmware", "test_kernel_boot", "test_virtual_board", "kernel_boot"])
+        self.assertEqual(scripts, ["firmware", "test_kernel_boot", "test_virtual_board", "kernel_boot", "system_disk",
+                                   "kernel_boot"])
         # The reader of the code finds each way in which they are named.
         self.assertLessEqual({"lld-link", "llvm-lib", "llvm-rc", "make"}, used("firmware").keys())
         self.assertLessEqual({"qemu-system-aarch64", "mformat", "mcopy", "dtc"}, used("kernel_boot").keys())

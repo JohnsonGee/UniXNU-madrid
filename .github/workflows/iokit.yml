@@ -131,6 +131,32 @@ jobs:
           export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
           python3 tools/kernel_boot.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
             --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd"
+      # macOS makes the volume, so this needs no system image of Apple. The second disk has one wrong byte in the list
+      # of partitions.
+      - name: Mount a made-up system volume in QEMU, and refuse a damaged disk (S4.1)
+        timeout-minutes: 20
+        run: |
+          export PATH="$RUNNER_TEMP/boot-tools/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          mkfile -n 64m volume.img
+          DEVICE="$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount volume.img | awk 'NR == 1 {print $1}')"
+          newfs_apfs -v Madrid "$DEVICE"
+          hdiutil detach "$DEVICE"
+          cd "$GITHUB_WORKSPACE"
+          python3 tools/system_disk.py "$RUNNER_TEMP/system.img" ios_system="$RUNNER_TEMP/volume.img" | tee "$RUNNER_TEMP/disk.txt"
+          ROOT="$(awk '$1 == "volume" {print $2}' "$RUNNER_TEMP/disk.txt")"
+          start() {
+            python3 tools/kernel_boot.py build/unixnu/madrid/ios-27.0.1-24A446-v57ap/madrid/kernel/kernel.macho \
+              --report "$RUNNER_TEMP/k4/report.json" --firmware "$RUNNER_TEMP/uefi/MADRID_QEMU.fd" \
+              --disk "$RUNNER_TEMP/system.img" --root "$ROOT" --settle 90
+          }
+          start
+          printf '\001' | dd of="$RUNNER_TEMP/system.img" bs=1 seek=8240 conv=notrunc
+          STATUS=0
+          start > "$RUNNER_TEMP/damaged.log" || STATUS=$?
+          cat "$RUNNER_TEMP/damaged.log"
+          test "$STATUS" = 1
+          grep "^K5: failed: .*no disk was published" "$RUNNER_TEMP/damaged.log"
       - name: Delete the kernels and the Apple files
         if: always()
         run: |

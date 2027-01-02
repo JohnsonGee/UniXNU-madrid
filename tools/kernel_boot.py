@@ -2,13 +2,17 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2027, JohnsonGee
 
-"""Start a prelinked kernel in QEMU and decide whether it got to MdrPeripherals (K5).
+"""Start a prelinked kernel in QEMU and decide whether it got to MdrPeripherals (K5), or mounted its root (S4.1).
 
 usage: kernel_boot.py KERNEL --report FILE [--firmware FILE] [--seconds N] [--settle N] [--args LINE]
+                      [--disk FILE --root UUID]
 
 FILE is what tools/prelink_check.py printed about KERNEL. The kernel gets the virtual board of docs/virtual-board.md.
 The tool prints the log of the serial port without identifiers and then its verdict. It copies the kernel only to a
 temporary folder. Needs qemu-system-aarch64, mtools and dtc.
+
+With --disk and --root the kernel has to mount that volume read-only, too. docs/system-volume.md says how to make the
+disk. XNU then refuses a volume that is not sealed, so this panic is the expected end.
 
 Exit status: 0 passed, 1 the boot failed, 2 wrong arguments, 3 nothing was started, 4 the time was over.
 """
@@ -23,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from uuid import UUID
 
 import boot_layout
 from board import windows
@@ -56,7 +61,12 @@ NEEDED = {"com.apple.driver.AppleMobileFileIntegrity": "amfi-only-platform-code"
           "com.apple.security.AppleImage4": "crypto-hash-method",
           "com.apple.kernel": "kernel-ctrr-to-be-enabled"}
 DRIVER = "MdrPeripherals: no touch controller is confirmed"
+UNSEALED = "rootvp not authenticated after mounting"
+DAMAGE = re.compile(r"\w+ corruption detected .*")
 PLACED = re.compile(r"DARWINBOOT: ARM64 va=0x([0-9A-Fa-f]+) pa=0x([0-9A-Fa-f]+) .*owned=0x([0-9A-Fa-f]+)")
+# How UniXNU names the volume that becomes the root, as IOFindBSDRoot of XNU reads it
+MATCHING = ("<dict><key>IOProviderClass</key><string>IOMedia</string><key>IOPropertyMatch</key><dict><key>UUID</key>"
+            "<string>{}</string></dict></dict>\0")
 CONFIG = """version = 1
 [boot]
 timeout = 1
@@ -90,7 +100,7 @@ def encode(nodes, path="/"):
                 [encode(nodes, below) for below in nodes if below != "/" and below.rpartition("/")[0] == above])
 
 
-def adt(source=VIRT, window=WINDOW):
+def adt(source=VIRT, window=WINDOW, volume=None):
     """The kernel.macho.adt of the virtual board, with what UniXNU does not write.
 
     XNU finds a node only by AAPL,phandle. Without it an interrupt has no controller, which ends in a null pointer
@@ -103,6 +113,8 @@ def adt(source=VIRT, window=WINDOW):
             properties["AAPL,phandle"] = properties["phandle"]
     nodes["/defaults"]["serial-device"] = nodes["/arm-io/uart0"]["phandle"]
     nodes["/defaults"]["vmm-present"] = (1).to_bytes(4, "little")
+    if volume:
+        nodes["/chosen"]["root-matching"] = MATCHING.format(str(volume).upper()).encode()
     return encode(nodes)
 
 
@@ -178,14 +190,37 @@ def latest(size, base):
     return (end + BLOCK - 1) // BLOCK * BLOCK + base % BLOCK
 
 
-def judge(lines, base):
+def mounted(lines, root):
+    """What is missing until the volume root is mounted read-only, or None. Each line comes after the one before."""
+    device = r"disk\d+s\d+"
+    steps = [("no disk was published", r"MdrVirtualStorage: published \S+, .* read-only$"),
+             ("no volume was selected", r"Got boot device = IOService:/.*/MdrBlockDevice/.*/AppleAPFSContainer/"),
+             ("the volume got no device", rf"BSD root: ({device}),"),
+             ("the volume was not mounted read-only",
+              rf"handle_mount:\d+: {{}} vol-uuid: {root} .*\bflags: 0x[0-9a-f]*[13579bdf];"),
+             ("the mount did not finish", r" {} mount-complete volume ")]
+    rest = iter(lines)
+    for missing, pattern in steps:
+        found = next(filter(None, (re.search(pattern.replace("{}", device), line, re.I) for line in rest)), None)
+        if not found:
+            return missing
+        device = found[1] if found.re.groups else device
+    return None
+
+
+def judge(lines, base, root=None):
     """The exit status and its reason. Before the time is over, LATE means that nothing is decided yet."""
     found = boots(lines)
     if not found:
         return LATE, "the firmware wrote nothing"
     boot = found[0]
-    if boot.failure:
-        return FAILED, f"{boot.failure} (after the stage {boot.stage})"
+    driver = boot.kernel and any(DRIVER in line for line in lines)
+    missing = mounted(lines, root) if root else None
+    if root and (damage := next(filter(None, map(DAMAGE.search, lines)), None)):
+        # APFS can go on with an older state of the volume.
+        return FAILED, damage[0]
+    if boot.failure and not (root and driver and not missing and UNSEALED in boot.failure):
+        return FAILED, f"{boot.failure} (after the stage {boot.stage}{missing and ', ' + missing or ''})"
     if len(found) > 1:
         return FAILED, f"it started again after the stage {boot.stage}"
     if not boot.kernel and (crash := next(filter(None, map(CRASH.search, lines)), None)):
@@ -197,12 +232,17 @@ def judge(lines, base):
             check_window(pa, size)
         except ValueError as error:
             return FAILED, str(error)
-    if boot.kernel and any(DRIVER in line for line in lines):
+    if driver and missing:
+        return LATE, missing
+    if driver and root:
+        return PASSED, "XNU mounted the volume read-only" + (", and refused it because it is not sealed"
+                                                             if boot.failure else "")
+    if driver:
         return PASSED, "XNU started MdrPeripherals, which found no confirmed touch controller and stopped"
-    missing = {"kernel": "XNU started, but MdrPeripherals wrote nothing",
-               "board": "a driver of this port wrote something else than expected",
-               "handoff": "DarwinBoot started the kernel, but XNU wrote nothing"}
-    return LATE, missing.get(boot.stage, "the kernel was not started") + f" (stage {boot.stage})"
+    names = {"kernel": "XNU started, but MdrPeripherals wrote nothing",
+             "board": "a driver of this port wrote something else than expected",
+             "handoff": "DarwinBoot started the kernel, but XNU wrote nothing"}
+    return LATE, names.get(boot.stage, "the kernel was not started") + f" (stage {boot.stage})"
 
 
 def rest(machine, quiet=3, longest=30):
@@ -216,7 +256,7 @@ def rest(machine, quiet=3, longest=30):
     return clean(machine.serial.read_bytes()[:LARGEST])
 
 
-def watch(machine, base, seconds, settle):
+def watch(machine, base, seconds, settle, root=None):
     """Collect the log until the boot failed, the time is over, or nothing went wrong for a while after the driver."""
     start, passed = time.monotonic(), None
     while True:
@@ -225,12 +265,12 @@ def watch(machine, base, seconds, settle):
         if len(data) > LARGEST:
             return clean(data[:LARGEST]), (FAILED, f"the log has more than {LARGEST >> 20} MiB")
         lines = clean(data if ended else complete(data))
-        status, reason = judge(lines, base)
+        status, reason = judge(lines, base, root)
         now = time.monotonic()
         if ended and status != FAILED:
             machine.reader.join()
             return lines, (FAILED, f"the machine ended, {machine.reason or 'without a reason'}. Before: {reason}")
-        if status == FAILED:
+        if status == FAILED or any(UNSEALED in line for line in lines):
             return rest(machine), (status, reason)
         if status == PASSED:
             passed = passed or now
@@ -241,23 +281,23 @@ def watch(machine, base, seconds, settle):
         time.sleep(0.5)
 
 
-def start(data, tree, firmware, base, args, seconds, settle):
+def start(data, tree, firmware, base, args, seconds, settle, drive=None, root=None):
     with tempfile.TemporaryDirectory(prefix="k5.") as scratch:
         folder = Path(scratch)
-        root = folder / "payload/EFI/UniXNU"
-        (root / "Payloads").mkdir(parents=True)
-        (root / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
-        (root / "Payloads/kernel.macho").write_bytes(data)
-        (root / "Payloads/kernel.macho.adt").write_bytes(tree)
+        esp = folder / "payload/EFI/UniXNU"
+        (esp / "Payloads").mkdir(parents=True)
+        (esp / "unixnu.toml").write_text(CONFIG.format(args=args), "ascii")
+        (esp / "Payloads/kernel.macho").write_bytes(data)
+        (esp / "Payloads/kernel.macho.adt").write_bytes(tree)
         disk = volume(folder / "payload", folder / "payload.img", mebibytes(len(data) + len(tree)))
         check_window(latest(disk.stat().st_size, base), WINDOW)
-        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC) as machine:
+        with Machine(firmware, initrd=disk, cpu=cpu(tree), gic=GIC, disk=drive) as machine:
             check_clock(machine, tree)
             release = machine.ask("query-version")["qemu"]
             print(f"K5: QEMU {release['major']}.{release['minor']}.{release['micro']}, firmware",
                   sha256(firmware.read_bytes()).hexdigest(), flush=True)
             print(f"K5: kernel {sha256(data).hexdigest()}, {len(data)} bytes, arguments {args}", flush=True)
-            return watch(machine, base, seconds, settle)
+            return watch(machine, base, seconds, settle, root)
 
 
 def main():
@@ -267,10 +307,14 @@ def main():
     parser.add_argument("--firmware", type=Path, default=FIRMWARE, help="the image of tools/firmware.py")
     parser.add_argument("--seconds", type=float, default=600, help="time until the line of the driver")
     parser.add_argument("--settle", type=float, default=SETTLE, help="time without a panic after that line")
+    parser.add_argument("--disk", type=Path, help="a disk of tools/system_disk.py, which the machine can only read")
+    parser.add_argument("--root", type=UUID, help="the UUID of the volume on it that has to become the root")
     parser.add_argument("--args", default=ARGUMENTS, help="boot arguments, by default %(default)s")
     options = parser.parse_args()
     if options.seconds <= 0 or options.settle < 0:
         parser.error("--seconds and --settle need a time")
+    if (options.disk is None) != (options.root is None):
+        parser.error("--disk and --root need each other")
     if not re.fullmatch(r"[ !#-\[\]-~]{1,1000}", options.args) or "serial=3" not in options.args.split():
         parser.error("--args takes up to 1000 plain characters and needs serial=3, or there is no log")
     try:
@@ -278,9 +322,10 @@ def main():
             require(shutil.which(name), f"{name} is not in PATH")
         require(options.firmware.is_file(), f"{options.firmware} is missing, run tools/firmware.py")
         check_phone()
-        data, tree = options.kernel.read_bytes(), adt()
+        data, tree = options.kernel.read_bytes(), adt(volume=options.root)
         base = check_kernel(data, json.loads(options.report.read_text("utf8")), tree)
-        lines, verdict = start(data, tree, options.firmware, base, options.args, options.seconds, options.settle)
+        lines, verdict = start(data, tree, options.firmware, base, options.args, options.seconds, options.settle,
+                               options.disk, options.root)
     except (OSError, ValueError, Error, Stopped, subprocess.CalledProcessError) as error:
         print(f"K5: not started: {error}\n{getattr(error, 'stderr', None) or ''}".strip())
         return NOT_STARTED

@@ -70,8 +70,9 @@ def volume(folder, image, mebibytes=8):
     return image
 
 
-def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cpu="cortex-a72", gic=None):
-    """The virtual machine. screen is a size for a screen like the one of the phone, or None for a plain framebuffer."""
+def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cpu="cortex-a72", gic=None, disk=None):
+    """The virtual machine. screen is a size for a screen like the one of the phone, or None for a plain framebuffer.
+    disk is the file of a UFS unit that the machine can only read."""
     found = shutil.which("qemu-system-aarch64")
     if not found:
         raise FileNotFoundError("qemu-system-aarch64 is not in PATH")
@@ -82,7 +83,14 @@ def command(firmware, initrd=None, tree=None, screen=None, memory=MEMORY_MIB, cp
     return [found, "-M", board, "-cpu", cpu, "-m", str(memory), "-nodefaults", "-no-reboot", "-nic", "none",
             "-global", "virtio-mmio.force-legacy=false", *graphics, "-device", "virtio-keyboard-device",
             *(["-kernel", str(firmware)] if firmware is not None else []), *(["-initrd", str(initrd)] if initrd else []),
-            *(["-dtb", str(tree)] if tree else [])]
+            *(["-dtb", str(tree)] if tree else []), *(storage(disk) if disk else [])]
+
+
+def storage(disk):
+    """The UFS controller of QEMU as PCI function 00:01.0 with one unit."""
+    file, form = str(disk).replace(",", ",,"), "qcow2" if str(disk).endswith(".qcow2") else "raw"
+    return ["-drive", f"if=none,id=disk,format={form},readonly=on,file={file}", "-device", "ufs,id=ufs,addr=1",
+            "-device", "ufs-lu,bus=ufs,drive=disk,lun=0"]
 
 
 def complete(data):

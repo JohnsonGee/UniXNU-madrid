@@ -37,11 +37,14 @@ MACHINE = {
     "timer": [(1, 13, 4), (1, 14, 4), (1, 11, 4), (1, 10, 4)],
     "serial": [(0x9000000, 0x1000)], "serial interrupt": [(0, 1, 4)],
     "serial clocks": [("uartclk", 24000000), ("apb_pclk", 24000000)]}
+# The UFS controller that tools/kernel_boot.py adds as PCI function 00:01.0: its configuration, and a place for its
+# registers, of which QEMU takes the first 0x2000 bytes.
+STORAGE = [(0x4010008000, 0x1000), (0x10000000, 0x4000)]
 # The registers of QEMU that change something when they are read or written, from the GIC to the last virtio device
 DEVICES = (0x8000000, 0xa004000)
 # Everything that may be in the tree. Any other name is a device that this board does not have.
 KNOWN = {"xiaomi,madrid", "unixnu,madrid-virtual", "arm,armv8", "arm,psci-1.0", "arm,armv8-timer", "fixed-clock",
-         "arm,gic-v3", "arm,pl011", "arm,primecell", "xiaomi,madrid-peripherals"}
+         "arm,gic-v3", "arm,pl011", "arm,primecell", "xiaomi,madrid-peripherals", "unixnu,madrid-virtual-storage"}
 HEADERS = ("IOKit/IOBufferMemoryDescriptor.h", "IOKit/IODeviceTreeSupport.h", "IOKit/IOLib.h", "IOKit/IOService.h",
            "IOKit/IOTimerEventSource.h", "IOKit/IOWorkLoop.h", "kern/clock.h", "libkern/c++/OSData.h")
 # "./unixnu fetch" puts the source here. It is only read.
@@ -120,7 +123,8 @@ def check(tree, phone):
             require(hit is None, f"{path}: {base:#x} belongs to the phone, {hit}")
     exported = {node.strings("unixnu,adt-name")[0]: node for node in tree.nodes.values()
                 if "unixnu,adt-name" in node.properties}
-    require(exported.keys() == {"intc", "uart0", "madrid-peripherals"}, f"exports {sorted(exported)}")
+    require(exported.keys() == {"intc", "uart0", "virtual-storage", "madrid-peripherals"}, f"exports {sorted(exported)}")
+    require(registers(exported["virtual-storage"]) == STORAGE, "the storage of QEMU")
     here, there = tree["/peripherals"], phone["/peripherals"]
     require(here.enabled() and {**here.properties, "status": b"disabled\0"} == there.properties,
             "/peripherals differs from dts/madrid.dts")
@@ -252,7 +256,10 @@ class VirtualBoard(unittest.TestCase):
                 ("serial interrupt: QEMU has", "<0 1 4>", "<0 2 4>"),
                 ("interrupts", "        interrupts = <0 1 4>;\n", ""),
                 ("serial clocks", "        clocks = <&clk24mhz>, <&clk24mhz>;\n", ""),
-                ("serial clocks: QEMU has", "<24000000>", "<19200000>")):
+                ("serial clocks: QEMU has", "<24000000>", "<19200000>"),
+                ("the storage of QEMU", "<0x40 0x10008000 0 0x1000>", "<0x40 0x10010000 0 0x1000>"),
+                ("the storage of QEMU", "<0 0x10000000 0 0x4000>", "<0 0x10000000 0 0x2000>"),
+                ("belongs to the phone", "<0 0x10000000 0 0x4000>", "<0 0x1d84000 0 0x4000>")):
             with self.subTest(message, edit=edit), self.assertRaisesRegex((ValueError, Error), message):
                 check(self.changed(edit), self.phone)
 
@@ -284,7 +291,7 @@ class VirtualBoard(unittest.TestCase):
         self.assertEqual(nodes["/defaults"]["vmm-present"], struct.pack("<I", 1))
         self.assertEqual(nodes["/chosen"]["darwinboot-memory-size"], struct.pack("<Q", WINDOW))
         self.assertEqual({path for path in nodes if path.startswith("/arm-io/")},
-                         {"/arm-io/intc", "/arm-io/uart0", "/arm-io/madrid-peripherals"})
+                         {"/arm-io/intc", "/arm-io/uart0", "/arm-io/virtual-storage", "/arm-io/madrid-peripherals"})
         self.assertEqual(map_gic(nodes), MACHINE["gic registers"])
         self.assertEqual(nodes["/arm-io/madrid-peripherals"],
                          {"name": b"madrid-peripherals\0", "compatible": b"xiaomi,madrid-peripherals\0"})
@@ -354,9 +361,12 @@ class VirtualBoard(unittest.TestCase):
                 if row.get("IOClass", "").startswith("Mdr")]
         for row in mine:
             # Without a name the battery would start on any node and read registers.
-            name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger"}[row["IOClass"]]
+            name = {"MdrPeripherals": "madrid-peripherals", "MdrBattery": "madrid-charger",
+                    "MdrVirtualStorage": "virtual-storage"}[row["IOClass"]]
             self.assertEqual((row["IOProviderClass"], row.get("IONameMatch")), ("IOPlatformDevice", name))
-        self.assertEqual([row["IOClass"] for row in mine], ["MdrPeripherals"])
+        self.assertEqual([row["IOClass"] for row in mine], ["MdrPeripherals", "MdrVirtualStorage"])
+        self.assertEqual(matches(virtual(), "virtual-storage"), ["/arm-io/virtual-storage"])
+        self.assertEqual(matches(self.published(charger="okay", peripherals="okay"), "virtual-storage"), [])
         name = mine[0]["IONameMatch"]
         self.assertEqual(matches(virtual(), name), ["/arm-io/madrid-peripherals"])
         self.assertEqual(matches(self.published(), name), [])
@@ -368,8 +378,8 @@ class VirtualBoard(unittest.TestCase):
         rows = patches()
         mine = [path for path in rows if not path.is_relative_to(UNIXNU)]
         self.assertEqual([path.name for path in mine], [
-            "madrid-peripherals-personality.patch", "pl011-serial-console.patch", "kernel-stack-shift.patch",
-            "image4-without-monitor.patch"])
+            "madrid-peripherals-personality.patch", "virtual-storage-personality.patch", "pl011-serial-console.patch",
+            "kernel-stack-shift.patch", "image4-without-monitor.patch"])
         self.assertEqual(rows[-len(mine):], mine)
         before = [line[1:] for line in mine[0].read_text("utf8").splitlines() if re.match(r'[ -]\s*"', line)]
         after = [line[1:] for line in (UNIXNU / "patches/xnu-12377/armvirt-platform-personality.patch").read_text(
@@ -498,8 +508,8 @@ class Xnu(unittest.TestCase):
     def test_kernel_table(self):
         table = (self.tree / "iokit/KernelConfigTables.cpp").read_text("utf8")
         rows = personalities(re.sub("^", " ", table, flags=re.M))
-        self.assertEqual([row["IOClass"] for row in rows][:5],
-                         ["ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "IOPanicPlatform"])
+        self.assertEqual([row["IOClass"] for row in rows][:6], [
+            "ArmCpu", "ArmVirtPlatform", "ArmDTPlatform", "MdrPeripherals", "MdrVirtualStorage", "IOPanicPlatform"])
 
     def test_start(self):
         """What the command relies on: the names of a boot argument and a property, and the wait for a disk."""

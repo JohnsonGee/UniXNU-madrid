@@ -4,13 +4,16 @@ K4 把 K2 的原生内核和 V57AP 的系统组件合成一个 `MH_FILESET`。[p
 
 **K4 已在 macOS 上通过。** 2027-01-02 的[正式运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53222433622/job/164816057511)（`2a3a5c0`，`macos-26-intel`）没有缺口，生成 93,814,784 字节的镜像，SHA-256 `14ee5661…`，加载跨度相同，比 `loader_span` 的上限少约 164 MiB。同一份镜像随后在 [QEMU](virtual-board.md) 中启动。在 Linux 上编译的内核[也通过了](linux-kernel.md#k2-到-k5-的结果)。
 
+后来为[挂载系统卷](system-volume.md)加入了 `IOStorageFamily`、`apfs` 和 `AppleEffaceableStorage`。这份镜像目前只在 Linux 上做过，也通过了。
+
 之前的两次正式运行没有通过：第一次没有[配对表](#配对表)，因 15 个地址没有对应项而停止；[第二次](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53216022218/job/164795516132)因为表里有一项写错而停止，现已[改正](#改正的自动配对)。组件的选择依据见[核对结果](#v57ap-核对结果)。
 
 ## 本地运行
 
 ```sh
 python3 tools/prelink_check.py /path/to/kernel/kernel.macho \
-  --root com.apple.iokit.IOHIDFamily --root '!com.apple.driver.ApplePMGR' \
+  --root com.apple.iokit.IOHIDFamily --root com.apple.iokit.IOStorageFamily --root com.apple.filesystems.apfs \
+  --root '!com.apple.driver.ApplePMGR' --root '!com.apple.driver.AppleARMWatchdogTimer' \
   --pairs scripts/prelink_pairs.json \
   --max-span 503234560 "QEMU 虚拟板，512 MiB 窗口，没有其他随附文件" \
   --kernelcache-sha256 349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3 \
@@ -128,16 +131,20 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ## 组件选择
 
-`roots` 写 `com.apple.iokit.IOHIDFamily`，并用 `!com.apple.driver.ApplePMGR` 去掉一项。发射器按 `OSBundleLibraries` 带入其余依赖，共 15 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 8 个有代码的组件。
+`roots` 写 `IOHIDFamily`、`IOStorageFamily` 和 `apfs`，并用 `!` 去掉 `ApplePMGR` 和 `AppleARMWatchdogTimer`。发射器按 `OSBundleLibraries` 带入其余依赖，共 18 项：7 个 KPI（`bsd`、`dsep`、`iokit`、`libkern`、`mach`、`private`、`unsupported`）和 11 个有代码的组件。
 
 | 组件（省略 `com.apple.`） | 为什么在内 |
 | --- | --- |
 | `iokit.IOHIDFamily` | 内核里的 51 个跳板指向它，`MdrDigitizer` 也在启动时按名称加载它 |
+| `iokit.IOStorageFamily` | [块设备](storage.md#只读磁盘s2)的父类在里面，它的匹配条件把块设备变成 `IOMedia` |
+| `filesystems.apfs` | 系统卷的文件系统。它的匹配条件接受没有分区表的整块 `IOMedia` |
+| `driver.AppleEffaceableStorage` | `apfs` 的依赖，只提供类和符号 |
 | `driver.AppleMobileFileIntegrity` | IOHIDFamily 的依赖。V57AP 内核缺少 AMFI 接口时会 panic |
 | `kext.CoreTrust`、`security.AppleImage4`、`security.Image4` | AMFI 的依赖。它们在模块入口登记接口，不需要匹配条件 |
 | `kec.corecrypto` | 上述组件的依赖。集合里有它时，`source-corecrypto14-bootstrap.patch` 只启动这一份，不启动源码版本 |
 | `iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | AMFI 的直接或间接依赖，只提供类和符号 |
-| 去掉：`driver.ApplePMGR`，以及只由它带入的 `driver.AppleARMPlatform`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily`、`iokit.IOStorageFamily` | [本板用不到](#为什么可以去掉-applepmgr) |
+| 去掉：`driver.ApplePMGR`，以及只由它带入的 `driver.AppleARMPlatform`、`iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | [本板用不到](#为什么可以去掉-applepmgr) |
+| 去掉：`driver.AppleARMWatchdogTimer` | 驱动 Apple 的看门狗硬件，还会带入 `AppleARMPlatform`。[APFS 只有两处引用它](#apfs-指向看门狗的指针) |
 
 **依赖组件的匹配条件会被发射器删除**，只有 `roots` 中的组件保留。
 
@@ -146,12 +153,12 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | 候选项（省略 `com.apple.`） | 额外带入的依赖 | 处理 |
 | --- | --- | --- |
 | `driver.AppleMobileFileIntegrity`、`kext.CoreTrust`、`security.AppleImage4`、`kec.corecrypto`、`iokit.CoreAnalyticsFamily`、`iokit.IOCryptoAcceleratorFamily` | 无 | 已作为依赖带入，不需要匹配条件 |
-| `iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily`、`iokit.IOStorageFamily` | 无 | 不选，留下的组件不需要 |
+| `iokit.IOReportFamily`、`iokit.IOSlowAdaptiveClockingFamily` | 无 | 不选，留下的组件不需要 |
 | `driver.AppleARMPlatform`、`driver.ApplePMGR` | 无 | 不选，驱动 Apple 硬件 |
 | `driver.AppleARMWatchdogTimer`、`driver.AppleIISController`、`driver.IODARTFamily`、`driver.AppleM2ScalerCSCDriver` | 前三项无；最后一项需要 `IODARTFamily`、`IOSurface` | 不选，Apple 硬件的驱动 |
 | `iokit.IOHIDEventDriver` | 无，本身没有代码，只有匹配条件 | 不选。触控事件上报时再加 |
 | `security.sandbox`、`kext.AppleMatch`、`AppleFSCompression.AppleFSCompressionTypeZlib` | `sandbox` 需要 `AppleMatch` | 不选，用户态启动时再加 |
-| `filesystems.apfs`、`driver.AppleEffaceableStorage` | `apfs` 需要 `AppleARMWatchdogTimer`、`AppleEffaceableStorage` | 不选，挂载系统卷时再加 |
+| `iokit.IOStorageFamily`、`filesystems.apfs`、`driver.AppleEffaceableStorage` | `apfs` 需要 `AppleARMWatchdogTimer`、`AppleEffaceableStorage` | 已选，用于[挂载系统卷](system-volume.md) |
 | `iokit.IOSurface`、`iokit.IOGPUFamily`、`iokit.IOMobileGraphicsFamily`、`iokit.IOAVFamily`、`iokit.IOAudio2Family`、`iokit.IOCECFamily`、`iokit.IOHDCPFamily`、`driver.AppleAudioClockLibs`、`kec.Libm` | `IOGPUFamily` 需要 `IOSurface`；`IOAVFamily` 需要本行的音频、CEC、HDCP 和 `Libm` 各项以及 `AppleIISController`；`IOMobileGraphicsFamily` 需要 `IOAVFamily` 的全部依赖，再加 `IOAVFamily`、`IOSurface`、`IODARTFamily`、`AppleM2ScalerCSCDriver` | 不选，显示、音频和 GPU 各自的任务再加 |
 
 这组组件是否足够让 XNU 进入 IOKit 并匹配 `madrid-peripherals`，要由 K5 运行确认。
@@ -206,7 +213,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 表的格式与自带的表相同（`inputs`、`functions`、`data`、`native_symbol`、`original_size`、`original_sha256`、`evidence`），方便以后提交给 UniXNU。`automatic`、`left_out` 和 `unconfirmed` 是这里加的。**上游以后如果提供传入配对表的正式参数，就改用参数并删除这个脚本。**
 
-表里有 143 项，其中 139 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
+表里有 195 项，其中 191 个符号来自公开源码和 UniXNU 的补丁，4 个来自[本仓库的补丁](#四个-txm-接口)。它们在本机 Linux 和 Apple clang 编出的内核里都存在。除了 `OSMetaClassMeta` 的析构函数，都是外部符号。缺少哪一个，脚本会停下并列出名字。`_csblob_get_cdhash_with_length` 和 `_image4_v2_interface_register` 来自 `darwin26-kpi.patch`，没有它时脚本会拒绝。
 
 ### 证据
 
@@ -226,7 +233,7 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 
 ### 改正的自动配对
 
-表里有 8 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
+表里有 10 项不是缺口，而是自动配对给错了。发射器不会报告这种错误：
 
 | 原始地址 | 自动配对（Linux） | 正确的符号 | 不改的后果 |
 | --- | --- | --- | --- |
@@ -236,6 +243,8 @@ M1 的 K4 产物只在虚拟板上使用，所以 [prelink.py](../tools/prelink.
 | `0xfffffe000b2e03a8` | `IORootParent::copyProperty` | `IORegistryEntry::copyProperty` | 多跳转一次，结果相同 |
 | `0xfffffe0007ef7978`、`0xfffffe000b3cf508`、`0xfffffe000b3cf5d0` | 上面三项的另一半 | `IORootParent` 的虚表、`start`、`copyProperty` | 组件没有用到，写出来是为了不悄悄丢弃自动结果 |
 | `0xfffffe000b26529c` | `OSMetaClass` 的析构函数 | `OSMetaClassMeta` 的析构函数 | 没有，两者的代码相同。它占用了 `0xfffffe000b2660a0` 的对应项 |
+| `0xfffffe000b0f863c` | `_proc_use_alternative_symlink_ea` | `_proc_allow_low_space_writes` | 两者读的是同一个字段的不同位。APFS 会按另一个标志决定空间不足时能否写入 |
+| `0xfffffe000adf7b50` | `_fifo_lookup` | `_fifo_inactive` | APFS 的命名管道不再使用时，会执行查找操作的代码 |
 
 两张虚表的长度和签名区分值完全相同，配对器分不开。`0xfffffe0007ef7978` 的证据最直接：它与 `IOService` 的虚表只差 5 个槽位，正是原生内核里 `IORootParent` 重写的 5 个，而且它的 `getMetaClass()` 返回以 `IORootParent` 为名登记的类。
 
@@ -266,7 +275,7 @@ Image4 调用 4 个把参数交给 TXM 监视器的函数。它们没有公开�
 2. 系统配置的补丁系列选用 UniXNU 自带的 `patches/xnu-12377/darwin26-kpi.patch`，同一版本的 iPadOS 配置也用它。它补上 Darwin 26 新增的内核接口，这些组件用到其中 8 个。它还更新了 AMFI 接口结构 `amfi_t`，并给 MAC 策略回调 `vnode_check_lookup_preflight` 加了一个参数。V57AP 的 AMFI 登记的是多一个函数的新结构，没有这个补丁，配对齐全也会调错函数。
 3. `roots` 有 `!com.apple.driver.ApplePMGR`。
 
-2027-01-02 用这组配置和 Linux 工具链运行 K4。143 项配对全部套用，没有表里未写明的冲突，也没有缺口：
+2027-01-02 在加入 APFS 之前，用这组配置和 Linux 工具链运行 K4。当时的 143 项配对全部套用，没有表里未写明的冲突，也没有缺口：
 
 | 步骤 | 地址 | 引用 |
 | --- | ---: | ---: |
@@ -292,9 +301,28 @@ Linux 多出的 223 个不需要另想办法：96 个随 `ApplePMGR` 去掉，12
 
 UniXNU 的 `darwin26-launch-constraint-kpi.patch` 现在不需要。它没有改变策略回调的参数，只加长了 `launch_constraint_data`，并增加 3 个读取函数。V57AP 的 AMFI 只导入 `_launch_constraint_data_get_launch_type`，读的是结构的第 0 字节，没有用到新增的函数。启动用户态、执行程序时再重新核对。
 
+### 加入 APFS 之后
+
+2027-01-02 加入 `IOStorageFamily` 和 `apfs` 后，自动配对多出 50 个地址没有对应项，共 53 处引用：APFS 41 处，IOStorageFamily 12 处。逐个核对后加进了配对表，另外改正了两项配错的。两个组件导入的函数还按导入表的次序检查过：符号名必须递增，不符的除了同一地址的别名，只有上表的 `_proc_use_alternative_symlink_ea`。
+
+结果没有缺口，镜像的文件大小和加载跨度仍是 93,192,192 字节，因为新组件都在原厂集合原有的范围里。QEMU 从它[挂载了系统卷](system-volume.md)。
+
+### APFS 指向看门狗的指针
+
+`apfs` 依赖 `AppleARMWatchdogTimer`。去掉后者，留下两个指针：
+
+| 指针的位置 | 目标 | 何时使用 |
+| --- | --- | --- |
+| `0xfffffe00084377d0` | `0xfffffe00086b3760`，函数 | `0xfffffe000a95d3a4` 里的两处 |
+| `0xfffffe0008438888` | `0xfffffe0007f7b478`，数据 | `0xfffffe000a97f8ec`：等待名为 `IOWatchdog` 的服务之后，类型转换之前。只有上面的函数调用它 |
+
+`0xfffffe000a95d3a4` 为数据卷更换所有文件的密钥，在开始和结束时通知看门狗。**`kern.hv_vmm_present` 不为 0 时，两处都跳过通知**，日志写 `Watchdog monitoring is disabled in VM`。虚拟板有 `vmm-present`，所以不会用到这两个指针。
+
+**真机会用到。** 手机不是虚拟机，数据卷需要更换密钥时会等待看门狗服务，再读到没有映射的内容。这要在 [S6](roadmap.md#m3-存储与系统启动) 使用数据卷之前解决。
+
 ### 为什么可以去掉 `ApplePMGR`
 
-IOHIDFamily 依赖 AMFI，AMFI 依赖 `ApplePMGR`，后者再带入 `AppleARMPlatform`、`IOStorageFamily`、`IOReportFamily` 和 `IOSlowAdaptiveClockingFamily`。留下的组件里只有 3 个指针指向这 5 个组件，都在 AMFI，都只由 `0xfffffe000922bfd0` 一个函数使用。代码里没有直接跳转或取址指向它们：
+IOHIDFamily 依赖 AMFI，AMFI 依赖 `ApplePMGR`，后者再带入 `AppleARMPlatform`、`IOStorageFamily`、`IOReportFamily` 和 `IOSlowAdaptiveClockingFamily`。除了另外选中的 `IOStorageFamily`，留下的组件里只有 3 个指针指向它们，都在 AMFI，都只由 `0xfffffe000922bfd0` 一个函数使用。代码里没有直接跳转或取址指向它们：
 
 | 指针的位置 | 目标 | 何时使用 |
 | --- | --- | --- |

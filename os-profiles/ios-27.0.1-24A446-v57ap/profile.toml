@@ -51,6 +51,13 @@ amfi-only-platform-code = 1
 # Public headers and build dependencies paired with xnu-12377.121.6 by UniXNU.
 # The IOHIDFamily source pin alone says nothing about the V57AP binary interface.
 [[source]]
+name = "IOStorageFamily"
+kind = "refer"
+git = "https://github.com/apple-oss-distributions/IOStorageFamily.git"
+ref = "IOStorageFamily-337.100.1"
+commit = "7edb88fbae296fb7c8ce2f64e115e116e566d51c"
+
+[[source]]
 name = "IOHIDFamily"
 kind = "refer"
 git = "https://github.com/apple-oss-distributions/IOHIDFamily.git"

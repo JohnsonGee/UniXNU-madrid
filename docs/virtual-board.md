@@ -26,7 +26,7 @@ python3 tools/check.py virtual_board kernel_boot
 
 - 没有 `qemu-system-aarch64`：跳过与运行中的 QEMU 比较的两项，其余各项使用测试里记录的 QEMU 10.0.13 资源。
 - 没有 XNU 源码：跳过 `Xnu` 的两项。它们把全部补丁按顺序应用到 `unixnu.lock` 固定的提交，再运行 XNU 的串口驱动。源码默认在 `build/refer/xnu`，也可以用 `MDR_XNU` 指定一个 git 检出目录，测试只读取它。串口一项还需要 `ld.lld` 和 QEMU。
-- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 8 项，只运行判定和输入检查。
+- 没有 `MDR_FIRMWARE`、`mtools`、`ld.lld` 或 QEMU：跳过 `kernel_boot` 里真正启动的 9 项，只运行判定和输入检查。
 
 ## 虚拟机的资源
 
@@ -40,6 +40,7 @@ python3 tools/check.py virtual_board kernel_boot
 | GICv3 | `0x8000000` 起 64 KiB，`0x80a0000` 起 `0xf60000` | ArmCpu 读取 `/arm-io/intc` |
 | 虚拟计时器 | PPI 11，即 INTID 27 | ArmCpu 只启用这一个计时器中断 |
 | 串口 | PL011，`0x9000000`，SPI 1，24 MHz | 节点导出为 `uart0`，是 [XNU 的日志出口](#日志出口) |
+| UFS | PCI 功能 00:01.0，配置空间 `0x4010008000`，寄存器放在 `0x10000000` | 只在给出 `--disk` 时存在，由 [MdrVirtualStorage](system-volume.md#内核里的改动) 使用 |
 
 **K5 必须用 GICv3。** 固定版本的 ArmCpu 只接受 `compatible` 为 `arm,gic-v3` 的控制器，并使用虚拟计时器。B1 的记录是 GICv2 和物理计时器 PPI 30，不能说明这条路径。[交接客体](../tests/handoff/Mmu.c)因此会识别 GICv3，并在上面用虚拟计时器等到 INTID 27，成功时写 `B1: TIMER IRQ 27 GICV3 OK`。GICv2 的用例和输出不变。
 
@@ -190,7 +191,7 @@ python3 tools/kernel_boot.py kernel.macho --report report.json --firmware build/
 
 1. 核对输入。报告的结果必须是 `passed`，摘要与内核一致，跨度放得下。发布的设备树不能带有虚拟板的内容。
 2. 组成载荷卷，启动 QEMU。内核和载荷只放在临时目录，结束时删除。
-3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：虚拟板没有磁盘，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。
+3. 最多等 600 秒（`--seconds`），直到出现驱动的那一行。出现后再观察 45 秒（`--settle`），因为 AMFI 的 panic 来得晚，约在 30 秒后。观察不能更久：不带磁盘启动时，iOS 内核等根设备 60 秒，然后一定会 `panic: Failed to mount root device`。给出 `--disk` 和 `--root` 时还要[挂载系统卷](system-volume.md#怎样判定)才算通过。
 4. 打印 QEMU 版本、固件和内核的摘要、脱敏后的串口日志、每次启动的阶段，最后一行是 `K5: passed` 或 `K5: failed` 加原因。日志每行以 `| ` 开头，避免被工作流当作指令执行。
 
 | 退出码 | 含义 |
@@ -302,14 +303,13 @@ Homebrew 没有 `qemu`、`mtools` 和 `llvm@19` 的 Intel 预编译包。两种�
 
 ## 未知项
 
-- **IOKit 匹配之后的部分。** 虚拟板没有磁盘，内核等根设备 60 秒后 panic。根设备、用户态和触控以外的驱动都没有验证。
+- **挂载根卷之后的部分。** 内核已能从虚拟磁盘[只读挂载系统卷](system-volume.md)，用户态和触控以外的驱动都没有验证。
 - **运行机的负载**会不会超过放大后的[计时上限](#计时上限)。本机在 10 个编译任务同时运行时通过，Intel 运行机上通过一次。
 
-## 接着做 S4.1 时要知道的
+## 改动内核时要知道的
 
-- **内核现在停在等磁盘。** 日志里 `Waiting on` 那一行写着它在等 `Apple_HFS` 类型的 `IOMedia`。这是没有指定根设备时的默认条件。
-- **镜像里没有 `IOStorageFamily`。** 它随 `ApplePMGR` [一起去掉了](prelink-check.md#为什么可以去掉-applepmgr)。块设备的父类在它里面，所以要把它加回 `board.toml` 的 `roots`，并核对函数地址。加回后可能出现新的配对缺口，按[配对表](prelink-check.md#配对表)的办法补，不用 `--allow-missing`。
-- **观察时间要重新定。** `SETTLE` 是 45 秒，因为没有磁盘时内核 60 秒后一定 panic。有了根设备就没有这个限制。
+- **不带磁盘启动时，内核停在等磁盘。** 日志里 `Waiting on` 那一行写着它在等 `Apple_HFS` 类型的 `IOMedia`。这是没有指定根设备时的默认条件。
+- **加入组件后可能出现新的配对缺口。** 按[配对表](prelink-check.md#配对表)的办法补，不用 `--allow-missing`。
 - **改到代码的推送会取消同一分支上还在跑的内核工作流。** 一轮约 40 分钟，等它结束再推送下一次。只改文档不受影响。先在 [Linux](linux-kernel.md) 上找问题，一轮约 8 分钟。
 - **手机还要另想办法处理 `ApplePMGRNub`。** 虚拟板靠 `vmm-present` 跳过，这一项不能写进发布的设备树。
 

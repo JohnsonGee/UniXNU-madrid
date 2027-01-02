@@ -20,6 +20,7 @@ from threading import Timer
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from prelink_fixture import ALPHA, CACHE, NATIVE, P, prelink
 from sequence import not_in_path
@@ -36,6 +37,16 @@ LOADED = f"DARWINBOOT: ARM64 va=0x{CACHE:X} pa=0x4B004000 args=0x4B070000 entry=
 LOADER = ["UNIXNU: UniXNU 1 starting", LOADED, "DARWINBOOT: inputs validated; exiting boot services"]
 XNU = "Darwin Kernel Version 0.0.0: a made-up kernel, not XNU"
 DRIVER = "MdrPeripherals: no touch controller is confirmed"
+ROOT_ID = "0A1B2C3D-0000-4000-8000-00000000000F"
+# What the board, XNU and APFS write until a volume is mounted, shortened
+MOUNT = ["MdrVirtualStorage: published ios_system, 2048 blocks of 4096 bytes, read-only",
+         "Got boot device = IOService:/ArmDTPlatform/virtual-storage@8008000/MdrVirtualStorage/MdrBlockDevice/"
+         "IOBlockStorageDriver/Madrid ios_system Media/AppleAPFSContainerScheme/AppleAPFSMedia/AppleAPFSContainer/V@1",
+         "BSD root: disk2s1, major 14, minor 4",
+         f"handle_mount:893: disk2s1 vol-uuid: {ROOT_ID} block size: 4096 block count: 2048 (unencrypted; flags: 0x1; "
+         "features: 8.0.12)",
+         "apfs_log_op_with_proc:3279: disk2s1 mount-complete volume V, requested by: kernel_task (pid 0)"]
+UNSEALED = "panic(cpu 0 caller 0xfffffe0007040000): rootvp not authenticated after mounting @bsd_init.c:1094"
 PANIC = "panic(cpu 0 caller 0xfffffe0007040000): made up"
 
 
@@ -75,6 +86,66 @@ class Judge(unittest.TestCase):
                 self.assertRegex(text, reason)
         # An ASSERT of the firmware is fatal, the word in the log of a kernel is not.
         self.assertEqual(tool.judge([*LOADER, XNU, "ASSERT is off", DRIVER], CACHE)[0], tool.PASSED)
+
+
+class Root(unittest.TestCase):
+    """The verdict about the volume that has to become the root."""
+    def judge(self, *lines, root=ROOT_ID):
+        return tool.judge([*LOADER, XNU, DRIVER, *lines], CACHE, root)
+
+    def test_mounted(self):
+        for end in ([], [UNSEALED]):
+            status, reason = self.judge(*MOUNT, *end)
+            self.assertEqual(status, tool.PASSED, reason)
+            self.assertEqual("not sealed" in reason, bool(end))
+        self.assertEqual(self.judge(*MOUNT, root=ROOT_ID.lower())[0], tool.PASSED)
+        # Without a volume to look for, no panic is expected.
+        self.assertEqual(self.judge(*MOUNT, UNSEALED, root=None)[0], tool.FAILED)
+
+    def test_steps(self):
+        """Each missing line has its own reason, before the time is over and after a panic."""
+        reasons = ["no disk was published", "no volume was selected", "the volume got no device",
+                   "the volume was not mounted read-only", "the mount did not finish"]
+        for at, reason in enumerate(reasons):
+            for lines in (MOUNT[:at], MOUNT[:at] + MOUNT[at + 1:]):
+                with self.subTest(reason, lines=len(lines)):
+                    self.assertEqual(self.judge(*lines), (tool.LATE, reason))
+                    for panic in (UNSEALED, "panic(cpu 0 caller 0xfffffe0007040000): Failed to mount root device"):
+                        status, text = self.judge(*lines, panic)
+                        self.assertEqual(status, tool.FAILED)
+                        self.assertIn(reason, text)
+        self.assertEqual(self.judge(*reversed(MOUNT))[0], tool.LATE)
+
+    def test_other_volume(self):
+        for old, new in ((ROOT_ID, ROOT_ID[:-1] + "E"), ("893: disk2s1", "893: disk2s2"),
+                         ("flags: 0x1;", "flags: 0x0;"), ("flags: 0x1;", "flags: 0x1000;")):
+            lines = [line.replace(old, new) for line in MOUNT]
+            with self.subTest(new):
+                self.assertEqual(self.judge(*lines), (tool.LATE, "the volume was not mounted read-only"))
+        self.assertEqual(self.judge(*(line.replace("read-only", "writable") for line in MOUNT))[0], tool.LATE)
+
+    def test_panic(self):
+        """Any other end is a failure, also after the mount."""
+        status, reason = self.judge(*MOUNT, PANIC)
+        self.assertEqual(status, tool.FAILED)
+        self.assertIn("made up", reason)
+        self.assertEqual(tool.judge([*LOADER, XNU, *MOUNT, UNSEALED], CACHE, ROOT_ID)[0], tool.FAILED)
+
+    def test_damage(self):
+        """APFS goes on with an older state of the volume if the last one is damaged."""
+        status, reason = self.judge("nx_corruption_detected_int:36: disk0 Container corruption detected by obj:1!",
+                                    *MOUNT, UNSEALED)
+        self.assertEqual((status, reason), (tool.FAILED, "Container corruption detected by obj:1!"))
+
+    def test_tree(self):
+        """XNU reads the volume to mount from /chosen, as text that ends with a zero byte."""
+        chosen = boot_layout.read_adt(tool.adt(volume=ROOT_ID.lower()))["/chosen"]
+        self.assertEqual(chosen["root-matching"][-1:], b"\0")
+        found = ElementTree.fromstring(chosen["root-matching"][:-1])
+        self.assertEqual([item.text for item in found if item.tag != "dict"],
+                         ["IOProviderClass", "IOMedia", "IOPropertyMatch"])
+        self.assertEqual([item.text for item in found.find("dict")], ["UUID", ROOT_ID])
+        self.assertNotIn("root-matching", boot_layout.read_adt(tool.adt())["/chosen"])
 
 
 class Partial(unittest.TestCase):
@@ -173,7 +244,9 @@ class Inputs(unittest.TestCase):
 
     def test_arguments(self):
         for options in ([], ["--report", "r", "--seconds", "0"], ["--report", "r", "--args", "-v"],
-                        ["--report", "r", "--args", 'serial=3 "'], ["--report", "r", "--settle", "-1"]):
+                        ["--report", "r", "--args", 'serial=3 "'], ["--report", "r", "--settle", "-1"],
+                        ["--report", "r", "--disk", "d"], ["--report", "r", "--root", ROOT_ID],
+                        ["--report", "r", "--disk", "d", "--root", "x"]):
             with self.subTest(options), patch.object(sys, "argv", ["kernel_boot.py", "kernel", *options]), \
                     redirect_stderr(StringIO()), self.assertRaises(SystemExit) as stopped:
                 tool.main()
@@ -216,7 +289,7 @@ class Boot(unittest.TestCase):
         data[at:at + len(code)] = code
         return bytes(data)
 
-    def boot(self, text, seconds=20, settle=2):
+    def boot(self, text, *options, seconds=20, settle=2):
         """Start a kernel that writes this text. Returns the exit status and the output of the command."""
         data = self.kernel(text)
         kernel, record, report = (self.folder / name for name in ("made-up.macho", "made-up.json", "report.json"))
@@ -227,7 +300,7 @@ class Boot(unittest.TestCase):
             subprocess.run([sys.executable, ROOT / "tools/prelink_check.py", kernel, "--root", ALPHA, "--max-span",
                             str(tool.MAX_SPAN), "K5"], check=True, stdout=file, stderr=subprocess.DEVNULL)
         done = subprocess.run([sys.executable, ROOT / "tools/kernel_boot.py", kernel, "--report", report, "--firmware",
-                               FIRMWARE, "--seconds", str(seconds), "--settle", str(settle)], text=True,
+                               FIRMWARE, "--seconds", str(seconds), "--settle", str(settle), *options], text=True,
                               capture_output=True, timeout=seconds + settle + 60)
         self.assertEqual(done.stderr, "")
         return done.returncode, done.stdout
@@ -245,6 +318,21 @@ class Boot(unittest.TestCase):
         # Nothing that identifies a phone, and no line that the runner of a workflow would obey
         self.assertNotIn("MADEUP12345", out)
         self.assertNotRegex(out, r"(?m)^::")
+
+    def test_root(self):
+        """The machine gets the disk and cannot write it. The expected panic ends the run."""
+        disk = self.folder / "disk.img"
+        disk.write_bytes(bytes(1 << 20))
+        disk.chmod(0o444)
+        text = "\r\n".join([XNU, DRIVER, *MOUNT, UNSEALED, "\1\1the end"]) + "\r\n"
+        status, out = self.boot(text, "--disk", disk, "--root", ROOT_ID, settle=300)
+        self.assertEqual(status, tool.PASSED, out)
+        self.assertIn("| the end\n", out)
+        self.assertRegex(out.splitlines()[-1], "^K5: passed: XNU mounted the volume read-only")
+        self.assertNotIn(ROOT_ID, out)
+        status, out = self.boot(text.replace(MOUNT[4], ""), "--disk", disk, "--root", ROOT_ID)
+        self.assertEqual(status, tool.FAILED, out)
+        self.assertRegex(out.splitlines()[-1], "the mount did not finish")
 
     def test_slow_line(self):
         """The log is read while the kernel writes. Half a line is no verdict, and the whole line is the reason."""
