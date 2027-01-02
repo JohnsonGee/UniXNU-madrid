@@ -15,7 +15,7 @@
 更新于 2027-01-02。现在处于 [M1：内核与启动环境](docs/roadmap.md#m1-内核与启动环境)，**还没有完成**：
 
 - **已通过：** K2 链接 arm64e 内核，K3 核对 HID 接口，B1 在 QEMU 中验证固件交接。
-- **K4 还没有正式通过。** 这一步把内核和 V57AP 的系统组件预链接到一起，以 macOS 上的运行为准。[上一次跑到这一步的 macOS 运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53204383843/job/164758592259)停在 15 个没有对应项的地址上。之后加入了人工核对的配对表和内核补丁，macOS 上还没有结果。
+- **K4 还没有正式通过。** 这一步把内核和 V57AP 的系统组件预链接到一起，以 macOS 上的运行为准。[最近一次跑到这一步的 macOS 运行](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53216022218/job/164795516132)因为人工配对表里有一项写错而停止。这一项[已经改正](docs/prelink-check.md#改正的自动配对)，改正后 macOS 上还没有结果。
 - **K5 也没有正式通过。** 它用 K4 的产物在 QEMU 中启动 XNU，在 macOS 上还没有运行过。
 - **在本机 Linux 上，K4 和 K5 都跑通了。** [预链接的 XNU 进入 IOKit 并匹配到板级服务](docs/linux-kernel.md#k2-到-k5-的结果)。这是本机记录，编译器与 macOS 不同，不能代替正式验收。
 

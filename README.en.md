@@ -15,7 +15,7 @@
 Updated 2027-01-02. The port is at [M1, the kernel and its boot environment](docs/roadmap.md#m1-内核与启动环境), which is **not finished**:
 
 - **Passed:** K2 links the arm64e kernel, K3 checks the HID interface, and B1 verifies the firmware handoff in QEMU.
-- **K4 has not formally passed.** It prelinks the kernel with the system components of V57AP, and the run on macOS is the one that counts. The [last macOS run that got this far](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53204383843/job/164758592259) stopped at 15 addresses without a counterpart. Reviewed pairs and kernel patches were added since, and macOS has no result with them yet.
+- **K4 has not formally passed.** It prelinks the kernel with the system components of V57AP, and the run on macOS is the one that counts. The [last macOS run that got this far](https://github.com/JohnsonGee/UniXNU-madrid/actions/runs/53216022218/job/164795516132) stopped at a wrong entry in the table of reviewed pairs. It has been [corrected](docs/prelink-check.md#改正的自动配对), and macOS has no result with the correction yet.
 - **K5 has not formally passed either.** It starts XNU in QEMU from the output of K4 and has not run on macOS.
 - **K4 and K5 did pass in local runs on Linux.** [The prelinked XNU entered IOKit and matched the board services](docs/linux-kernel.md#k2-到-k5-的结果). These are local records from another compiler and do not replace the formal run.
 
