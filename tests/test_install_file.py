@@ -287,7 +287,7 @@ class Reading(unittest.TestCase):
         values = {field: getattr(facts, field) for field, *_ in Facts._fields_}
         values["known"] = bool(android.data)
         values["units"] = [i for i, item in enumerate(android.units) if item.file]
-        facts.free_bytes, facts.entry_bytes = free, 50 * MIB
+        facts.free_bytes = free
         page = at + Android.page.offset + -(at + Android.page.offset) % 4096
         self.code.mdr_install_check(result, facts, at + Android.queue.offset, page, at + Android.table.offset)
         self.code.mdr_android_close(at)
@@ -301,7 +301,7 @@ class Reading(unittest.TestCase):
             "device": b"madrid", "release": STOCK.encode(), "unlocked": YES, "battery": 80, "current_slot": b"b",
             "next_slot": b"b", "successful": YES, "merged": YES, "committed": YES, "no_command": YES, "f2fs": YES,
             "conventional": YES, "covered": YES, "data_bytes": self.sectors * 512, "section_bytes": 2 * MIB,
-            "head_bytes": 6 * MIB, "free_segments": 100000, "ovp_segments": 600, "entry_bytes": 0, "known": True,
+            "head_bytes": 6 * MIB, "free_segments": 100000, "ovp_segments": 600, "known": True,
             "units": [0, 4]})
         self.assertEqual(problems, 0)
 
@@ -310,10 +310,10 @@ class Reading(unittest.TestCase):
         device = "sys/devices/0:0:0:4/block/sdb"
         android, at = self.open()
         disk, extent, queue = Disk(), Extent(), at + Android.queue.offset
-        self.assertFalse(self.code.mdr_android_partition(at, b"recovery", disk, extent))
-        self.assertTrue(self.code.mdr_android_partition(at, b"recovery_b", disk, extent))
+        self.assertFalse(self.code.mdr_android_partition(at, b"vendor_boot", disk, extent))
+        self.assertTrue(self.code.mdr_android_partition(at, b"vendor_boot_b", disk, extent))
         first, blocks, unit_at = extent.first, extent.blocks, ctypes.addressof(disk) + Disk.unit.offset
-        self.assertEqual((disk.unit.number, blocks * BLOCK, disk.writable), (4, SLOTS["recovery"], False))
+        self.assertEqual((disk.unit.number, blocks * BLOCK, disk.writable), (4, SLOTS["vendor_boot"], False))
         # No device of the kernel has these blocks.
         self.assertFalse(self.code.mdr_android_unlock(at, unit_at, first, blocks))
         for name, start, size in (("sdb5", first, blocks), ("sdb6", first + blocks, 16), ("sdb7", first, 16)):

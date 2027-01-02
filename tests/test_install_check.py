@@ -20,7 +20,7 @@ MIB, GIB, GB = 1 << 20, 1 << 30, 10**9
 BLOCK = 4096
 SUPER = 13 * GIB
 SMALL = {"xbl_a": 8 * MIB, "misc": MIB, "metadata": 64 * MIB}
-SLOTS = {"vbmeta": 64 << 10, "boot": 96 * MIB, "recovery": 100 * MIB}
+SLOTS = {"vbmeta": 64 << 10, "boot": 96 * MIB, "vendor_boot": 100 * MIB}      # The phone has no recovery partition.
 STOCK = tomllib.loads((ROOT / "tools/stock.toml").read_text("utf8"))["release"]
 
 
@@ -29,8 +29,7 @@ class Facts(ctypes.Structure):
                 ("current_slot", c_char), ("next_slot", c_char), ("successful", c_uint), ("merged", c_uint),
                 ("committed", c_uint), ("no_command", c_uint), ("f2fs", c_uint), ("conventional", c_uint),
                 ("covered", c_uint), ("data_bytes", c_uint64), ("free_bytes", c_uint64), ("section_bytes", c_uint64),
-                ("head_bytes", c_uint64), ("free_segments", c_uint32), ("ovp_segments", c_uint32),
-                ("entry_bytes", c_uint64)]
+                ("head_bytes", c_uint64), ("free_segments", c_uint32), ("ovp_segments", c_uint32)]
 
 
 class Result(ctypes.Structure):
@@ -72,7 +71,7 @@ class InstallCheck(unittest.TestCase):
             "next_slot": b"b", "successful": YES, "merged": YES, "committed": YES, "no_command": YES, "f2fs": YES,
             "conventional": YES, "covered": YES, "data_bytes": size, "free_bytes": int(size * free),
             "section_bytes": 2 * MIB, "head_bytes": 6 * MIB, "free_segments": int(size * free) // (2 * MIB),
-            "ovp_segments": 1000, "entry_bytes": 90 * MIB}
+            "ovp_segments": 1000}
 
     def check(self, prepare=None, **facts):
         device, result = Device(self.code, self.units), Result()
@@ -159,7 +158,7 @@ class InstallCheck(unittest.TestCase):
                 self.assertTrue(self.check(**{name: kind()}).problems)
         self.facts = {}
         self.refuse(DEVICE | LOCKED | BATTERY | SLOT | UPDATE | COMMAND | LAYOUT | FILES | ZONES | ENCRYPTION,
-                    b"recovery_a")
+                    b"userdata")
 
     def test_capacity(self):
         """The units together have less than what the phone is sold with, or up to as many GiB."""
@@ -179,7 +178,7 @@ class InstallCheck(unittest.TestCase):
         other = [(f"{name}_{slot}", size) for name, size in SLOTS.items() for slot in "ab"]
         # Each one that is needed, under another name
         for index, (name, size) in enumerate([*data, *other]):
-            if name == "xbl_a":
+            if name == "xbl_a" or name.startswith("vendor_boot"):
                 continue
             with self.subTest(missing=name):
                 parts = [*data, *other]
@@ -193,15 +192,13 @@ class InstallCheck(unittest.TestCase):
                 self.phone(512, parts, other)
                 self.refuse(LAYOUT, parts[0][0].encode())
         # The slots of a partition have the same size.
-        for index in (1, 3, 5):
+        for index in (1, 3):
             with self.subTest(size=other[index][0]):
                 parts = list(other)
                 parts[index] = (other[index][0], other[index][1] + BLOCK)
                 self.phone(512, data, parts)
                 self.refuse(LAYOUT, other[index][0].encode())
         self.phone(512)
-        self.assertEqual(self.check(entry_bytes=100 * MIB).problems, 0)
-        self.refuse(LAYOUT, b"recovery_a", entry_bytes=100 * MIB + 1)
         self.refuse(LAYOUT, b"userdata", data_bytes=self.facts["data_bytes"] + BLOCK)
 
     def test_block_size(self):

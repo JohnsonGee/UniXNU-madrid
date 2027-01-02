@@ -2,24 +2,23 @@
 // Copyright (c) 2027, JohnsonGee
 
 // The program that root runs under Android. It keeps one large file in the data partition for the disk of iOS, and for
-// each change to iOS it lends it the recovery partition of the current slot, which says where that file is. Nothing
+// each change to iOS it hands UniXNU and the places of that file to install/module, which keeps them in memory. Nothing
 // else is written. Every command can be stopped at any time and given again. docs/install.md has the design.
 //
-//   mdr-install check IMAGE          whether the phone can take iOS, and how large the disk can be
+//   mdr-install check                whether the phone can take iOS, and how large the disk can be
 //   mdr-install list                 what is changed on this phone, and the command that takes it back
-//   mdr-install create IMAGE GIB     make the file and write its map
+//   mdr-install create GIB           make the file and write its map
 //   mdr-install write CONTENTS       write the disk of iOS into it, which can take long
 //   mdr-install verify               whether the file still is where it was made
-//   mdr-install switch IMAGE         lend the recovery partition and stop the data partition. A restart has to follow.
-//   mdr-install restore              put the recovery partition back, at each start of Android
-//   mdr-install remove               put it back and delete the file
+//   mdr-install switch IMAGE         hand IMAGE over and stop the data partition. "reboot unixnu" has to follow.
+//   mdr-install remove               delete the file
 //
-// IMAGE starts iOS from the recovery partition, and CONTENTS is a file of tools/install_disk.py or - for the input. The
+// IMAGE is the entry.img of tools/phone_image.py, and CONTENTS a file of tools/install_disk.py or - for the input. The
 // results are in install/Tool.h.
 #define _GNU_SOURCE
 #include "install/Contents.h"
 #include "install/FileRecord.h"
-#include "install/Recovery.h"
+#include "install/Handover.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -56,31 +55,23 @@ static struct MdrFilePart parts[MDR_FILE_EXTENTS];
 static struct MdrExtent extents[MDR_FILE_EXTENTS];
 static size_t saved_bytes, made_bytes;
 static struct MdrDisk disk;           // of the file, after open_disk
-static uint8_t record[MDR_RECORD_BYTES];
+static uint8_t record[MDR_RECORD_BYTES];        // for UniXNU: the pass and the map
 static int folder = -1;
 
 static const char *const problems[] = {
     "device", "release", "capacity", "locked", "battery", "slot", "update", "command", "read", "table", "layout",
     "files", "zones", "encryption", "space"};
 
-// Judge the phone. Problems in ignored are not reported. Without an image nothing is said about its size.
-static bool suits(const char *image, uint32_t ignored)
+// Judge the phone. Problems in ignored are not reported.
+static bool suits(uint32_t ignored)
 {
-    struct MdrRecovery recovery = {.android = &phone};
-    struct stat s;
-    if (!image) phone.facts.entry_bytes = 1;
-    else if (!stat(image, &s) && S_ISREG(s.st_mode)) phone.facts.entry_bytes = (uint64_t)s.st_size;
     mdr_install_check(&result, &phone.facts, &phone.queue, phone.page, &phone.table);
     result.problems &= ~ignored;
     for (unsigned i = 0; i < sizeof(problems) / sizeof(*problems); ++i)
         if (result.problems & 1u << i) printf("problem: %s\n", problems[i]);
     if (result.problems & MDR_INSTALL_TABLE) printf("unit %u, fault %u\n", result.unit, result.fault);
     if (result.problems & MDR_INSTALL_LAYOUT) printf("partition %s\n", result.partition ? result.partition : "?");
-    if (result.problems || !phone.data) return false;
-    // The map that is made later can be the longest one, and an update can change the slot.
-    return !image || (recovery_fits(&recovery, 'a', phone.facts.entry_bytes, MDR_RECORD_BYTES) &&
-                      recovery_fits(&recovery, 'b', phone.facts.entry_bytes, MDR_RECORD_BYTES)) ||
-           say(false, "problem: entry");
+    return !result.problems && phone.data;
 }
 
 // One program at a time. errno says why it did not work.
@@ -243,9 +234,9 @@ static bool unlock_disk(void)
            mdr_disk_unlock(&disk);
 }
 
-static int check(const char *image)
+static int check(void)
 {
-    const bool good = suits(image, 0);
+    const bool good = suits(0);
     printf("reserve %llu\nroom %llu\nready %llu\nsizes", (unsigned long long)result.reserve,
            (unsigned long long)result.room, (unsigned long long)result.ready);
     for (uint32_t i = 0; i < result.sizes; ++i) printf(" %llu", (unsigned long long)mdr_install_sizes[i] >> 30);
@@ -294,19 +285,19 @@ static int delete_all(void)
         if (!unlocked) return failed("unlock");
     }
     // The map goes last, so that what was interrupted is not taken for a phone without iOS.
-    static const char *const names[] = {DISK, MAP ".new", "recovery.old", MAP};
+    static const char *const names[] = {DISK, MAP ".new", MAP};
     for (unsigned i = 0; i < sizeof(names) / sizeof(*names); ++i)
         if (unlinkat(folder, names[i], 0) && errno != ENOENT) return failed(names[i]);
     if (rmdir(FOLDER) && errno != ENOENT && errno != ENOTEMPTY) return failed(FOLDER);
     return GOOD;
 }
 
-static int create(const char *image, const char *size)
+static int create(const char *size)
 {
     char *end;
     const uint64_t bytes = strtoull(size, &end, 10) << 30;
     bool offered = false;
-    if (!suits(image, 0)) return REFUSED;
+    if (!suits(0)) return REFUSED;
     for (uint32_t i = 0; i < result.sizes; ++i) offered |= !*end && mdr_install_sizes[i] == bytes;
     if (!offered) return say(REFUSED, "problem: size");
     if (mkdir(FOLDER, 0700) && errno != EEXIST) return failed(FOLDER);
@@ -359,11 +350,9 @@ static int verify(void)
 // Everything that this program ever changes on a phone, whether it is changed now, and how to take it back
 static int list(void)
 {
-    static const char *const answers[] = {[MDR_UNKNOWN] = "unknown", [MDR_NO] = "no", [MDR_YES] = "yes"};
     static const char *const words[] = {"yes", "no", "begun", "lost", "lost", "loose", "moved", "unknown"};
     int file;
     open_folder();
-    const int error = errno;
     const enum Place place = look(&file);
     const char *contents = place == NONE || place == UNFINISHED ? "no" : "unknown";
     if (place == KEPT && phone.data && open_disk()) {
@@ -371,17 +360,13 @@ static int list(void)
         contents = state == MDR_DISK_FINISHED ? "yes" : state == MDR_DISK_EMPTY ? "no" : "unknown";
     }
     printf("change file %s undo remove\nchange disk %s undo remove\n", words[place], contents);
-    for (char slot = 'a'; slot <= 'b'; ++slot) {
-        errno = error;
-        printf("change recovery_%c %s undo restore\n", slot, answers[recovery_lent(folder, slot)]);
-    }
     return GOOD;
 }
 
 static int write_contents(const char *path)
 {
     int file;
-    if (!suits(NULL, MDR_INSTALL_SPACE)) return REFUSED;
+    if (!suits(MDR_INSTALL_SPACE)) return REFUSED;
     open_folder();
     const enum Place place = look(&file);
     if (place) return say(REFUSED, places[place]);
@@ -397,32 +382,10 @@ static int write_contents(const char *path)
     return code ? code : say(GOOD, "finished");
 }
 
-static int give_back(void)
-{
-    struct MdrRecovery recovery = {.android = &phone, .folder = folder};
-    return folder < 0 ? errno == ENOENT ? GOOD : failed(FOLDER) : recovery_restore(&recovery);
-}
-
-static int restore(void)
-{
-    open_folder();
-    const int error = errno;
-    bool lent = false;
-    for (char slot = 'a'; slot <= 'b'; ++slot) {
-        errno = error;
-        lent |= recovery_lent(folder, slot) != MDR_NO;
-    }
-    errno = error;
-    const int code = give_back();
-    return code || lent ? code : say(GOOD, "nothing to restore");
-}
-
 static int remove_all(void)
 {
     int file;
     if (!open_folder()) return errno == ENOENT ? say(GOOD, "removed") : failed(FOLDER);
-    const int code = give_back();
-    if (code) return code;
     // If the file is somewhere else now, its old blocks are not ours.
     if (phone.data && !look(&file) && open_disk()) {
         const bool reset = unlock_disk() && contents_reset(&disk, phone.page);
@@ -447,8 +410,8 @@ static bool settled(uint8_t witness[32])
     return false;
 }
 
-// After the data partition was stopped. Only a pass that the other side takes may stay.
-static int leave_pass(struct MdrRecovery *recovery, int file)
+// After the data partition was stopped. Only a pass that the other side takes may go over.
+static int hand_over(struct MdrHandover *handover, int file)
 {
     struct MdrFilePass pass;
     uint8_t witness[32];
@@ -457,47 +420,46 @@ static int leave_pass(struct MdrRecovery *recovery, int file)
     if (place) return say(STOPPED, places[place]);
     if (!settled(witness)) return say(STOPPED, "failed: the data partition does not come to rest");
     mdr_pass_make(&pass, (const struct MdrFileHeader *)saved, witness);
-    const enum MdrFileFault fault = !recovery_seal(recovery, &pass) ? MDR_FILE_READ :
-        mdr_record_open(&disk, extents, MDR_FILE_EXTENTS, &phone.queue, phone.page, &phone.table, record);
-    if (!fault) return say(GOOD, "ready: restart now");
-    recovery_seal(recovery, NULL);
+    memcpy(record, &pass, sizeof(pass));
+    memcpy(record + MDR_RECORD_MAP, saved, saved_bytes);
+    const enum MdrFileFault fault = mdr_record_open(&disk, extents, MDR_FILE_EXTENTS, &phone.queue, phone.page,
+                                                    &phone.table, record, sizeof(record));
+    if (!fault) return handover_end(handover, record) ? STOPPED : say(GOOD, "ready: reboot " MDR_ENTRY_COMMAND);
     printf("failed: pass: fault %u\n", fault);
     return STOPPED;
 }
 
 static int change(const char *image)
 {
-    struct MdrRecovery recovery = {.android = &phone};
+    struct MdrHandover handover;
     int file;
     // The file has taken its space already, and nothing long follows.
-    if (!suits(image, MDR_INSTALL_SPACE | MDR_INSTALL_BATTERY)) return REFUSED;
+    if (!suits(MDR_INSTALL_SPACE | MDR_INSTALL_BATTERY)) return REFUSED;
     open_folder();
     const enum Place place = look(&file);
     if (place) return say(REFUSED, places[place]);
     if (!open_disk()) return REFUSED;
     if (contents_finished(&disk, phone.page) != MDR_DISK_FINISHED)
         return say(REFUSED, "problem: the disk is not finished");
-    recovery.folder = folder;
-    int code = give_back();
-    if (!code) code = recovery_lend(&recovery, phone.facts.current_slot, image, saved, saved_bytes);
+    int code = handover_begin(&handover, image);
     if (code) return code;
     // The program itself can be on the data partition.
     uint32_t how = F2FS_GOING_DOWN_FULLSYNC;
-    if (!mlockall(MCL_CURRENT | MCL_FUTURE) && !ioctl(file, F2FS_IOC_SHUTDOWN, &how))
-        return leave_pass(&recovery, file);
-    failed("stop");
-    return give_back() ? STUCK : REFUSED;
+    code = mlockall(MCL_CURRENT | MCL_FUTURE) || ioctl(file, F2FS_IOC_SHUTDOWN, &how) ? failed("stop")
+                                                                                      : hand_over(&handover, file);
+    handover_cancel(&handover);
+    return code;
 }
 
 static const struct Command {
     const char *name, *words;
     int count;
-} commands[] = {{"check", "IMAGE", 1}, {"list", "", 0}, {"create", "IMAGE GIB", 2}, {"write", "CONTENTS", 1},
-                {"verify", "", 0}, {"switch", "IMAGE", 1}, {"restore", "", 0}, {"remove", "", 0}};
+} commands[] = {{"check", "", 0}, {"list", "", 0}, {"create", "GIB", 1}, {"write", "CONTENTS", 1},
+                {"verify", "", 0}, {"switch", "IMAGE", 1}, {"remove", "", 0}};
 
 int main(int count, char **words)
 {
-    enum { CHECK, LIST, CREATE, WRITE, VERIFY, SWITCH, RESTORE, REMOVE, COMMANDS };
+    enum { CHECK, LIST, CREATE, WRITE, VERIFY, SWITCH, REMOVE, COMMANDS };
     unsigned what = 0;
     setvbuf(stdout, NULL, _IONBF, 0);
     while (what < COMMANDS && (count != commands[what].count + 2 || strcmp(words[1], commands[what].name))) ++what;
@@ -508,13 +470,12 @@ int main(int count, char **words)
     }
     mdr_android_read(&phone, "");
     switch (what) {
-    case CHECK: return check(words[2]);
+    case CHECK: return check();
     case LIST: return list();
-    case CREATE: return create(words[2], words[3]);
+    case CREATE: return create(words[2]);
     case WRITE: return write_contents(words[2]);
     case VERIFY: return verify();
     case SWITCH: return change(words[2]);
-    case REMOVE: return remove_all();
-    default: return restore();
+    default: return remove_all();
     }
 }
